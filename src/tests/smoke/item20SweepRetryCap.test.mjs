@@ -263,7 +263,11 @@ test("[BR14][2.8] item 20 (b2) through the queue: a dailySweep Case on its one r
   assert.equal(cr.calls.length, 0);
 });
 
-test("[BR14][3.15] item 20 (b2) through the queue: a dailySweep Case on its one retry whose create is still inside the 15-minute window is retried again and does not write Retries used up", async () => {
+// 12/02 Zeke: a dailySweep message for an unlinked Case is a backup create once the Case has
+// waited the waiting time. This Case was last changed long ago, so its pending create is retried
+// again on the full schedule, as before 11/26.
+const LONG_AGO = "2026-01-01T00:00:00.000Z";
+test("[BR14][3.15] item 20 (b2), 12/02 Zeke: a dailySweep Case past the waiting time, on its one retry whose create is still inside the 15-minute window, is retried again and does not write Retries used up", async () => {
   const { container } = setup();
   // An earlier run sent a create and saved no CR ID yet; the lookup does not find it.
   await container.items.upsert({
@@ -272,7 +276,7 @@ test("[BR14][3.15] item 20 (b2) through the queue: a dailySweep Case on its one 
     ttl: -1,
     data: { pendingCreateExternalId: "deal-1" }
   });
-  const record = stage3Case({ last_sync_status: "" });
+  const record = stage3Case({ last_sync_status: "", hs_lastmodifieddate: LONG_AGO });
   const scheduled = [];
 
   await processClientQueue(
@@ -334,7 +338,10 @@ test("[BR19][L.3] item 20 (b2) through the queue: a dailySweep Case and BT/RBT o
 
 // Review finding F1. A scheduled retry is a new message (deliveryCount 1); deliveryCount > 1 is
 // Service Bus delivering the same message again after a throw or a lost lock.
-test("[BR14][3.15] item 20 (b2) review F1: a dailySweep Case in a CR_CREATE_PENDING chain at attempts 2, 3 and 4 runs and is retried again, on its first delivery and on a redelivery", async () => {
+// 12/02 Zeke: a Case past the waiting time is a backup create, so its CR_CREATE_PENDING chain
+// runs and is retried again (as before 11/26). The 12/02 test file caseCreateWebhookOnly holds
+// the case of a Case inside the waiting time.
+test("[BR14][3.15] item 20 (b2) review F1, 12/02 Zeke: a dailySweep Case past the waiting time in a CR_CREATE_PENDING chain at attempts 2, 3 and 4 runs and is retried again, on its first delivery and on a redelivery", async () => {
   for (const attempt of [2, 3, 4]) {
     for (const deliveryCount of [1, 2]) {
       const label = `attempt ${attempt} delivery ${deliveryCount}`;
@@ -345,7 +352,7 @@ test("[BR14][3.15] item 20 (b2) review F1: a dailySweep Case in a CR_CREATE_PEND
         ttl: -1,
         data: { pendingCreateExternalId: "deal-1" }
       });
-      const record = stage3Case({ last_sync_status: "" });
+      const record = stage3Case({ last_sync_status: "", hs_lastmodifieddate: LONG_AGO });
       const scheduled = [];
 
       await processClientQueue(

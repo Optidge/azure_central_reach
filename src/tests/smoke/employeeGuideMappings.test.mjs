@@ -49,9 +49,11 @@ describe("employee External System ID", () => {
       first_name: "Pat",
       last_name: "Morgan",
       email: "pat@work.test",
+      // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
+      ucaba_email_address: "pat@work.test",
       date_of_birth: "10/20/1990"
     });
-    const result = validateEmployeePayload(payload, { linked: false, emailField: "email" });
+    const result = validateEmployeePayload(payload, { linked: false, emailField: "ucaba_email_address" });
     assert.equal(result.isValid, true);
     assert.equal(payload.externalSystemId, "9001");
   });

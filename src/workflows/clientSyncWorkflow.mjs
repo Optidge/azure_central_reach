@@ -1,4 +1,4 @@
-import { getConfig, hubspotPortalSettings } from "../lib/config.mjs";
+import { caseBackupCreateOf, getConfig, hubspotPortalSettings } from "../lib/config.mjs";
 import { safeLog } from "../lib/safeLog.mjs";
 import { buildErrorLog } from "../lib/errors.mjs";
 import {
@@ -114,6 +114,27 @@ const DECIDED_CODES = Object.freeze({
 // A run that is held on purpose and retried: another run holds the record, or a create was sent
 // a short time ago and CentralReach does not show it yet. The summary line says `waiting`.
 const WAITING_CODES = new Set(["SYNC_IN_PROGRESS", "CR_CREATE_PENDING"]);
+
+// 12/02 Zeke: the skip reason of a backup create (poller or sweep) whose waiting time is not over.
+export const BACKUP_CREATE_NOT_DUE = "backup_create_not_due";
+
+// A HubSpot datetime: an ISO string or epoch milliseconds. NaN when blank or unreadable.
+function timeOf(value) {
+  const text = String(value ?? "").trim();
+  if (!text) {
+    return NaN;
+  }
+  return /^\d+$/.test(text) ? Number(text) : Date.parse(text);
+}
+
+// 12/02 Zeke: a backup create is due when the Case's clock is at least waitMs old. The clock is
+// the clock property when it holds a readable time, else hs_lastmodifieddate (a Case the stamping
+// workflow never stamped). No readable clock: not due.
+export function caseBackupCreateIsDue({ properties, clockProperty, waitMs, nowMs }) {
+  const stampMs = clockProperty ? timeOf(properties?.[clockProperty]) : NaN;
+  const clockMs = Number.isFinite(stampMs) ? stampMs : timeOf(properties?.hs_lastmodifieddate);
+  return Number.isFinite(clockMs) && nowMs - clockMs >= waitMs;
+}
 
 function hashPayload(payload) {
   return hashMappedState(payload);
@@ -331,8 +352,11 @@ export async function runClientSyncWorkflow(
     // Item 24: both path gates are read on every run, whichever path the record is on.
     const gates = gateProperties(config.sync);
     const gateNames = gatePropertyNames(gates);
+    // 12/02 Zeke: the backup create clock. Requested, never required: a property HubSpot does
+    // not have is left out of its answer and read as blank (then hs_lastmodifieddate counts).
+    const backupCreate = caseBackupCreateOf(config.sync);
     const propertyList = [...caseRequestProperties(), crContactIdProperty];
-    for (const name of gateNames) {
+    for (const name of [...gateNames, ...(backupCreate.clockProperty ? [backupCreate.clockProperty] : [])]) {
       if (!propertyList.includes(name)) {
         propertyList.push(name);
       }
@@ -399,6 +423,24 @@ export async function runClientSyncWorkflow(
         status: "skipped",
         reason: eligibility.reason
       };
+    }
+    // 12/02 Zeke: the webhook creates a Case first. An unlinked Case queued by the poller or the
+    // daily sweep is a backup create, allowed only once the Case's own clock, read in this run,
+    // is at least the waiting time old (caseBackupCreateIsDue). Otherwise it is skipped: no
+    // CentralReach call and no HubSpot write.
+    if (
+      !existingContactId &&
+      isBackupPathSource(source) &&
+      !caseBackupCreateIsDue({ properties: deal?.properties, ...backupCreate, nowMs: now() })
+    ) {
+      logger("info", "Client sync skipped: a backup create waits for the waiting time.", {
+        workflow: "clientSync",
+        recordId: normalizedDealId,
+        source,
+        invocationId: context?.invocationId || null
+      });
+      summary.setOutcome("skipped", BACKUP_CREATE_NOT_DUE);
+      return { ok: true, dealId: normalizedDealId, status: "skipped", reason: BACKUP_CREATE_NOT_DUE };
     }
     gatePassed = true;
 

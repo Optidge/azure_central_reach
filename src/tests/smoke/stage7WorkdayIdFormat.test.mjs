@@ -47,7 +47,12 @@ const TYPES = [
     workdayId: "1000002",
     key: BCBA_LINK,
     unlinked: (properties) =>
-      stage3Bcba({ employee_id: "", email: "pat@example.com", ...properties }),
+      stage3Bcba({
+        employee_id: "",
+        email: "pat@example.com",
+        ucaba_email_address: "pat@example.com",
+        ...properties
+      }),
     linked: (cr, properties) => linkedBcba(cr, properties)
   }
 ];

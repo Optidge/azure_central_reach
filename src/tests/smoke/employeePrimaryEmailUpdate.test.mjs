@@ -1,6 +1,6 @@
 // Row 1.10 (owner's decision 2026-11-21): "any field on the requirements matrix needs to be pushed
 // from hubspot to central reach when updated". A linked employee update sends HubSpot's primary
-// email (BT/RBT `email`, BCBA `email` since decision 49) like any other mapped core field, and the
+// email (BT/RBT `email`, BCBA `ucaba_email_address` since 12/02 Zeke, Q-058) like any other mapped core field, and the
 // email takes part in the changed-field comparison. A blank HubSpot email never clears the email
 // CentralReach holds: the stored one is sent back. A filled bad email ends as `error` (decision
 // 43). A CentralReach refusal of the update (for example an email another contact holds) ends as
@@ -35,11 +35,13 @@ const SIDES = [
   {
     id: "B4",
     label: "BCBA",
-    emailProperty: "email",
+    // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address (was `email`).
+    emailProperty: "ucaba_email_address",
     changedFields: ["employee.primaryEmail"],
     contactId: "5002",
     externalSystemId: "1000002",
-    record: (properties) => stage3Bcba({ email: "pat@uca.example", ...properties }),
+    record: (properties) =>
+      stage3Bcba({ email: "pat@uca.example", ucaba_email_address: "pat@uca.example", ...properties }),
     run: (record, logs = []) =>
       runEmployeeSyncWorkflow(
         { recordId: "HS2", employeeType: "bcba" },
@@ -125,11 +127,41 @@ for (const side of SIDES) {
   });
 }
 
-test("[B4][1.10] the BCBA primaryEmail is the BCBA record's own email; ucaba_email_address is not read", async () => {
+test("[B4][1.10] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: with both filled and different, ucaba_email_address is sent and email is not", async () => {
   const { cr } = setup();
   seedStoredEmployee(cr, "5002", "1000002");
-  const record = stage3Bcba({ email: "own@uca.example", ucaba_email_address: "other@uca.example" });
+  const record = stage3Bcba({ email: "own@uca.example", ucaba_email_address: "work@uca.example" });
   const run = SIDES.find((side) => side.id === "B4").run;
   assert.equal((await run(record)).status, "success");
-  assert.equal(puts(cr).at(-1).body.primaryEmail, "own@uca.example");
+  assert.equal(puts(cr).at(-1).body.primaryEmail, "work@uca.example");
+});
+
+test("[B4][1.10] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: a change to email alone sends no update", async () => {
+  const { cr } = setup();
+  seedStoredEmployee(cr, "5002", "1000002");
+  const record = stage3Bcba({ email: "own@uca.example", ucaba_email_address: "work@uca.example" });
+  const run = SIDES.find((side) => side.id === "B4").run;
+  assert.equal((await run(record)).status, "success");
+  const before = cr.calls.length;
+
+  record.properties.email = "changed@uca.example";
+  await run(record);
+  assert.equal(puts(cr).length, 1, "email is not read for the BCBA");
+  assert.equal(cr.calls.length, before, "no CentralReach call");
+});
+
+test("[B4][1.10] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: a blank ucaba_email_address with email filled is a blank (no fallback): CentralReach's stored email is sent back", async () => {
+  const { cr } = setup();
+  seedStoredEmployee(cr, "5002", "1000002");
+  const record = stage3Bcba({ email: "own@uca.example", ucaba_email_address: "" });
+  const run = SIDES.find((side) => side.id === "B4").run;
+  assert.equal((await run(record)).status, "success");
+  assert.equal(puts(cr).at(-1).body.primaryEmail, "stored@example.com");
+});
+
+test("[B4][7.2] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: the expected BCBA workflow triggers (check-triggers --expected) list ucaba_email_address; the BT/RBT keeps email", async () => {
+  const { expectedTriggerProperties } = await import("../../../scripts/check-triggers.mjs");
+  const expected = expectedTriggerProperties();
+  assert.equal(expected.bcba.includes("ucaba_email_address"), true);
+  assert.equal(expected.btRbt.includes("email"), true);
 });

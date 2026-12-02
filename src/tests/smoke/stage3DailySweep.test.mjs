@@ -174,12 +174,13 @@ test("[BR14][3.5] a partial failure runs again the next hour, from the last fini
 test("[BR14][3.5] a failed sweep search for one entity still sweeps the others, and the sweep runs again the next hour", async () => {
   const poller = setupPoller({ now: EIGHT });
   addOneLinkedOfEach(poller);
-  // Both Case searches of this hour fail: the hourly one and the sweep one.
-  poller.hubspot.fail(CASE_TYPE, new Error("socket hang up"), 2);
+  // All three Case searches of this hour fail: the hourly one, the backup create one (12/02 Zeke)
+  // and the sweep one.
+  poller.hubspot.fail(CASE_TYPE, new Error("socket hang up"), 3);
 
   const failed = await runAt(poller, EIGHT);
 
-  assert.equal(failed.summary.errorsCount, 2);
+  assert.equal(failed.summary.errorsCount, 3);
   assert.deepEqual(failed.cases, []);
   assert.deepEqual(failed.employees, ["11", "21"]);
   assert.equal(failed.summary.sweep.done, false);
@@ -190,7 +191,7 @@ test("[BR14][3.5] a failed sweep search for one entity still sweeps the others, 
   assert.equal(again.summary.sweep.done, true);
 });
 
-test("[BR10][3.5] the sweep also queues an unlinked record whose status is waiting, and no other unlinked record", async () => {
+test("[BR10][3.5] the sweep also queues an unlinked employee whose status is waiting, and no other unlinked employee; 12/02 Zeke: every unlinked Case with Entered = Yes past the waiting time", async () => {
   const poller = setupPoller({ now: EIGHT });
   poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", last_sync_status: "waiting" }));
   poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", last_sync_status: "error" }));
@@ -204,7 +205,9 @@ test("[BR10][3.5] the sweep also queues an unlinked record whose status is waiti
 
   const sweep = await runAt(poller, EIGHT);
 
-  assert.deepEqual(sweep.cases, ["1"]);
+  // 12/02 Zeke: both unlinked Cases have Entered = Yes and were last modified more than the
+  // waiting time ago, so both are queued as backup creates, whatever their status.
+  assert.deepEqual(sweep.cases, ["1", "2"]);
   assert.deepEqual(sweep.employees, ["11", "15", "21"]);
 });
 
@@ -234,7 +237,20 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
   assert.deepEqual(sweep.employees, ["11", "21"]);
   const requests = sweepRequests(poller);
   assert.equal(requests.length, 3);
-  for (const request of requests) {
+  // 12/02 Zeke: the Case sweep has the linked group and the backup create group (Entered = Yes,
+  // last modified at least the waiting time ago), both with the gate filter; no waiting group.
+  const [caseRequest, ...employeeRequests] = requests;
+  assert.equal(caseRequest.objectTypeId, CASE_TYPE);
+  assert.deepEqual(
+    filtersOf(caseRequest, GATE),
+    [0, 1].map(() => ({ propertyName: GATE, operator: "EQ", value: "true" }))
+  );
+  assert.deepEqual(filtersOf(caseRequest, "last_sync_status").filter(Boolean), []);
+  assert.deepEqual(filtersOf(caseRequest, "hs_lastmodifieddate"), [
+    undefined,
+    { propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }
+  ]);
+  for (const request of employeeRequests) {
     // Linked, or waiting.
     assert.equal(request.body.filterGroups.length, 2);
     assert.deepEqual(

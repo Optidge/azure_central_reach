@@ -619,13 +619,14 @@ for (const worker of HAND_OFF_WORKERS) {
 const twoGatePollerConfig = () => ({ ...pollerConfig(), sync: { ...TWO_GATES } });
 const gateFilter = (name) => ({ propertyName: name, operator: "EQ", value: "true" });
 
-test("[BR4][3.4] with two gates, the poller's linked group carries only the update gate and its Entered = Yes group only the create gate", async () => {
+test("[BR4][3.4] with two gates, the poller's linked group carries only the update gate and its Entered = Yes group only the create gate; 11/26 Zeke: the Case has the linked group only", async () => {
   const poller = setupPoller({ config: twoGatePollerConfig(), now: "2026-11-20T07:00:00.000Z" });
   const recent = poller.minutesAgo(30);
   // Linked: queued only with the updates box.
   poller.hubspot.add(CASE_TYPE, "1", { client_id_number: "5001", [UPDATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", [CREATES]: "true", hs_lastmodifieddate: recent });
-  // Entered = Yes and unlinked: queued only with the creates box.
+  // Entered = Yes and unlinked, changed 30 minutes ago: not queued (12/02 Zeke: a backup create
+  // waits 60 minutes).
   poller.hubspot.add(CASE_TYPE, "3", { enter_in_central_reach: "Yes", [CREATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "4", { enter_in_central_reach: "Yes", [UPDATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", { employee_id: "7001", [UPDATES]: "true", hs_lastmodifieddate: recent });
@@ -636,16 +637,19 @@ test("[BR4][3.4] with two gates, the poller's linked group carries only the upda
   await poller.run();
 
   assert.equal(poller.hubspot.requests.length, 3);
-  for (const request of poller.hubspot.requests) {
+  const [caseRequest] = poller.hubspot.requestsFor(CASE_TYPE);
+  assert.deepEqual(filtersOf(caseRequest, UPDATES), [gateFilter(UPDATES)]);
+  assert.deepEqual(filtersOf(caseRequest, CREATES), [undefined]);
+  for (const request of poller.hubspot.requests.filter((request) => request !== caseRequest)) {
     assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES), undefined]);
     assert.deepEqual(filtersOf(request, CREATES), [undefined, gateFilter(CREATES)]);
     assert.deepEqual(filtersOf(request, GATE), [undefined, undefined]);
   }
-  assert.deepEqual(dealIds(poller.queues.client).sort(), ["1", "3"]);
+  assert.deepEqual(dealIds(poller.queues.client).sort(), ["1"]);
   assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11", "21"]);
 });
 
-test("[BR4][3.5] with two gates, the sweep's linked branch carries the update gate and its waiting branch the create gate", async () => {
+test("[BR4][3.5] with two gates, the sweep's linked branch carries the update gate and its waiting branch the create gate; 12/02 Zeke: the Case's backup create branch carries the create gate", async () => {
   const eight = "2026-11-20T08:00:00.000Z";
   const old = "2026-11-10T12:00:00.000Z";
   const poller = setupPoller({ config: twoGatePollerConfig(), now: eight });
@@ -660,7 +664,12 @@ test("[BR4][3.5] with two gates, the sweep's linked branch carries the update ga
     (request) => request.body.sorts[0].propertyName === "hs_object_id"
   );
   assert.equal(sweepRequests.length, 3);
-  for (const request of sweepRequests) {
+  const [caseSweep, ...employeeSweeps] = sweepRequests;
+  assert.equal(caseSweep.objectTypeId, CASE_TYPE);
+  // 12/02 Zeke: linked on the update gate, the backup create branch on the create gate.
+  assert.deepEqual(filtersOf(caseSweep, UPDATES), [gateFilter(UPDATES), undefined]);
+  assert.deepEqual(filtersOf(caseSweep, CREATES), [undefined, gateFilter(CREATES)]);
+  for (const request of employeeSweeps) {
     assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES), undefined]);
     assert.deepEqual(filtersOf(request, CREATES), [undefined, gateFilter(CREATES)]);
   }
@@ -674,7 +683,7 @@ test("[BR4][3.5] with two gates, the sweep's linked branch carries the update ga
 // not true is never queued.
 const combinedPollerConfig = () => ({ ...pollerConfig(), sync: { ...COMBINED } });
 
-test("[BR4][3.4] with the record gate and two path settings, the poller's linked group carries the record gate and the update gate, and its Entered = Yes group the record gate and the create gate", async () => {
+test("[BR4][3.4] with the record gate and two path settings, the poller's linked group carries the record gate and the update gate, and its Entered = Yes group the record gate and the create gate; 11/26 Zeke: the Case has the linked group only", async () => {
   const poller = setupPoller({ config: combinedPollerConfig(), now: "2026-11-20T07:00:00.000Z" });
   const recent = poller.minutesAgo(30);
   const add = (type, id, props) => poller.hubspot.add(type, id, { ...props, hs_lastmodifieddate: recent });
@@ -684,7 +693,8 @@ test("[BR4][3.4] with the record gate and two path settings, the poller's linked
   add(CASE_TYPE, "3", { client_id_number: "5003", [UPDATES]: "true" });
   add(CASE_TYPE, "4", { client_id_number: "5004", [GATE]: "no", [UPDATES]: "true" });
   add(CASE_TYPE, "5", { client_id_number: "5005", [GATE]: "true", [CREATES]: "true" });
-  // Entered = Yes and unlinked: queued only with the record gate and the creates box.
+  // Entered = Yes and unlinked, changed 30 minutes ago: not queued (12/02 Zeke: a backup create
+  // waits 60 minutes).
   add(CASE_TYPE, "6", { enter_in_central_reach: "Yes", [GATE]: "true", [CREATES]: "true" });
   add(CASE_TYPE, "7", { enter_in_central_reach: "Yes", [GATE]: "", [CREATES]: "true" });
   add(CASE_TYPE, "8", { enter_in_central_reach: "Yes", [GATE]: "true", [UPDATES]: "true" });
@@ -698,16 +708,20 @@ test("[BR4][3.4] with the record gate and two path settings, the poller's linked
   await poller.run();
 
   assert.equal(poller.hubspot.requests.length, 3);
-  for (const request of poller.hubspot.requests) {
+  const [caseRequest] = poller.hubspot.requestsFor(CASE_TYPE);
+  assert.deepEqual(filtersOf(caseRequest, GATE), [gateFilter(GATE)]);
+  assert.deepEqual(filtersOf(caseRequest, UPDATES), [gateFilter(UPDATES)]);
+  assert.deepEqual(filtersOf(caseRequest, CREATES), [undefined]);
+  for (const request of poller.hubspot.requests.filter((request) => request !== caseRequest)) {
     assert.deepEqual(filtersOf(request, GATE), [gateFilter(GATE), gateFilter(GATE)]);
     assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES), undefined]);
     assert.deepEqual(filtersOf(request, CREATES), [undefined, gateFilter(CREATES)]);
   }
-  assert.deepEqual(dealIds(poller.queues.client).sort(), ["1", "6"]);
+  assert.deepEqual(dealIds(poller.queues.client).sort(), ["1"]);
   assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11", "21"]);
 });
 
-test("[BR4][3.5] with the record gate and two path settings, the sweep's linked branch carries the record gate and the update gate, and its waiting branch the record gate and the create gate", async () => {
+test("[BR4][3.5] with the record gate and two path settings, the sweep's linked branch carries the record gate and the update gate, and its waiting branch the record gate and the create gate; 12/02 Zeke: the Case's backup create branch the record gate and the create gate", async () => {
   const eight = "2026-11-20T08:00:00.000Z";
   const old = "2026-11-10T12:00:00.000Z";
   const poller = setupPoller({ config: combinedPollerConfig(), now: eight });
@@ -725,7 +739,16 @@ test("[BR4][3.5] with the record gate and two path settings, the sweep's linked 
     (request) => request.body.sorts[0].propertyName === "hs_object_id"
   );
   assert.equal(sweepRequests.length, 3);
-  for (const request of sweepRequests) {
+  const [caseSweep, ...employeeSweeps] = sweepRequests;
+  assert.equal(caseSweep.objectTypeId, CASE_TYPE);
+  // 12/02 Zeke: the backup create branch has the record gate and the create gate.
+  assert.deepEqual(filtersOf(caseSweep, GATE), [gateFilter(GATE), gateFilter(GATE)]);
+  assert.deepEqual(filtersOf(caseSweep, UPDATES), [gateFilter(UPDATES), undefined]);
+  assert.deepEqual(filtersOf(caseSweep, CREATES), [undefined, gateFilter(CREATES)]);
+  for (const group of caseSweep.body.filterGroups) {
+    assert.ok(group.filters.length <= 6, JSON.stringify(group.filters));
+  }
+  for (const request of employeeSweeps) {
     assert.deepEqual(filtersOf(request, GATE), [gateFilter(GATE), gateFilter(GATE)]);
     assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES), undefined]);
     assert.deepEqual(filtersOf(request, CREATES), [undefined, gateFilter(CREATES)]);
@@ -765,7 +788,8 @@ test("[BR4][3.4] with the record gate and two path settings, a block of Cases wi
     for (const group of request.body.filterGroups) {
       assert.ok(group.filters.length <= 6, JSON.stringify(group.filters));
     }
-    assert.deepEqual(filtersOf(request, GATE), [gateFilter(GATE), gateFilter(GATE)]);
+    // 11/26 Zeke: the Case search has the linked group only.
+    assert.deepEqual(filtersOf(request, GATE), [gateFilter(GATE)]);
   }
   const expected = Array.from({ length: 250 }, (_, index) => String(index + 1)).filter(
     (id) => Number(id) % 10 !== 0

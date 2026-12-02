@@ -85,6 +85,9 @@ function employeeRecord(employeeType, properties) {
       first_name: "Alex",
       last_name: "Rivera",
       email: "alex@example.com",
+      // 12/02 Zeke (Q-058): every BCBA has both filled; the BCBA primaryEmail reads
+      // ucaba_email_address. The BT/RBT does not read it.
+      ucaba_email_address: "alex@example.com",
       // The BT/RBT and the BCBA both read date_of_birth (items 1 and 16).
       date_of_birth: "1990-10-20",
       workday_id: "1000001",
@@ -479,8 +482,8 @@ const EMPLOYEE_CREATE_FIELDS = [
   ["bt_rbt", "email", { email: "" }],
   ["bcba", "first_name", { first_name: "" }],
   ["bcba", "last_name", { last_name: "" }],
-  // B4 (decision 49): the BCBA primary email is the BCBA record's own email.
-  ["bcba", "email", { email: "" }]
+  // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address (was `email`).
+  ["bcba", "ucaba_email_address", { ucaba_email_address: "" }]
 ];
 
 for (const [employeeType, fieldName, override] of EMPLOYEE_CREATE_FIELDS) {
@@ -516,7 +519,8 @@ test("[GER-REQ] a filled employee first_name with a blank last_name names last_n
 test("[GER-REQ] a malformed employee email on create is an error and the reason has no value", async () => {
   const { deps, calls } = employeeHarness({
     employeeType: "bcba",
-    properties: { employee_id: "", email: "not-an-email" }
+    // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address.
+    properties: { employee_id: "", ucaba_email_address: "not-an-email" }
   });
   const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
   assert.equal(result.status, "error");
@@ -614,6 +618,8 @@ test("[GER-REQ] employee names come from first_name and last_name", () => {
         last_name: "Morgan",
         bcba_name: "Wrong Name",
         email: "pat@work.test",
+        // 12/02 Zeke (Q-058): both filled; the BCBA primaryEmail reads ucaba_email_address.
+        ucaba_email_address: "pat@work.test",
         work_email: "old@work.test",
         workday_id: "1000002",
         date_of_birth: "10/20/1990"
@@ -759,6 +765,7 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
           first_name: "Alex",
           last_name: "Rivera",
           email: "alex@example.com",
+          ucaba_email_address: "alex@example.com",
           date_of_birth: "1990-10-20"
         }
       }
@@ -779,6 +786,7 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
           first_name: "Alex",
           last_name: "Rivera",
           email: "alex@example.com",
+          ucaba_email_address: "alex@example.com",
           date_of_birth: "1990-10-20"
         }
       }

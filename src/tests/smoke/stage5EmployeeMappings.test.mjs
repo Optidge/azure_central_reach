@@ -23,6 +23,8 @@ const CONFIG = {
 const ALL_EMPLOYEES = 1052618;
 const CLINICAL = 1052643;
 const BCBA_HEADER = 1130668;
+// Q-052 (12/02): every BT/RBT record gets Behavior Technician/ RBT 1131825.
+const BT_RBT_HEADER = 1131825;
 const CO_EMPLOYEE = 1107687;
 const NJ_EMPLOYEE = 1107686;
 const NY_EMPLOYEE = 1132655;
@@ -123,6 +125,43 @@ test("[BL1][5.4] every BCBA requires the BCBA header 1130668, and it is a base l
     const mapped = bcba(properties);
     assert.equal(mapped.requiredLabelIds.includes(BCBA_HEADER), true);
     assert.equal(mapped.managedLabelIds.includes(BCBA_HEADER), false);
+  }
+});
+
+test("[Q-052] Q-052 (12/02): every BT/RBT record gets Behavior Technician/ RBT 1131825, a base label, never managed", () => {
+  assert.equal(CENTRAL_REACH_EMPLOYEE_LABELS.BT_RBT, BT_RBT_HEADER);
+  assert.equal(CENTRAL_REACH_SENDABLE_LABEL_IDS.includes(BT_RBT_HEADER), true);
+  for (const properties of [
+    {},
+    { location: "New York", bt_rbt_type: "BT" },
+    { location: "Colorado;New Jersey", bt_rbt_type: "RBT" },
+    { location: "New York", bt_rbt_type: "BT to RBT" }
+  ]) {
+    const mapped = bt(properties);
+    assert.equal(mapped.requiredLabelIds.includes(BT_RBT_HEADER), true, JSON.stringify(properties));
+    assert.equal(mapped.managedLabelIds.includes(BT_RBT_HEADER), false, JSON.stringify(properties));
+  }
+});
+
+test("[Q-052] Q-052 (12/02): an update that changes a BT/RBT's role and state labels keeps 1131825 (required, not in the remove set)", () => {
+  const before = bt({ location: "Colorado", bt_rbt_type: "BT" });
+  const after = bt({ location: "New York", bt_rbt_type: "RBT" });
+  // The sender posts what CentralReach holds, minus managed, plus required (contract P.5 (e)).
+  const held = before.requiredLabelIds;
+  const posted = new Set([
+    ...held.filter((id) => !after.managedLabelIds.includes(id)),
+    ...after.requiredLabelIds
+  ]);
+  assert.equal(posted.has(BT_RBT_HEADER), true);
+  assert.equal(posted.has(BT_CO), false);
+  assert.equal(posted.has(RBT_NY), true);
+});
+
+test("[Q-052] Q-052 (12/02): a BCBA does not get 1131825 and a BT/RBT does not get the BCBA header 1130668", () => {
+  for (const properties of [{}, { location: "New York" }]) {
+    assert.equal(bcba(properties).requiredLabelIds.includes(BT_RBT_HEADER), false);
+    assert.equal(bcba(properties).managedLabelIds.includes(BT_RBT_HEADER), false);
+    assert.equal(bt({ ...properties, bt_rbt_type: "BT" }).requiredLabelIds.includes(BCBA_HEADER), false);
   }
 });
 
@@ -250,6 +289,9 @@ const CREDENTIAL_OPTION_TABLE = [
   ["co_insurance_labels", "Carelon-CO", CARELON],
   ["nj_insurance_labels", "Aetna", AETNA],
   ["nj_insurance_labels", "Cigna", CIGNA],
+  // Zeke 2026-11-25: production NJ options "Aetna-NJ" / "Cigna-NJ"; both spellings mapped until confirmed.
+  ["nj_insurance_labels", "Aetna-NJ", AETNA],
+  ["nj_insurance_labels", "Cigna-NJ", CIGNA],
   ["nj_insurance_labels", "MCD-NJ", null],
   ["nj_insurance_labels", "Horizon-NJ", null]
 ];
@@ -273,6 +315,13 @@ test("[BL6][5.6] the same payor ticked in two or three states requires its label
   });
   assert.deepEqual(credentialLabelsOf(mapped), byNumber([AETNA, CIGNA, CARELON]));
   assert.equal(new Set(mapped.requiredLabelIds).size, mapped.requiredLabelIds.length);
+});
+
+test("[BL6][5.6] NJ Aetna-NJ / Cigna-NJ beside Aetna / Cigna require AETNA and CIGNA once, with no warning", () => {
+  const mapped = bcba({ nj_insurance_labels: "Aetna;Aetna-NJ;Cigna;Cigna-NJ" });
+  assert.deepEqual(credentialLabelsOf(mapped), byNumber([AETNA, CIGNA]));
+  assert.equal(new Set(mapped.requiredLabelIds).size, mapped.requiredLabelIds.length);
+  assert.deepEqual(mapped.warnings, []);
 });
 
 test("[BL6][5.6] every option ticked requires the five credential labels once; MCD-NJ and Horizon-NJ add nothing", () => {
@@ -469,7 +518,8 @@ test("[TL4][5.11] every BT/RBT requires All Employees 1052618 and Clinical 10526
     assert.equal(mapped.managedLabelIds.includes(ALL_EMPLOYEES), false);
     assert.equal(mapped.managedLabelIds.includes(CLINICAL), false);
   }
-  assert.deepEqual(byNumber(bt({}).requiredLabelIds), byNumber([ALL_EMPLOYEES, CLINICAL]));
+  // Q-052 (12/02): the BT/RBT header 1131825 is a base label too.
+  assert.deepEqual(byNumber(bt({}).requiredLabelIds), byNumber([ALL_EMPLOYEES, BT_RBT_HEADER, CLINICAL]));
 });
 
 test("[TL1][5.11] BT/RBT location New York requires NY Employee 1132655", () => {
@@ -590,7 +640,11 @@ for (const [type, name] of [
 
   test(`[TL3][5.12] ${name} with Work State New York still requires NY Employee and manages the three state labels`, () => {
     const mapped = bt({ bt_rbt_type: type, location: "New York" });
-    assert.deepEqual(byNumber(mapped.requiredLabelIds), byNumber([ALL_EMPLOYEES, CLINICAL, NY_EMPLOYEE]));
+    // Q-052 (12/02): the BT/RBT header 1131825 is required whatever bt_rbt_type holds.
+    assert.deepEqual(
+      byNumber(mapped.requiredLabelIds),
+      byNumber([ALL_EMPLOYEES, BT_RBT_HEADER, CLINICAL, NY_EMPLOYEE])
+    );
     assert.deepEqual(byNumber(mapped.managedLabelIds), byNumber(STATE_LABELS));
   });
 }

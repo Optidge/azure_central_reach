@@ -446,7 +446,9 @@ test("[BR1][3.2] an unlinked record whose Entered in CentralReach is not Yes is 
 
   await poller.run();
 
-  assert.deepEqual(dealIds(poller.queues.client), ["1"]);
+  // The changed-since search queues no unlinked Case, Yes or not. 12/02 Zeke: an unlinked Case
+  // with Entered = Yes is a backup create only once it waited 60 minutes (caseCreateWebhookOnly).
+  assert.deepEqual(dealIds(poller.queues.client), []);
   assert.deepEqual(recordIds(poller.queues.employee), ["11", "21"]);
 });
 
@@ -465,7 +467,7 @@ test("[BR5][3.2] a linked record is queued whatever Entered in CentralReach says
   assert.deepEqual(recordIds(poller.queues.employee), ["11", "12", "21"]);
 });
 
-test("[BR1][3.2] the search filters: linked, or Entered in CentralReach contains Yes (Case, CONTAINS_TOKEN) or equals Yes (BCBA, BT/RBT)", async () => {
+test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke), linked or Entered in CentralReach equals Yes for the BCBA and BT/RBT", async () => {
   const poller = setupPoller({ now: NOW });
 
   await poller.run();
@@ -475,9 +477,10 @@ test("[BR1][3.2] the search filters: linked, or Entered in CentralReach contains
   assert.deepEqual(branch(CASE_TYPE, "client_id_number"), [
     { propertyName: "client_id_number", operator: "HAS_PROPERTY" }
   ]);
-  assert.deepEqual(branch(CASE_TYPE, "enter_in_central_reach"), [
-    { propertyName: "enter_in_central_reach", operator: "CONTAINS_TOKEN", value: "Yes" }
-  ]);
+  // 11/26 Zeke: the Case's changed-since search has no Entered = Yes group (12/02: the backup
+  // create search is its own search, caseCreateWebhookOnly).
+  assert.deepEqual(branch(CASE_TYPE, "enter_in_central_reach"), []);
+  assert.equal(poller.hubspot.requestsFor(CASE_TYPE)[0].body.filterGroups.length, 1);
   for (const objectTypeId of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
     assert.deepEqual(branch(objectTypeId, "employee_id"), [
       { propertyName: "employee_id", operator: "HAS_PROPERTY" }
@@ -506,12 +509,18 @@ test("[BR14][3.2] no linked recheck, dedupe entry or lookback is left: one searc
   for (const request of poller.hubspot.requests) {
     assert.equal(filtersOf(request, "hs_lastmodifieddate").every(Boolean), true);
   }
-  // The lease is released; what stays is one checkpoint per entity.
+  // The lease is released; what stays is one checkpoint per entity, and the Case's backup create
+  // checkpoint (12/02 Zeke).
   const stored = Array.from(poller.container.docs.values());
-  assert.deepEqual(stored.map((doc) => doc.pk), ["poller:checkpoint", "poller:checkpoint", "poller:checkpoint"]);
+  assert.deepEqual(stored.map((doc) => doc.pk), Array(4).fill("poller:checkpoint"));
   assert.deepEqual(
     stored.map((doc) => doc.id).sort(),
-    [`${SANDBOX_PORTAL}:bcba`, `${SANDBOX_PORTAL}:bt_rbt`, `${SANDBOX_PORTAL}:client`]
+    [
+      `${SANDBOX_PORTAL}:bcba`,
+      `${SANDBOX_PORTAL}:bt_rbt`,
+      `${SANDBOX_PORTAL}:client`,
+      `${SANDBOX_PORTAL}:client-backup-create`
+    ]
   );
 });
 
@@ -573,7 +582,8 @@ test("[BR14][3.3] a failed Case search still runs both employee searches", async
 
   const summary = await poller.run();
 
-  assert.equal(summary.errorsCount, 1);
+  // The changed-since search and the backup create search (12/02 Zeke) both failed.
+  assert.equal(summary.errorsCount, 2);
   assert.equal(poller.queues.client.length, 0);
   assert.deepEqual(recordIds(poller.queues.employee), ["11", "21"]);
   // The Case checkpoint did not move past the failed search.

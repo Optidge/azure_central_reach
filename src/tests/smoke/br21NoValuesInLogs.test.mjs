@@ -107,6 +107,8 @@ const BCBA_VALUES = Object.freeze({
   last_name: "Marchbanks",
   date_of_birth: "7/23/1984",
   email: "evangelina.march@ucaba.example",
+  // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
+  ucaba_email_address: "evangelina.work@ucaba.example",
   address: "88 Larkspur Lane",
   apartment__home: "Unit 5K",
   city_home: "Wimbledown",
