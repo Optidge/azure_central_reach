@@ -796,6 +796,9 @@ export async function runEmployeeSyncWorkflow(
         ...(warningCodes.has("care_coordinator_not_ready")
           ? [CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_CARE_COORDINATOR]
           : []),
+        // 11/26 Zeke: fields the mapper keeps as CentralReach holds them (a blank BCBA
+        // personal_email never clears 138069).
+        ...(mappedRecord.keepFieldIds || []),
         ...(dependencies.omitFieldIds || [])
       ];
     };

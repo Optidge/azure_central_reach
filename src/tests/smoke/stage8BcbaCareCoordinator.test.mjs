@@ -84,7 +84,7 @@ test("[B11] a linked BCBA whose Care Coordinator is ready sends 140495 as first 
 
 test("[B11] a new BCBA created with a ready Care Coordinator gets 140495 too", async () => {
   const { container, cr } = setup();
-  const record = stage3Bcba({ employee_id: "", email: "pat.work@example.com", ...coordinator("ready") });
+  const record = stage3Bcba({ employee_id: "", email: "pat.work@example.com", ucaba_email_address: "pat.work@example.com", ...coordinator("ready") });
   const { result, puts } = await runCounted({ container, cr, record });
 
   assert.equal(result.operation, "create");

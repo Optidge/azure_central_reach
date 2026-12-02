@@ -194,7 +194,7 @@ test("[B5][1.4] date_of_birth typed as M/D/YYYY converts to YYYY-MM-DD", () => {
 
 test("[B5][1.4] a new BCBA with a blank date_of_birth is created with the placeholder date of birth 2000-01-01 (decision 23)", async () => {
   const { cr } = setup();
-  const record = stage3Bcba({ employee_id: "", email: "pat@uca.example", date_of_birth: "" });
+  const record = stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "" });
   const result = await runBcba(record);
   assert.equal(result.status, "success");
   const post = cr.calls.filter((call) => call.name === EMPLOYEE_POST).at(-1);
@@ -207,6 +207,8 @@ test("[B5][1.4] a new BCBA with dob filled and date_of_birth blank is created wi
   const record = stage3Bcba({
     employee_id: "",
     email: "pat@uca.example",
+    // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
+    ucaba_email_address: "pat@uca.example",
     date_of_birth: "",
     dob: "7/23/1984"
   });

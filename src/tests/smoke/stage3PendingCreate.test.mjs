@@ -168,7 +168,7 @@ test("[BR3][3.15] BT/RBT: a create still pending on the last attempt ends as err
 test("[BR3][3.15] BCBA: a create that timed out, lookup 404 one minute later: no second create and the run is retried; at 15 minutes one create is sent", async () => {
   const { container, cr } = setup();
   const clock = testClock(START);
-  const record = stage3Bcba({ employee_id: "", email: "pat@example.com" });
+  const record = stage3Bcba({ employee_id: "", email: "pat@example.com", ucaba_email_address: "pat@example.com" });
   const runBcba = () =>
     runEmployeeSyncWorkflow(
       { recordId: "HS2", employeeType: "bcba" },

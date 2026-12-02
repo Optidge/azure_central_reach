@@ -387,7 +387,8 @@ test("[P.5a][P.5e] the employee worker passes the mapper's required and managed 
   );
   assert.equal(result.operation, "create");
   assert.equal(sent.length, 1);
-  assert.deepEqual(sent[0].labelIds, [1052618, 1052630, 1052643, 1132655]);
+  // Q-052 (12/02): the BT/RBT header 1131825 is required on every BT/RBT record.
+  assert.deepEqual(sent[0].labelIds, [1052618, 1052630, 1052643, 1131825, 1132655]);
   assert.deepEqual(sorted(sent[0].managedLabelIds), BT_MANAGED_LABELS);
   assert.equal(sent[0].lastLabelPost, null);
   assert.equal(sent[0].contactCreatedThisRun, true);
@@ -419,7 +420,27 @@ test("[P.5e][BR19] real path, BT/RBT: a label staff added by hand is kept and th
   assert.equal(cr.count(LABELS_POST), 1);
   assert.deepEqual(
     [...cr.labels.get("7001")].sort(),
-    [1052618, 1052630, 1052643, 1132655, 777].sort()
+    // Q-052 (12/02): the BT/RBT header 1131825 is added too.
+    [1052618, 1052630, 1052643, 1131825, 1132655, 777].sort()
+  );
+});
+
+test("[Q-052][P.5e] Q-052 (12/02): every BT/RBT record gets Behavior Technician/ RBT 1131825; an update that moves CO BT to NY RBT keeps it", async () => {
+  const { cr } = setup();
+  cr.employees.set("7001", { contactId: "7001", externalSystemId: "1000001", primaryEmail: "stored@example.com" });
+  // Held: All Employees, Behavior Technician CO, Clinical, the BT/RBT header, CO Employee, a hand-added 777.
+  cr.labels.set("7001", [1052618, 1132650, 1052643, 1131825, 1107687, 777]);
+  const record = btRecord({ employee_id: "7001", location: "New York", bt_rbt_type: "RBT" });
+  const result = await runEmployeeSyncWorkflow(
+    { recordId: "HS1", employeeType: "bt_rbt" },
+    employeeWorkflowDeps({ record })
+  );
+
+  assert.equal(result.status, "success");
+  assert.equal(cr.count(LABELS_POST), 1);
+  assert.deepEqual(
+    [...cr.labels.get("7001")].sort(),
+    [1052618, 1052631, 1052643, 1131825, 1132655, 777].sort()
   );
 });
 

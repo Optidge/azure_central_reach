@@ -80,7 +80,7 @@ export const BCBA_PROPERTIES = Object.freeze({
     // Date of birth (B5): BCBA_DATE_OF_BIRTH_PROPERTY, `date_of_birth` (item 1, O-10). `dob` is not read.
     BCBA_DATE_OF_BIRTH_PROPERTY,
     "gender_new",
-    // primaryEmail (B4, decision 49) reads `email`; personal email, Meta 138069 (B9, row 6.4,
+    // primaryEmail (B4, 12/02 Zeke Q-058) reads `ucaba_email_address`; personal email, Meta 138069 (B9, row 6.4,
     // decision 50) reads `personal_email`. Both are the BCBA record's own, not its Contact's.
     BCBA_PRIMARY_EMAIL_PROPERTY,
     EMPLOYEE_PERSONAL_EMAIL_PROPERTY,

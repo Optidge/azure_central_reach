@@ -293,30 +293,37 @@ test("[T2][1.3] F-1 BT/RBT email: trimmed and lower case; a filled email that fa
   assert.deepEqual(bt({ email: "" }).unreadableValueProperties, []);
 });
 
-test("[B4][1.3] F-1 BCBA email (primaryEmail, decision 49): trimmed and lower case; a filled email that fails the check is unreadable", () => {
-  assert.equal(bcba({ email: "Pat@UCA.example" }).employeePayload.primaryEmail, "pat@uca.example");
-  const bad = bcba({ email: BAD.email });
+test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: trimmed and lower case; a filled one that fails the check is unreadable; email is not read", () => {
+  assert.equal(
+    bcba({ ucaba_email_address: "Pat@UCA.example" }).employeePayload.primaryEmail,
+    "pat@uca.example"
+  );
+  const bad = bcba({ ucaba_email_address: BAD.email });
   assert.equal(bad.employeePayload.primaryEmail, null);
-  // `email` feeds primaryEmail only; Meta 138069 reads `personal_email` (decision 50).
-  assert.deepEqual(bad.unreadableValueProperties, ["email"]);
-  assert.equal(Object.hasOwn(bad.metadataValues, PERSONAL_EMAIL), true);
-  // ucaba_email_address is no longer read.
-  assert.deepEqual(bcba({ ucaba_email_address: BAD.email }).unreadableValueProperties, []);
-  assert.equal(bcba({ ucaba_email_address: "pat@uca.example" }).employeePayload.primaryEmail, null);
+  // `ucaba_email_address` feeds primaryEmail only; Meta 138069 reads `personal_email` (decision 50).
+  assert.deepEqual(bad.unreadableValueProperties, ["ucaba_email_address"]);
+  // personal_email is blank here: 11/26 Zeke, 138069 is left out and kept, never cleared.
+  assert.equal(Object.hasOwn(bad.metadataValues, PERSONAL_EMAIL), false);
+  assert.deepEqual(bad.keepFieldIds, [PERSONAL_EMAIL]);
+  // `email` is no longer read for the BCBA primary email (12/02 Zeke, Q-058).
+  assert.deepEqual(bcba({ email: BAD.email }).unreadableValueProperties, []);
+  assert.equal(bcba({ email: "pat@uca.example" }).employeePayload.primaryEmail, null);
 });
 
-test("[B9][6.4] F-1 BCBA personal email (Meta 138069, decision 50): `personal_email` is read, never `email`; a filled one that fails the check is unreadable and not sent; blank still sends a blank", () => {
-  const read = bcba({ email: "pat@uca.example", personal_email: "Pat@Home.example" });
+test("[B9][6.4] F-1 BCBA personal email (Meta 138069, decision 50): `personal_email` is read, never `email`; a filled one that fails the check is unreadable and not sent; 11/26 Zeke: blank is left out and kept, never a blank", () => {
+  const read = bcba({ ucaba_email_address: "pat@uca.example", personal_email: "Pat@Home.example" });
   assert.equal(read.metadataValues[PERSONAL_EMAIL], "pat@home.example");
   assert.equal(read.employeePayload.primaryEmail, "pat@uca.example");
-  const bad = bcba({ email: "pat@uca.example", personal_email: BAD.email });
+  const bad = bcba({ ucaba_email_address: "pat@uca.example", personal_email: BAD.email });
   assert.equal(bad.metadataValues[PERSONAL_EMAIL], null);
   assert.equal(bad.employeePayload.primaryEmail, "pat@uca.example");
   assert.deepEqual(bad.unreadableValueProperties, ["personal_email"]);
-  const blank = bcba({ email: "pat@uca.example", personal_email: "" });
-  assert.equal(Object.hasOwn(blank.metadataValues, PERSONAL_EMAIL), true);
-  assert.equal(blank.metadataValues[PERSONAL_EMAIL], null);
+  const blank = bcba({ ucaba_email_address: "pat@uca.example", personal_email: "" });
+  assert.equal(Object.hasOwn(blank.metadataValues, PERSONAL_EMAIL), false);
+  assert.deepEqual(blank.keepFieldIds, [PERSONAL_EMAIL]);
   assert.deepEqual(blank.unreadableValueProperties, []);
+  assert.deepEqual(read.keepFieldIds, []);
+  assert.deepEqual(bad.keepFieldIds, []);
 });
 
 test("[T9][6.4] F-1 BT/RBT personal email is held (2026-11-23): `personal_email` is not read and no Meta 138069 is built", () => {
@@ -438,8 +445,9 @@ const BT_BAD = [
 
 const BCBA_BAD = [
   ["employee_phone", BAD.phone],
-  // primaryEmail reads `email` (decision 49); Meta 138069 reads `personal_email` (decision 50).
-  ["email", BAD.email],
+  // primaryEmail reads `ucaba_email_address` (12/02 Zeke, Q-058); Meta 138069 reads
+  // `personal_email` (decision 50).
+  ["ucaba_email_address", BAD.email],
   ["personal_email", BAD.email],
   ["state_home", BAD.state],
   ["gender_new", BAD.gender]
@@ -466,7 +474,12 @@ test("[T4][5.9] F-1 BT/RBT update: a filled phone, email, state or gender that c
 test("[B7][5.2] F-1 BCBA create: a filled phone, email, personal email, state or gender that cannot be converted ends as error with no CentralReach write", async () => {
   for (const [property, value] of BCBA_BAD) {
     const { container, cr } = setup();
-    const record = stage3Bcba({ employee_id: "", email: "pat@uca.example", [property]: value });
+    const record = stage3Bcba({
+      employee_id: "",
+      email: "pat@uca.example",
+      ucaba_email_address: "pat@uca.example",
+      [property]: value
+    });
     await assertUnreadableRun({ container, cr, record, run: runBcba, link: BCBA_LINK, property, value });
   }
 });

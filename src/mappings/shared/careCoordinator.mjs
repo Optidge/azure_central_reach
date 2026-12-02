@@ -65,6 +65,7 @@ function coordinatorNotReady(status) {
 
 // Returns { value }, { value: null } or { omit: true, warning }.
 export function careCoordinatorValue(properties) {
+  // TODO (Q-054, Zeke 12/02): read the Care Coordinator from the record owner association instead of the workflow-set coordinator properties. Left as is for now; open with United Care / Danny.
   // Compared case-sensitively, as stored.
   const status = trimmedOrNull(properties?.[COORDINATOR_STATUS_PROPERTY]);
   if (status === "no_owner") {

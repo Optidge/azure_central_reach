@@ -47,6 +47,14 @@ function matches(properties, filter) {
   switch (filter.operator) {
     case "HAS_PROPERTY":
       return filled;
+    case "NOT_HAS_PROPERTY":
+      return !filled;
+    case "BETWEEN":
+      return (
+        filled &&
+        comparable(filter.propertyName, value) >= comparable(filter.propertyName, filter.value) &&
+        comparable(filter.propertyName, value) <= comparable(filter.propertyName, filter.highValue)
+      );
     case "EQ":
       return filled && String(value) === String(filter.value);
     case "CONTAINS_TOKEN":
@@ -75,9 +83,14 @@ export function fakeHubSpotSearch() {
   const requests = [];
   const failures = [];
   const answers = [];
+  // 12/02 Zeke: the hourly backup create search of the Case (pollBackupCreates) is kept in its own
+  // list, so the tests of the changed-since search and the sweep count only their own requests.
+  // It is answered like any search, and `fail` applies to it too.
+  const backupCreateRequests = [];
   const hubspot = {
-    // Every search request, in order: { objectTypeId, body }.
+    // Every search request but the backup create search, in order: { objectTypeId, body }.
     requests,
+    backupCreateRequests,
     // Set by a test to change records between two searches: (objectTypeId, requestNumber) => void.
     beforeSearch: null,
     add(objectTypeId, id, properties = {}) {
@@ -107,8 +120,15 @@ export function fakeHubSpotSearch() {
     }
     const objectTypeId = match[1];
     const body = JSON.parse(requestConfig.data);
-    requests.push({ objectTypeId, body });
-    hubspot.beforeSearch?.(objectTypeId, hubspot.requestsFor(objectTypeId).length);
+    const isBackupCreate = (body.filterGroups || []).some((group) =>
+      (group.filters || []).some((filter) => filter.operator === "NOT_HAS_PROPERTY")
+    );
+    if (isBackupCreate) {
+      backupCreateRequests.push({ objectTypeId, body });
+    } else {
+      requests.push({ objectTypeId, body });
+      hubspot.beforeSearch?.(objectTypeId, hubspot.requestsFor(objectTypeId).length);
+    }
 
     const failure = failures.find((item) => item.objectTypeId === objectTypeId && item.times > 0);
     if (failure) {
@@ -118,6 +138,7 @@ export function fakeHubSpotSearch() {
 
     const canned = answers.find(
       (item) =>
+        !isBackupCreate &&
         item.objectTypeId === objectTypeId &&
         item.requestNumber === hubspot.requestsFor(objectTypeId).length
     );

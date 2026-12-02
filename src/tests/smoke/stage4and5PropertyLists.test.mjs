@@ -283,8 +283,8 @@ const BCBA_MAPPED = [
   "medicaid_id__ny",
   "medicaid_id__nj",
   "medicaid_id__co",
-  // B4 (decision 49) primaryEmail
-  "email",
+  // B4 primaryEmail (12/02 Zeke, Q-058; was `email`, decision 49)
+  "ucaba_email_address",
   // B9 (row 6.4, decision 50) Meta 138069
   "personal_email",
   // BL2 (5.4), BL4 (5.5), BL5 and BL6 (5.6), B10 (5.7), BL7 (5.8)
@@ -321,13 +321,13 @@ test("[B13][5.3] credentialed_insurances__ny, work_email and bcba_name are no lo
   }
 });
 
-test("[B4][1.3] ucaba_email_address and dob are no longer requested for a BCBA (decision 49, item 1)", () => {
+test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: ucaba_email_address is requested for a BCBA, email and dob are not (item 1)", () => {
   const requested = employeeRequestProperties(HUBSPOT_EMPLOYEE_TYPES.BCBA);
-  for (const property of ["ucaba_email_address", "dob"]) {
+  for (const property of ["email", "dob"]) {
     assert.equal(requested.includes(property), false, `${property} is not requested`);
   }
   assert.equal(requested.includes("date_of_birth"), true);
-  assert.equal(requested.includes("email"), true);
+  assert.equal(requested.includes("ucaba_email_address"), true);
 });
 
 test("[B13][5.3] field 134444 is not a known BCBA metadata field, so no clear is sent for it", () => {

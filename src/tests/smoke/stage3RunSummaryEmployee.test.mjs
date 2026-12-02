@@ -55,6 +55,8 @@ const BCBA_PERSON = {
   first_name: "Philippa",
   last_name: "Ravensworth",
   email: "p.ravensworth@ucaba.example.com",
+  // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
+  ucaba_email_address: "p.ravensworth@ucaba.example.com",
   employee_phone: "646-555-0123",
   address: "88 Juniper Hollow",
   apartment__home: "Suite 3R",

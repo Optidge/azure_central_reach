@@ -40,9 +40,11 @@ export function externalSystemIdForCreate(properties, recordId) {
 export const BT_RBT_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
 export const BCBA_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
 
-// B4 (decision 49, 2026-11-21): the BCBA CentralReach primaryEmail is the BCBA record's own
-// `email`, not `ucaba_email_address`.
-export const BCBA_PRIMARY_EMAIL_PROPERTY = "email";
+// B4, 12/02 Zeke (Q-058, replaces decision 49): the BCBA CentralReach primaryEmail is the BCBA
+// record's `ucaba_email_address`, not `email` ("fill in both ucaba_email_address and email; the
+// integration reads ucaba_email_address"). Blank and malformed values follow the same rules as
+// before; there is no fallback to `email`.
+export const BCBA_PRIMARY_EMAIL_PROPERTY = "ucaba_email_address";
 
 // B9 and T9 (decision 50, 2026-11-23): CentralReach Meta 138069 Personal Email reads
 // `personal_email` (label "Personal Email (backup only, never emailed)") on the BCBA and on the
@@ -116,8 +118,8 @@ const ROLE_LABELS = {
 };
 
 // The labels the integration manages for a BT/RBT or a BCBA. A managed label that is not required
-// is removed (rule 5.6). The base labels (All Employees, Clinical, the BCBA header) are never in
-// these lists.
+// is removed (rule 5.6). The base labels (All Employees, Clinical, the BCBA header, the BT/RBT
+// header) are never in these lists.
 const ALL_ROLE_LABEL_IDS = Object.freeze([
   ...Object.values(ROLE_LABELS.BT),
   ...Object.values(ROLE_LABELS.RBT)
@@ -142,6 +144,8 @@ function managedBtRbtLabels(btRbtType) {
 // no warning. An option not listed here (a renamed option, say) also sends nothing, so its label is
 // removed, and raises `unmapped_credential_option`. `credentialed_insurances__ny` is never read.
 // The NJ options `Aetna` and `Cigna` exist in production only (2026-11-25 option read).
+// Zeke 2026-11-25: production's NJ options are "Aetna-NJ" and "Cigna-NJ"; both spellings are mapped
+// until he confirms whether those are the stored values or the display labels. May need to change.
 export const BCBA_CREDENTIAL_LABELS_BY_PROPERTY = Object.freeze({
   ny_insurance_labels: Object.freeze({
     "MCD FFS-NY": CENTRAL_REACH_EMPLOYEE_LABELS.NY_MEDICAID,
@@ -157,7 +161,9 @@ export const BCBA_CREDENTIAL_LABELS_BY_PROPERTY = Object.freeze({
   }),
   nj_insurance_labels: Object.freeze({
     Aetna: CENTRAL_REACH_EMPLOYEE_LABELS.AETNA,
+    "Aetna-NJ": CENTRAL_REACH_EMPLOYEE_LABELS.AETNA,
     Cigna: CENTRAL_REACH_EMPLOYEE_LABELS.CIGNA,
+    "Cigna-NJ": CENTRAL_REACH_EMPLOYEE_LABELS.CIGNA,
     "MCD-NJ": null,
     "Horizon-NJ": null
   })
@@ -227,6 +233,8 @@ function requiredBtRbtLabels({ btRbtType, workStates }) {
   const roleLabels = Object.hasOwn(ROLE_LABELS, btRbtType ?? "") ? ROLE_LABELS[btRbtType] : {};
   return [
     CENTRAL_REACH_EMPLOYEE_LABELS.ALL_EMPLOYEES,
+    // Q-052 (Zeke 2026-12-02): the BT/RBT header, on every BT/RBT record whatever its values.
+    CENTRAL_REACH_EMPLOYEE_LABELS.BT_RBT,
     CENTRAL_REACH_EMPLOYEE_LABELS.CLINICAL,
     ...workStates.map((code) => STATE_LABELS[code]),
     ...workStates.map((code) => roleLabels[code])
@@ -379,13 +387,6 @@ function buildBcbaPayload({ record, config }) {
   });
 
   const metadataValues = {
-    // B9, row 6.4 (decision 50): the personal email is the BCBA record's own `personal_email`,
-    // not `email` (which feeds primaryEmail only). Blank sends a blank, like the other BCBA
-    // metadata fields. A filled email that fails the format check is unreadable (F-1).
-    [CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.PERSONAL_EMAIL]: valueOf(
-      readEmail,
-      EMPLOYEE_PERSONAL_EMAIL_PROPERTY
-    ),
     [CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_MEDICAID_ID_NY]: trimOrNull(
       properties.medicaid_id__ny
     ),
@@ -396,6 +397,21 @@ function buildBcbaPayload({ record, config }) {
       properties.medicaid_id__co
     )
   };
+
+  // B9, row 6.4 (decision 50): the personal email is the BCBA record's own `personal_email`,
+  // not the primary email source. A filled email that fails the format check is unreadable
+  // (F-1). 11/26 Zeke: a blank never clears CentralReach's Personal Email: the key is left out
+  // and 138069 is named in keepFieldIds, so the worker omits it (not sent, not cleared, saved
+  // hash kept).
+  const keepFieldIds = [];
+  if (trimOrNull(properties[EMPLOYEE_PERSONAL_EMAIL_PROPERTY]) === null) {
+    keepFieldIds.push(CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.PERSONAL_EMAIL);
+  } else {
+    metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.PERSONAL_EMAIL] = valueOf(
+      readEmail,
+      EMPLOYEE_PERSONAL_EMAIL_PROPERTY
+    );
+  }
 
   if (hubspotRecordUrl) {
     metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.HUBSPOT_LINK_TO_BCBA_RECORD] =
@@ -418,6 +434,7 @@ function buildBcbaPayload({ record, config }) {
     employeePayload,
     metadataValues,
     warnings,
+    keepFieldIds,
     requiredLabelIds: requiredBcbaLabels({ properties, workStates }),
     managedLabelIds: [...BCBA_MANAGED_LABEL_IDS],
     workStates,

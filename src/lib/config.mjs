@@ -332,6 +332,43 @@ function invalidGateEnvNames(env) {
   return invalid;
 }
 
+// The backup create of a Case (Zeke 12/02). The HubSpot workflow webhook is the first and normal
+// create path. The hourly poller and the daily sweep may create an unlinked Case with Entered in
+// CentralReach = Yes only once its clock is at least the waiting time old. The clock is the
+// clock property (a HubSpot workflow stamps it when Entered becomes Yes) when it is filled, else
+// hs_lastmodifieddate.
+// Optional app settings:
+//   CASE_BACKUP_CREATE_WAIT_MINUTES   a whole number of minutes above 0; 60 when not set.
+//   CASE_BACKUP_CREATE_CLOCK_PROPERTY the Case's stamp property; entered_in_centralreach_at when
+//                                     not set; "none" = hs_lastmodifieddate only (a portal where
+//                                     the property does not exist yet).
+// Backup create wait for Cases (Zeke 12/02): 60 minutes for now; final duration to be determined.
+export const DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES = 60;
+export const DEFAULT_CASE_BACKUP_CREATE_CLOCK_PROPERTY = "entered_in_centralreach_at";
+
+export function caseBackupCreateSettings(env = process.env) {
+  const rawWait = settingValue(env.CASE_BACKUP_CREATE_WAIT_MINUTES);
+  const waitMinutes = rawWait === "" ? DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES : Number(rawWait);
+  if (!Number.isInteger(waitMinutes) || waitMinutes <= 0) {
+    throw invalidConfiguration("CASE_BACKUP_CREATE_WAIT_MINUTES");
+  }
+  const rawClock = settingValue(env.CASE_BACKUP_CREATE_CLOCK_PROPERTY);
+  const clockProperty = isNoneSetting(rawClock)
+    ? null
+    : rawClock || DEFAULT_CASE_BACKUP_CREATE_CLOCK_PROPERTY;
+  return { waitMinutes, clockProperty };
+}
+
+// The settings a worker or the poller was given, with the defaults for any left out.
+export function caseBackupCreateOf(sync) {
+  const given = sync?.caseBackupCreate || {};
+  return {
+    waitMs: (given.waitMinutes ?? DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES) * 60 * 1000,
+    clockProperty:
+      given.clockProperty === undefined ? DEFAULT_CASE_BACKUP_CREATE_CLOCK_PROPERTY : given.clockProperty
+  };
+}
+
 // Central Reach has no sandbox, so an employee create is always a production write. It needs both
 // settings stated on purpose: ALLOW_EMPLOYEE_CREATE=true and PUT_ONLY_MODE=false. A missing
 // setting blocks the create on every portal.
@@ -451,7 +488,7 @@ export function getIntakePollerConfig() {
     },
     // The poller and the daily sweep search inside the record gate (BUILD-PLAN row 3.4), one
     // gate per path (item 24).
-    sync: gateSettings(),
+    sync: { ...gateSettings(), caseBackupCreate: caseBackupCreateSettings() },
     ttl: {
       leaseTtlSeconds: Number(getRequiredEnv("LEASE_TTL_SECONDS"))
     },
@@ -492,7 +529,8 @@ export function getConfig() {
     },
     sync: {
       includeTestRecords: includeTestRecords(),
-      ...gateSettings()
+      ...gateSettings(),
+      caseBackupCreate: caseBackupCreateSettings()
     },
     ttl: {
       leaseTtlSeconds: Number(getRequiredEnv("LEASE_TTL_SECONDS")),

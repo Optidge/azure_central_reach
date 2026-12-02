@@ -150,7 +150,7 @@ test("[B13][P.1] knownMetadataFieldIds: the BT/RBT fields hold no 138069 (T9 hel
   );
 });
 
-test("[BR5][P.1] the Case worker asks HubSpot for the listed properties plus the CR ID and gate properties", async () => {
+test("[BR5][P.1] the Case worker asks HubSpot for the listed properties plus the CR ID, gate and backup create clock (12/02 Zeke) properties", async () => {
   const { cr } = setup();
   const record = caseRecord({ sandbox_test_field: "true" });
   const requested = [];
@@ -175,7 +175,12 @@ test("[BR5][P.1] the Case worker asks HubSpot for the listed properties plus the
   for (const properties of requested) {
     assert.deepEqual(
       sorted(properties),
-      sorted([...caseRequestProperties(), "client_id_number", "sandbox_test_field"])
+      sorted([
+        ...caseRequestProperties(),
+        "client_id_number",
+        "sandbox_test_field",
+        "entered_in_centralreach_at"
+      ])
     );
   }
 });
@@ -196,6 +201,8 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
         first_name: "Sam",
         last_name: "Lee",
         email: "sam@example.com",
+        // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
+        ucaba_email_address: "sam@example.com",
         date_of_birth: "2/3/1988",
         workday_id: "1000002",
         sandbox_test_field: "true"

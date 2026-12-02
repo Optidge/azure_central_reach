@@ -61,8 +61,8 @@ test("[BR14][3.2] inside a block of records with one timestamp, a record that ch
   const requests = blockRequests(poller);
   assert.equal(requests.length, 3);
   for (const request of requests) {
+    // 11/26 Zeke: the Case search has the linked group only (no create group).
     assert.deepEqual(filtersOf(request, "hs_lastmodifieddate"), [
-      { propertyName: "hs_lastmodifieddate", operator: "GTE", value: blockTime },
       { propertyName: "hs_lastmodifieddate", operator: "GTE", value: blockTime }
     ]);
     for (const group of request.body.filterGroups) {
@@ -133,7 +133,7 @@ test("[BR14][3.2] a block of more than 10,000 records with one timestamp is page
 
 test("[BR14][3.2] after the last page the checkpoint moves to five minutes ago, so a record is queued once and not at every hourly run", async () => {
   const poller = setupPoller({ now: NOW });
-  // Unlinked, so the daily sweep does not queue them either.
+  // Unlinked. 12/02 Zeke: the Case is a backup create once it has waited 60 minutes.
   poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: poller.minutesAgo(30) }));
   // Changed two minutes before the first run: inside the five-minute guard.
   poller.hubspot.add(SANDBOX_BT_TYPE, "2", gated({ entered_in_centralreach: "Yes", hs_lastmodifieddate: poller.minutesAgo(2) }));
@@ -147,7 +147,16 @@ test("[BR14][3.2] after the last page the checkpoint moves to five minutes ago, 
     assert.equal(poller.checkpoint("bcba").data.checkpoint, poller.minutesAgo(5));
   }
 
-  assert.deepEqual(dealIds(poller.queues.client), ["1"]);
+  // 12/02 Zeke: the unlinked Case is a backup create. The hourly backup search queues it once, in
+  // the first run at least the waiting time (60 minutes) after its last change (07:00), and the
+  // daily sweep once more at 08:00; never again at every hourly run.
+  assert.deepEqual(
+    poller.queues.client.map((message) => [message.body.dealId, message.body.source, message.body.enqueuedAt]),
+    [
+      ["1", "intakePoller", "2026-11-20T07:00:00.000Z"],
+      ["1", "dailySweep", "2026-11-20T08:00:00.000Z"]
+    ]
+  );
   // Found once more by the second run, because the first run could not go past its guard.
   assert.deepEqual(recordIds(poller.queues.employee), ["2", "2"]);
   assert.deepEqual(

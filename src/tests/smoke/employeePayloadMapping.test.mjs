@@ -66,6 +66,8 @@ test("[B7][5.2] BCBA mapping builds expected payload and metadata", () => {
         last_name: "Morgan",
         date_of_birth: "10/20/1990",
         email: "pat@work.test",
+        // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
+        ucaba_email_address: "pat@work.test",
         address: "22 Oak",
         city_home: "Aurora",
         state_home: "CO",

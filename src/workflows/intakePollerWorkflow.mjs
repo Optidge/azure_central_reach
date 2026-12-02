@@ -1,15 +1,21 @@
 // The hourly poller and the daily sweep. Both are safety checks behind the webhooks: they find
 // records and queue their IDs; the workers decide what, if anything, is written.
 //
-// - Hourly poll, per object (Case, BT/RBT, BCBA): records that are linked, or whose Entered in
-//   CentralReach is Yes, changed at or after that object's saved checkpoint, oldest first. The
-//   checkpoint moves forward only after a whole page was queued.
+// - Hourly poll, per object (Case, BT/RBT, BCBA): records that are linked, or (employees only)
+//   whose Entered in CentralReach is Yes, changed at or after that object's saved checkpoint,
+//   oldest first. The checkpoint moves forward only after a whole page was queued.
 // - Daily sweep, in the first run at or after 08:00 UTC: every linked record, and every unlinked
-//   record whose status is waiting. It catches values that change with no edit.
+//   employee record whose status is waiting. It catches values that change with no edit.
+// - 11/26 Zeke: the Case's changed-since search and its sweep branch find linked Cases.
+// - 12/02 Zeke: the webhook creates a Case first; the poller and the sweep are a backup. They
+//   queue an unlinked Case with Entered in CentralReach = Yes once its clock is at least the
+//   waiting time old (config.mjs caseBackupCreateSettings): hourly, every Case whose clock passed
+//   that age since the last run (pollBackupCreates); daily, every such Case whose
+//   hs_lastmodifieddate is that old. The worker checks the clock again.
 // - With gates set, every search is limited to records where every gate property of the branch's
 //   path is true (src/lib/syncEligibility.mjs gateProperties).
 //   The Case searches leave out the four excluded stages. The worker checks each record again.
-import { getIntakePollerConfig } from "../lib/config.mjs";
+import { caseBackupCreateOf, getIntakePollerConfig } from "../lib/config.mjs";
 import { safeLog } from "../lib/safeLog.mjs";
 import { buildErrorLog } from "../lib/errors.mjs";
 import { createHubSpotClient, searchObjectPage } from "../lib/hubspotClient.mjs";
@@ -76,8 +82,8 @@ export function portalSenders(
 }
 
 // The three synced objects. `entryFilter` is only the search filter that finds records asking
-// for a create; the create signal itself is decided in src/lib/syncEligibility.mjs. The Case
-// property is a multi-checkbox, so its filter is "contains the token Yes" (BUILD-PLAN P.7 a).
+// for a create; the create signal itself is decided in src/lib/syncEligibility.mjs. An object
+// with `entryFilter: null` has no create branch: the Case (11/26 Zeke, only the webhook creates).
 function pollerEntities(config, { sendClient, sendEmployee }) {
   const employee = (employeeType, objectTypeId) => ({
     key: employeeType,
@@ -97,7 +103,10 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
       stageFilters: [
         { propertyName: "dealstage", operator: "NOT_IN", values: CASE_EXCLUDED_STAGE_IDS }
       ],
-      entryFilter: {
+      // 11/26 Zeke: no create branch in the Case's changed-since search. 12/02 Zeke: the Case's
+      // creates are searched as backup creates instead (pollBackupCreates, the daily sweep).
+      entryFilter: null,
+      backupCreateFilter: {
         propertyName: CASE_ENTRY_PROPERTY,
         operator: "CONTAINS_TOKEN",
         value: ENTRY_YES_VALUE
@@ -125,7 +134,7 @@ function buildFilterGroups({ entity, branches, shared, stageFilters = entity.sta
       ...gates.map((gate) => ({ propertyName: gate, operator: "EQ", value: "true" })),
       ...stageFilters,
       ...shared,
-      filter
+      ...[filter].flat()
     ]
   }));
 }
@@ -210,7 +219,7 @@ async function pollEntity({
   });
   const branches = [
     { gates: gates.update, filter: linkedFilter(entity) },
-    { gates: gates.create, filter: entity.entryFilter }
+    ...(entity.entryFilter ? [{ gates: gates.create, filter: entity.entryFilter }] : [])
   ];
   // The stage exclusion is left out only when a group would pass HubSpot's limit with it.
   const fitsWithStage = (shared) =>
@@ -324,6 +333,99 @@ async function pollEntity({
   }
 }
 
+// 12/02 Zeke: the hourly backup create of the Case. Queues every unlinked Case with Entered in
+// CentralReach = Yes whose clock passed the waiting time since the last run: the clock property
+// (stamped when Entered became Yes) in the window, or hs_lastmodifieddate in the window (a Case
+// that was never stamped; hs_lastmodifieddate is never earlier than the stamp, so every Case it
+// finds is due too). The window runs from the end of the last window queued in full to now minus
+// the waiting time, and has its own checkpoint: a failure here keeps its place and never holds
+// up the Case's changed-since search. A window is fixed in the past, so a record can only leave it
+// (any edit moves hs_lastmodifieddate out); it is paged by record ID to its end.
+async function pollBackupCreates({
+  entity,
+  portalId,
+  gates,
+  nowMs,
+  backupCreate,
+  searchPage,
+  readState,
+  saveState,
+  onQueued
+}) {
+  const key = { pk: CHECKPOINT_PK, id: `${portalId}:${entity.key}-backup-create` };
+  const saveCheckpoint = (checkpointMs) =>
+    saveState({
+      ...key,
+      type: "poller-checkpoint",
+      ttlSeconds: NEVER_EXPIRES,
+      data: { checkpoint: new Date(checkpointMs).toISOString() }
+    });
+  const toMs = nowMs - backupCreate.waitMs;
+  let fromMs = Date.parse((await readState(key))?.data?.checkpoint ?? "");
+  if (!Number.isFinite(fromMs)) {
+    // First run: one hour back, saved first, so a failed first run keeps its window.
+    fromMs = toMs - FIRST_RUN_LOOKBACK_MS;
+    await saveCheckpoint(fromMs);
+  }
+  if (fromMs > toMs) {
+    // The waiting time grew since the last run: those Cases were searched already.
+    return;
+  }
+  const between = (propertyName) => ({
+    propertyName,
+    operator: "BETWEEN",
+    value: new Date(fromMs).toISOString(),
+    highValue: new Date(toMs).toISOString()
+  });
+  const unlinked = { propertyName: entity.idProperty, operator: "NOT_HAS_PROPERTY" };
+  const branches = [
+    ...(backupCreate.clockProperty ? [backupCreate.clockProperty] : []),
+    "hs_lastmodifieddate"
+  ].map((clock) => ({
+    gates: gates.create,
+    filter: [entity.backupCreateFilter, unlinked, between(clock)]
+  }));
+  const enqueuedAt = new Date(nowMs).toISOString();
+
+  let afterId = null;
+  for (;;) {
+    const shared = afterId ? [{ propertyName: "hs_object_id", operator: "GT", value: afterId }] : [];
+    const fits = branches.every(
+      ({ gates: branchGates, filter }) =>
+        branchGates.length + entity.stageFilters.length + shared.length + filter.length <=
+        HUBSPOT_MAX_FILTERS_PER_GROUP
+    );
+    const page = await searchPage({
+      objectTypeId: entity.objectTypeId,
+      filterGroups: buildFilterGroups({
+        entity,
+        branches,
+        shared,
+        stageFilters: fits ? entity.stageFilters : []
+      }),
+      sorts: [{ propertyName: "hs_object_id", direction: "ASCENDING" }],
+      properties: ["hs_object_id", "hs_lastmodifieddate"],
+      limit: POLL_PAGE_SIZE
+    });
+    requireRecords(page);
+    const lastId = page.results.length > 0 ? lastIdAfter(page, afterId) : afterId;
+    for (const record of page.results) {
+      await entity.send(recordIdOf(record), {
+        source: entity.pollSource,
+        hsLastModifiedDate: record.properties?.hs_lastmodifieddate ?? undefined,
+        enqueuedAt
+      });
+      onQueued();
+    }
+    if (!page.nextAfter) {
+      break;
+    }
+    afterId = lastId;
+  }
+
+  await saveCheckpoint(toMs);
+}
+
 // The sweep of one day: its UTC date, whether every object is finished, and per object the last
 // record ID of the last page that was queued in full. One item per portal, never expiring.
 async function loadSweep({ portalId, day, readState }) {
@@ -339,6 +441,7 @@ async function runDailySweep({
   portalId,
   gates,
   nowMs,
+  backupCreate,
   searchPage,
   readState,
   saveState,
@@ -376,17 +479,35 @@ async function runDailySweep({
       while (!progress.finished && result.queued < SWEEP_MAX_MESSAGES_PER_RUN) {
         // Paged by record ID, not by HubSpot's cursor, so the place survives until the next hour.
         // The waiting branch is on the create gate; with no create gate, linked records only.
+        // The Case (12/02 Zeke) has a backup create branch instead: Entered = Yes and
+        // hs_lastmodifieddate at least the waiting time old. Linked Cases are in the first branch
+        // already, so the branch needs no "unlinked" filter.
         const page = await searchPage({
           objectTypeId: entity.objectTypeId,
           filterGroups: buildFilterGroups({
             entity,
             branches: [
               { gates: gates.update, filter: linkedFilter(entity) },
-              ...(gates.create.length > 0
+              ...(gates.create.length > 0 && entity.entryFilter
                 ? [
                     {
                       gates: gates.create,
                       filter: { propertyName: STATUS_PROPERTY, operator: "EQ", value: WAITING_STATUS }
+                    }
+                  ]
+                : []),
+              ...(gates.create.length > 0 && entity.backupCreateFilter
+                ? [
+                    {
+                      gates: gates.create,
+                      filter: [
+                        entity.backupCreateFilter,
+                        {
+                          propertyName: "hs_lastmodifieddate",
+                          operator: "LTE",
+                          value: new Date(nowMs - backupCreate.waitMs).toISOString()
+                        }
+                      ]
                     }
                   ]
                 : [])
@@ -474,20 +595,25 @@ export async function runIntakePollerWorkflow(context, dependencies = {}) {
       buildErrorLog({ workflow: "intakePoller", stage: `${stage}:${entity.key}`, error })
     );
   };
-  const shared = { portalId, gates, nowMs, searchPage, readState, saveState };
+  const backupCreate = caseBackupCreateOf(config.sync);
+  const shared = { portalId, gates, nowMs, backupCreate, searchPage, readState, saveState };
 
   try {
     for (const entity of entities) {
+      const onQueued = () => {
+        summary.poll[entity.key] += 1;
+      };
       try {
-        await pollEntity({
-          entity,
-          ...shared,
-          onQueued: () => {
-            summary.poll[entity.key] += 1;
-          }
-        });
+        await pollEntity({ entity, ...shared, onQueued });
       } catch (error) {
         onEntityError("poll", entity, error);
+      }
+      if (entity.backupCreateFilter) {
+        try {
+          await pollBackupCreates({ entity, ...shared, onQueued });
+        } catch (error) {
+          onEntityError("pollBackupCreate", entity, error);
+        }
       }
     }
 

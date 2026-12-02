@@ -34,6 +34,7 @@ const SECTION_9_SENDABLE = {
   "All Employees (BL8, TL4, base)": 1052618,
   "Clinical (BL8, TL4, base)": 1052643,
   "BCBA header (BL1, base)": 1130668,
+  "Behavior Technician/ RBT header (Q-052 12/02, base)": 1131825,
   "CO Employee (BL2, TL1)": 1107687,
   "NJ Employee (BL2, TL1)": 1107686,
   "NY Employee (BL2, TL1)": 1132655,

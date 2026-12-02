@@ -2,8 +2,8 @@
 // Decision 50 (2026-11-23): on the BCBA and on the BT/RBT it is the record's own HubSpot
 // `personal_email` ("Personal Email (backup only, never emailed)"); `email` stays the primary
 // email only (decision 49). The linked Contact is not read for it (decision 42), and the portal
-// table holds no BCBA -> Contact type. A blank `personal_email` follows the blank rule of the other
-// employee metadata fields; a filled one that fails the format check is `error` (decision 43); a
+// table holds no BCBA -> Contact type. A blank `personal_email` never clears 138069 (11/26 Zeke:
+// left out, not sent, not cleared, saved hash kept); a filled one that fails the format check is `error` (decision 43); a
 // missing `personal_email` key is a failed read (row 4.18,
 // src/tests/smoke/stage4EmployeeMissingKeys.test.mjs covers every mapped key).
 // Only HubSpot is faked. The mapper, the validator, the hash, cosmosState.mjs (in-memory
@@ -130,15 +130,17 @@ for (const side of SIDES) {
     assert.deepEqual(changedFieldNames(logs), [`metadata.${PERSONAL_EMAIL}`]);
   });
 
-  test(`[${side.id}][6.4] ${side.label}: a change to email alone does not touch field 138069`, async () => {
+  // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address, so that is the change.
+  test(`[${side.id}][6.4] ${side.label}: a change to the primary email (ucaba_email_address) alone does not touch field 138069`, async () => {
     const { container, cr } = setup();
     const record = side.linked(cr, {
       email: "work@example.com",
+      ucaba_email_address: "work@example.com",
       personal_email: "pat.personal@example.com"
     });
     await side.run(record);
 
-    record.properties.email = "work.new@example.com";
+    record.properties.ucaba_email_address = "work.new@example.com";
     const count = counters({ container, cr, record });
     const start = count.mark();
     assert.equal((await side.run(record)).status, "success");
@@ -148,20 +150,65 @@ for (const side of SIDES) {
     assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
   });
 
-  test(`[${side.id}][6.4] ${side.label}: a blank personal_email clears the value the integration wrote before, like the other employee metadata fields`, async () => {
+  // 11/26 Zeke (final): a blank BCBA Personal Email never clears CentralReach 138069. Before
+  // 11/26 a blank cleared a value the integration wrote before.
+  test(`[${side.id}][6.4] 11/26 Zeke: ${side.label}: a blank personal_email after a written value sends no value and no clear for 138069, and is not a changed field`, async () => {
     const { container, cr } = setup();
     const record = side.linked(cr, { personal_email: "pat.personal@example.com" });
     await side.run(record);
 
     record.properties.personal_email = "";
+    const logs = [];
+    const count = counters({ container, cr, record });
+    const start = count.mark();
+    const result = await side.run(record, { logs });
+    const done = count.since(start);
+
+    assert.equal(["success", "noop"].includes(result.status), true, result.status);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_PUT).length, 0);
+    assert.equal(changedFieldNames(logs).includes(`metadata.${PERSONAL_EMAIL}`), false);
+  });
+
+  test(`[${side.id}][6.4] 11/26 Zeke: ${side.label}: a blank personal_email next to another change sends that change and no clear for 138069; the run is not SYNC_STALE`, async () => {
+    const { container, cr } = setup();
+    const record = side.linked(cr, { personal_email: "pat.personal@example.com" });
+    await side.run(record);
+
+    record.properties.personal_email = "";
+    record.properties.medicaid_id__ny = "NYM-1";
+    const logs = [];
+    const count = counters({ container, cr, record });
+    const start = count.mark();
+    const result = await side.run(record, { logs });
+    const done = count.since(start);
+
+    assert.equal(result.status, "success");
+    assert.notEqual(record.properties.last_sync_error, "SYNC_STALE");
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_PUT).length, 0);
+    assert.equal(changedFieldNames(logs).length, 1, "the medicaid change only");
+    assert.equal(changedFieldNames(logs).includes(`metadata.${PERSONAL_EMAIL}`), false);
+  });
+
+  test(`[${side.id}][6.4] 11/26 Zeke: ${side.label}: a personal_email blanked and then refilled with a new value sends the new value to 138069`, async () => {
+    const { container, cr } = setup();
+    const record = side.linked(cr, { personal_email: "pat.personal@example.com" });
+    await side.run(record);
+    record.properties.personal_email = "";
+    await side.run(record);
+
+    record.properties.personal_email = "pat.refilled@example.com";
     const count = counters({ container, cr, record });
     const start = count.mark();
     const result = await side.run(record);
     const done = count.since(start);
 
     assert.equal(result.status, "success");
-    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 1);
-    assert.equal(personalEmailCalls(done.crCalls, METADATA_PUT).length, 0);
+    const puts = personalEmailCalls(done.crCalls, METADATA_PUT);
+    assert.equal(puts.length, 1);
+    assert.equal(JSON.stringify(puts[0].body).includes("pat.refilled@example.com"), true);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
   });
 
   test(`[${side.id}][6.4] ${side.label}: a blank personal_email with no saved copy sends no value and no clear for 138069`, async () => {
@@ -215,9 +262,11 @@ for (const side of SIDES) {
   });
 }
 
-test("[B9][6.4] the BCBA worker requests and maps personal_email and email once each", () => {
+test("[B9][6.4] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: the BCBA worker requests and maps personal_email and ucaba_email_address once each, and not email", () => {
   const type = HUBSPOT_EMPLOYEE_TYPES.BCBA;
-  for (const name of ["email", "personal_email"]) {
+  assert.equal(employeeMappedProperties(type).includes("email"), false);
+  assert.equal(employeeRequestProperties(type).includes("email"), false);
+  for (const name of ["ucaba_email_address", "personal_email"]) {
     assert.equal(employeeMappedProperties(type).includes(name), true, `${type} maps ${name}`);
     assert.equal(
       employeeRequestProperties(type).filter((requested) => requested === name).length,
@@ -254,11 +303,12 @@ test("[B9][6.4] the portal table holds no BCBA → Contact association type any 
   }
 });
 
-test("[B9][6.4] a new BCBA is created with personal_email in 138069 and email as primaryEmail (decisions 49 and 50)", async () => {
+test("[B9][6.4] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: a new BCBA is created with personal_email in 138069 and ucaba_email_address as primaryEmail", async () => {
   const { container, cr } = setup();
   const record = stage3Bcba({
     employee_id: "",
-    email: "pat.work@example.com",
+    email: "pat.own@example.com",
+    ucaba_email_address: "pat.work@example.com",
     personal_email: "pat.personal@example.com"
   });
   const count = counters({ container, cr, record });

@@ -262,7 +262,7 @@ test("[B5][T2][3.13] a BCBA and a BT/RBT created with the placeholder: a later u
     {
       name: "BCBA",
       run: runBcba,
-      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", date_of_birth: "" })
+      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "" })
     },
     { name: "BT/RBT", run: runBt, record: stage3Bt({ employee_id: "", date_of_birth: "" }) }
   ];
