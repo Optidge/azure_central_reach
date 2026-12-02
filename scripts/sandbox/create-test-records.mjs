@@ -1,1028 +1,1536 @@
-// Creates one sandbox test round (BUILD-PLAN 7.1 and 7.2) from the values in
-// docs/workstreams/architecture-update/sandbox-test-matrix.md.
+// Sandbox test records for the E2E run (E2E-RUN-SHEET-2026-11-25.md Revision 3 block, then Revision 2;
+// spec E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md Revision 3 and its "Required fields check"; Zeke's rulings
+// of 2026-11-25 win). Every value, push, check and expectation comes from scripts/sandbox/e2e-plan.mjs.
 //
-// SANDBOX ONLY. Before any call it checks that the token belongs to portal 52311591 and that the
-// account is a SANDBOX; otherwise it stops. HubSpot production is never written (hard stop 3).
-// It never calls CentralReach or Azure. Every record gets sandbox_test_field = true at create;
-// Entered in CentralReach is left blank, so nothing is pushed until Zeke sets it.
+// SANDBOX ONLY. Before any other HubSpot call it checks that the token belongs to portal 52311591 and that
+// the account is a SANDBOX; production 50317927 is refused. It never calls CentralReach or Azure. Dry run
+// by default: a write needs --write. Read-only modes (--census, --e2e-preflight, --e2e-status) ignore it.
+// hs() is the single door to HubSpot. Before any write it refuses:
+//   - any method and path outside the write allow-list (record create, record PATCH, batch update,
+//     association PUT / DELETE);
+//   - a write to a record this run did not create or did not verify by a GET first (marker "Azure Test",
+//     created on or after this run's start, sandbox_test_field as expected), finding S1;
+//   - properties holding centralreach_creates_only / centralreach_updates_only (decision 2);
+//   - a property name holding ssn / social, an SSN-shaped value (except hubspot_owner_id, spec 10.1);
+//   - sandbox_test_field = true on an existing record (never re-ticked), and any untick but E6-U45U's;
+//   - a workflow-set or Contact-fed property unless the edit's workflowValue names THAT property with its spec
+//     line (finding M4; review 2 M5: per property, never a blanket pass, never a gate property);
+//   - any write when e2e-run.json is from an earlier New York day (review 2 M4: one shared guard, every mode).
+// Cases: the Guardian Contact is created first, then the Case, then the association. Employees (Zeke's correction
+// of 2026-11-25, record first): the BCBA / BT/RBT is created with its email; the script creates and associates no
+// employee Contact (a sandbox workflow creates it from the record). No employee is created with a Workday ID. Every created record prints a LINK line and is
+// appended to sandbox-rounds/e2e-record-links.md (spec rule 7). Set files are saved after every create.
 //
-// Usage (from the repo root):
-//   node scripts/sandbox/create-test-records.mjs --round 1            plan only: no write
-//   node scripts/sandbox/create-test-records.mjs --round 1 --write    create, associate, read back
-//   node scripts/sandbox/create-test-records.mjs --round 2 --grad-permit-link [--write]
-//       R2-5 only (retest run sheet S5a): links the round's BCBA (a Grad Permit holder) to BCBA 2
-//       with the BCBA -> BCBA type 227 "Grad Permit Supervisor" from the holder's side, then reads
-//       which type the holder side lists (227 expected; 226 means the label direction is reversed).
-//       Plan mode prints the label only. Nothing else is written.
-//   node scripts/sandbox/create-test-records.mjs --round 1 --write --refresh
-//       A round that already has round-N.json is a RE-RUN: it puts the round's create values back on
-//       records that may already be linked to CentralReach, and with webhooks live that is a CR write.
-//       --write on such a round stops unless --refresh is given (review C B6). Give --refresh only at
-//       run sheet step S1, only after the pending build is confirmed deployed (S0 pre-flight P-1),
-//       never after the round's update steps have started, whatever the poller state.
-//   node scripts/sandbox/create-test-records.mjs --census
-//       READ-ONLY (search POSTs and GETs only). Run sheet S0 / S3 / S3e checks: (1) every sandbox Case,
-//       BCBA and BT/RBT holding centralreach_creates_only or centralreach_updates_only; (2) every
-//       unlinked record (no CR ID) with Entered = Yes and sandbox_test_field = true; (3) sandbox holders
-//       of the planned Workday test IDs. Records saved in a round or hand-made file are marked
-//       "planned"; anything else is "NOT PLANNED" (stop and tell Zeke). Prints record IDs only.
-//   node scripts/sandbox/create-test-records.mjs --round 2 --handmade [--write]
-//       The hand-made records of the round's pattern (review C B4: one record per leg, each missing
-//       exactly one required field from the moment it is created; Entered blank, so nothing is pushed
-//       until the run sheet sets Entered LAST). Round 2 pattern: R2-30, X02-1, X02-3, X01-4, X04-3a,
-//       X04-3b. Round 3: R3-5, X03-1a, X03-1b. Round 1: U-26, U-32 (also X07a-1, X07a-10), U-44.
-//       IDs go to sandbox-rounds/handmade-rN.json.
-//
-// Rounds of the 2026-11-24 retest: 1, 2, 4 (re-runs with --refresh), 3 (new), and the create sets of
-// review A S-1 (Zeke 2026-11-24): 5 = R2b (CO pattern), 6 = R3b (NJ pattern), 7 = R1b (NY pattern),
-// 10 = R1c (NY pattern, NY webhook creates on the pending build). Rounds 5 to 7 have no Workday ID
-// (temporary-ID creates); round 10 creates BT/RBT 1 with one (re-check G1: the only BT/RBT
-// Workday-filled create by webhook on the pending build) and leaves its BCBA temporary (re-check G2:
-// Zeke sets bcbaLater in S4). Rounds 5 to 10 are created with the creates box ticked.
-//
-// Workday IDs (WORKDAY_ROUNDS below; 7 digits, build package item 15): round 4 (R-WD) creates
-// BT/RBT 1 with one; round 2 creates the BCBA with one (R2-2); round 3 creates BT/RBT 1 with one
-// (X07a-2); round 10 creates BT/RBT 1 with one (R1c-3). Other records leave it blank (the
-// temporary-ID test). The script never clears
-// `workday_id` on a re-run.
-//
-// The token is HUBSPOT_PRIVATE_APP_TOKEN from local.settings.json, read at run time, never printed.
-import { readFileSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
-import { resolve } from "node:path";
+// Modes (repo root; NODE_USE_ENV_PROXY=1 when the sandbox needs the proxy). A HOLD line names the one GATE
+// entry of e2e-plan.mjs to fill (e2e-plan.mjs GATE_READS says what to read); any HOLD refuses --write.
+//   --e2e-preflight [--workflows-only] [--cutover-date YYYY-MM-DD]   READ-ONLY gate checks + census
+//   --e2e-sets [--only NYW|COW|NJW|NJB[,...]] [--write] [--offline]    the four sets (spec 3.2); NY-W smoke: --only NYW
+//       [--decoys]: also the decoy PATCHes (off by default; spec Revision 3 does not list them)
+//   --e2e-readback [--only <SETS>]                                     READ-ONLY re-run of the 60 s read-back (emails, workflow-made Contacts)
+//   --e2e-handmade [--only <key>] [--write] [--offline]                the hand-made records (spec 3.3)
+//   --e2e-push <PUSH> [--only <SET>] [--part N] [--write] [--at HH:MM:SSZ] [--offline] [--wh503-window-open]   one push
+//       (--only: one set's edits; an Entered edit already in e2e-pushes.json for this push, done or intent, is never written
+//       again; every write is logged as an intent before it is sent; a creates-box or run FAIL after an Entered stops the part;
+//       a workday_id write needs today's SU-9 PASS; the WH-503 edits need --wh503-window-open, the client's go-ahead at the step)
+//   --e2e-status <CHECK>                                               READ-ONLY HubSpot state + KQL file
+//   --census                                                           READ-ONLY
+//   --grad-permit-link --set COW|NJW [--write]                         the 227 link (E7-RULES a, b)
+//   --round N [--offline]                                              legacy plan print only
+// --offline prints the plan from the plan module only: no credentials, no network.
+// The token is HUBSPOT_PRIVATE_APP_TOKEN from local.settings.json, read on the first HubSpot call (never
+// in --offline), never printed.
+import { readFileSync, writeFileSync, mkdirSync, readdirSync, existsSync, appendFileSync } from "node:fs";
+import { resolve, join } from "node:path";
+import { tmpdir } from "node:os";
 import { createHash } from "node:crypto";
+import { pathToFileURL } from "node:url";
+import * as P from "./e2e-plan.mjs";
 
-const SANDBOX_PORTAL = "52311591";
-const TYPES = { deal: "0-3", contact: "0-1", bcba: "2-72890322", bt: "2-72890325" };
-const OWNER_ID = "161391908";
-const ROUNDS_DIR = "docs/workstreams/architecture-update/sandbox-rounds";
+const { TYPES, SANDBOX_PORTAL, PRODUCTION_PORTAL, GATE_BOXES, RECORD_GATE } = P;
+// E2E_ROUNDS_DIR: the offline tests point it at a temporary folder (they never touch the real run files).
+export const ROUNDS_DIR = process.env.E2E_ROUNDS_DIR || "docs/workstreams/architecture-update/sandbox-rounds";
+const PUSH_LOG = "e2e-pushes.json";
+const HANDMADE_FILE = "handmade-e2e.json";
+const RUN_FILE = "e2e-run.json";
+const LINKS_FILE = "e2e-record-links.md";
+const HUBSPOT_STATE_FILE = "e2e-hubspot-state.json";
+const KQL_TEMPLATE = "scripts/sandbox/kql/e2e-runs.kql";
+const APP_INSIGHTS_APP = "df1c0c8f-12fe-41b7-a022-e3e5f1989f2e";
+const OBJECT_TYPE = { deal: TYPES.deal, bcba: TYPES.bcba, bt: TYPES.bt, contact: TYPES.contact };
+const OBJECT_OF_TYPE = Object.fromEntries(Object.entries(OBJECT_TYPE).map(([o, t]) => [t, o]));
+const NAME_PROPS = { deal: ["dealname"], bcba: ["bcba_name", "last_name", "first_name"], bt: ["bt_name", "last_name", "first_name"], contact: ["firstname", "lastname"] };
 
-const args = process.argv.slice(2);
-const CENSUS = args.includes("--census");
-const round = CENSUS ? 1 : Number(args[args.indexOf("--round") + 1]);
-const WRITE = args.includes("--write") && !CENSUS;
-const REFRESH = args.includes("--refresh");
-const HANDMADE = args.includes("--handmade");
-const GRAD_PERMIT_LINK = args.includes("--grad-permit-link");
-// Sandbox BCBA -> BCBA "Grad Permit Supervisor (supervises this BCBA)", read from the holder's side
-// (src/lib/config.mjs gradPermitSupervisorAssociationTypeId).
-const GRAD_PERMIT_SUPERVISOR_TYPE = 227;
-// R2-8 (C16): never-synced Case -> staff types, sandbox: Previous IA BCBA 235, Potential BT 2 218
-// (src/lib/config.mjs excludedStaffingAssociationTypeIds). Found by type ID, not by label name.
-const PREVIOUS_IA_TYPE = 235;
-const POTENTIAL_BT2_TYPE = 218;
-if (!Number.isInteger(round) || round < 1 || round > 99) {
-  console.error("Give --round N (1 to 99).");
-  process.exit(1);
+// ---- Run state ----
+const run = { write: false, portalConfirmed: false, hubspotCalls: 0, crCalls: 0, pass: 0, fail: 0, skip: 0, records: new Set(), verified: new Set() };
+const line = (status, text) => {
+  if (status === "PASS") run.pass += 1;
+  if (status === "FAIL") run.fail += 1;
+  if (status === "SKIP") run.skip += 1;
+  console.log(`${status} ${text}`);
+};
+function summary(mode, id) {
+  const code = run.fail ? 1 : 0;
+  console.log(`\nSUMMARY ${mode} ${id ?? "-"}: PASS ${run.pass}, FAIL ${run.fail}, SKIP ${run.skip}; records [${[...run.records].join(", ")}]; ` +
+    `HubSpot calls ${run.hubspotCalls}; CentralReach calls ${run.crCalls}; exit ${code}`);
+  process.exitCode = code;
 }
-if (args.includes("--workday")) {
-  console.error("--workday was removed (2026-11-23): round 4 (R-WD) sets workday_id by itself.");
-  process.exit(1);
-}
 
+// ---- HubSpot access: the single door ----
+let TOKEN = null;
 function loadToken() {
   const settings = JSON.parse(readFileSync(resolve("local.settings.json"), "utf8"));
   const token = settings?.Values?.HUBSPOT_PRIVATE_APP_TOKEN;
   if (!token) throw new Error("HUBSPOT_PRIVATE_APP_TOKEN is not in local.settings.json");
   return token;
 }
-const TOKEN = loadToken();
-
-// A CRM search is a POST but reads only; plan and census modes allow it and nothing else.
 const isSearch = (method, path) => method === "POST" && /^\/crm\/v3\/objects\/[A-Za-z0-9_-]+\/search$/.test(path);
-async function hs(method, path, body) {
-  if (!WRITE && method !== "GET" && !isSearch(method, path)) throw new Error(`Plan mode: refused ${method} ${path}`);
+// The write allow-list (finding S1). Each entry returns the record IDs the call writes, or null.
+const WRITE_PATHS = [
+  { method: "POST", re: /^\/crm\/v3\/objects\/([0-9]-[0-9]+)$/, ids: () => [], create: true },
+  { method: "PATCH", re: /^\/crm\/v3\/objects\/([0-9]-[0-9]+)\/(\d+)$/, ids: (m) => [m[2]] },
+  { method: "POST", re: /^\/crm\/v3\/objects\/([0-9]-[0-9]+)\/batch\/update$/, ids: (m, body) => (body?.inputs ?? []).map((i) => String(i.id)) },
+  { method: "PUT", re: /^\/crm\/v4\/objects\/([0-9]-[0-9]+)\/(\d+)\/associations\/(?:default\/)?([0-9]-[0-9]+)\/(\d+)$/, ids: (m) => [m[2], m[4]] },
+  { method: "DELETE", re: /^\/crm\/v4\/objects\/([0-9]-[0-9]+)\/(\d+)\/associations\/([0-9]-[0-9]+)\/(\d+)$/, ids: (m) => [m[2], m[4]] }
+];
+const propertyMaps = (body) => [body?.properties, ...(Array.isArray(body?.inputs) ? body.inputs.map((i) => i?.properties) : [])].filter(Boolean);
+// The write door's property and path rules (pure; [] = the door lets it through). hs() applies it to every
+// write; e2eSets runs every planned write of the set through it before the first create (pre-flight).
+// opts: { forcedRecordGateUntick, workflowValue } (from the plan edit); allowedWorkflowProps (a create only,
+// and only case_status on a Case create: P.createAllowedWorkflowProps, G0-15).
+export function writeDoorProblems(method, path, body, opts = {}) {
+  const rule = WRITE_PATHS.find((w) => w.method === method && w.re.test(path));
+  if (!rule) return ["not on the write allow-list"];
+  const object = OBJECT_OF_TYPE[path.match(rule.re)[1]];
+  const except = rule.create && object === "deal" ? (opts.allowedWorkflowProps ?? []).filter((p) => p === "case_status") : [];
+  return propertyMaps(body).flatMap((props) => [
+    ...P.writeViolations(props, { atCreate: Boolean(rule.create), forcedRecordGateUntick: Boolean(opts.forcedRecordGateUntick) }),
+    ...P.workflowOwnedViolations(object, props, { allowed: opts.workflowValue ?? {}, except })]);
+}
+export async function hs(method, path, body, opts = {}) {
+  if (!run.portalConfirmed && path !== "/account-info/v3/details") throw new Error(`Refused ${method} ${path}: the sandbox portal is not confirmed yet.`);
+  const reads = method === "GET" || isSearch(method, path);
+  if (!reads) {
+    if (!run.write) throw new Error(`Dry run / read-only mode: refused ${method} ${path}`);
+    const rule = WRITE_PATHS.find((w) => w.method === method && w.re.test(path));
+    if (!rule) throw new Error(`Refused ${method} ${path}: not on the write allow-list`);
+    const m = path.match(rule.re);
+    const unverified = rule.ids(m, body).filter((id) => !run.verified.has(String(id)));
+    if (unverified.length) throw new Error(`Refused ${method} ${path}: record(s) ${unverified.join(", ")} not created by this run or not verified by a GET first (finding S1)`);
+    const problems = writeDoorProblems(method, path, body, opts);
+    if (problems.length) throw new Error(`Refused ${method} ${path}: ${problems.join("; ")}`);
+    // M4: the same-day guard, in the door itself, before every write of every mode.
+    const day = writeDayProblem();
+    if (day) throw new Error(`Refused ${method} ${path}: ${day}`);
+  }
   await new Promise((r) => setTimeout(r, 120));
+  TOKEN ??= loadToken();
+  run.hubspotCalls += 1;
   const res = await fetch(`https://api.hubapi.com${path}`, {
     method,
     headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
     body: body ? JSON.stringify(body) : undefined
   });
   const text = await res.text();
-  if (!res.ok) throw new Error(`${method} ${path} -> HTTP ${res.status}: ${text.slice(0, 300)}`);
+  if (res.status === 404 && method === "GET") return null;
+  if (!res.ok) throw new Error(`${method} ${path} -> HTTP ${res.status}: ${text.slice(0, 200).replace(/[\w.+-]+@[\w.-]+/g, "<email>")}`);
   return text ? JSON.parse(text) : {};
 }
 
-// ---- Values (sandbox-test-matrix.md, columns R1 / R2 / R3) ----
-const N = String(round);
-const NN = N.padStart(2, "0");
-const STATES = [
-  { name: "New York", code: "NY", city: "New York", area: "212", zip: "1000", gender: ["male", "female"] },
-  { name: "Colorado", code: "CO", city: "Denver", area: "303", zip: "8020", gender: ["female", "male"] },
-  { name: "New Jersey", code: "NJ", city: "Newark", area: "973", zip: "0710", gender: ["male", "female"] }
-];
-const slot = (round - 1) % 3; // R1 pattern, R2 pattern, R3 pattern
-const S = STATES[slot];
-const pick = (r1, r2, r3) => [r1, r2, r3][slot];
+async function confirmSandbox() {
+  const acct = await hs("GET", "/account-info/v3/details");
+  if (String(acct?.portalId) === PRODUCTION_PORTAL) throw new Error(`Portal ${PRODUCTION_PORTAL} is HubSpot PRODUCTION. Stopped: these scripts never touch it.`);
+  if (String(acct?.portalId) !== SANDBOX_PORTAL || acct?.accountType !== "SANDBOX") {
+    throw new Error(`Portal ${acct?.portalId} (${acct?.accountType}) is not sandbox ${SANDBOX_PORTAL}. Stopped.`);
+  }
+  run.portalConfirmed = true;
+  console.log(`Sandbox ${SANDBOX_PORTAL} confirmed. Mode: ${run.write ? "WRITE" : "dry run / read-only"}.`);
+}
 
-// R-WD, one split pair (Zeke 2026-11-23: "One split pair", "Make the workday id radom 7 digits.").
-// bt1: set on BT/RBT 1 at create (T2, Workday path). bcbaLater: the BCBA is created blank (BR2,
-// B2) and Zeke sets this value in HubSpot after its push (BR10, BR3); the script never sets it.
-// Random 7-digit values, not starting with 10 or 20 like real Workday IDs (O-8 evidence). Checked
-// read-only on 2026-11-23: no production HubSpot BT/RBT or BCBA and no CR employee holds either.
-// 2026-11-24 retest (run sheet S0 checks the three new values read-only in production first):
-// round 2 BCBA created with 3581246 (R2-2); round 2 BT/RBT 1 gets 5729364 by hand after its push
-// (R2-14, the `waiting` path); round 3 BT/RBT 1 created with 8146275 (X07a-2); round 10 below. Keys `bt1` / `bcba`
-// are set at create; `...Later` keys are set by hand later and never by this script.
-const WORKDAY_ROUNDS = {
-  2: { bcba: "3581246", bt1Later: "5729364" },
-  3: { bt1: "8146275" },
-  4: { bt1: "4465360", bcbaLater: "7167221" },
-  // apply-recheck 2026-11-24: R1c BT/RBT 1 created by webhook with 6029417 (re-check G1, R1c-3);
-  // R1c BCBA gets 7741953 by hand in S4 (re-check G2, R1c-WD: temporary ID -> Workday ID).
-  // Both checked read-only in production in S0 (SU-9) before any write.
-  10: { bt1: "6029417", bcbaLater: "7741953" }
-};
-// By-hand values of the retest (documentation; the script never sets them). None may reach CR as a
-// new External System ID: U-24 / U-30 are mismatches, U-34 is 6 digits on purpose, U-26 / U-32 are
-// the R1 employees' own IDs on second records (BR11).
-const WORKDAY_TEST_VALUES = {
-  bcbaMismatch: "7354186", bt1Mismatch: "6512374", sixDigits: "651237",
-  duplicateBcba: "0498374", duplicateBt1: "4837593"
-};
-const WORKDAY_ROUND = WORKDAY_ROUNDS[round] || null;
-
-// Phone input forms (decision 46). The code ignores punctuation, drops a 1 / +1 / 001 prefix and a
-// trailing extension, and sends the 10 digits; check-cr-record.mjs expects the same 10 digits
-// (area + 555 + NN + suffix) whatever the form. Each pushed record rotates its form across rounds,
-// so C8 (Guardian Contact), B7 (BCBA Contact) and T4 (BT/RBT 1 Contact) each see several forms.
-const PHONE_FORMS = {
-  plain: (area, line) => `${area}-555-${line}`,
-  parens: (area, line) => `(${area}) 555-${line}`,
-  plusOneDots: (area, line) => `+1 ${area}.555.${line}`,
-  extensionX: (area, line) => `${area}-555-${line} x12`,
-  extensionExt: (area, line) => `${area}-555-${line} ext 7`,
-  prefix001: (area, line) => `001 ${area} 555 ${line}`
-};
-const phone = (suffix, form = "plain") => PHONE_FORMS[form](S.area, `${NN}${suffix}`);
-
-// The sandbox validates the BCBA and BT/RBT display names (bcba_name, bt_name): "Each word in the
-// text must be capitalized". "#1", "R1" and "BCBA" were refused, so these two names use letters
-// only, each word Capitalized, with the round as a word. The integration never reads them.
-const ROUND_WORDS = ["One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten",
-  "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen",
-  "Nineteen", "Twenty"];
-if (round > ROUND_WORDS.length) throw new Error("Display names support rounds 1 to 20.");
-const ROUND_WORD = ROUND_WORDS[round - 1];
-
-// R3 pattern (U2-6, B21 both sides blank): the Guardian Contact has no email, phone or state at
-// create, so the R3 Case reaches CR with them blank; the run sheet fills them in S4 (R3-20). It is
-// found on a re-run by its first name instead of its email (GUARDIAN_KEY).
-const R3_BLANK = slot === 2;
-const GUARDIAN_KEY = R3_BLANK ? "firstname" : "email";
-const guardianContact = {
-  firstname: `Don Azure Test R${N}`,
-  lastname: "Swanson",
-  email: R3_BLANK ? "" : `zeke+swanson_azure_test_${N}@optidge.com`,
-  // C8: the Case `phone` follows this Contact. Expected in CR: the 10 digits.
-  phone: R3_BLANK ? "" : phone("01", pick("parens", "plusOneDots", "extensionX")),
-  // The Case `location` (CL1) is read-only and follows the Guardian Contact (production: both
-  // matched 100/100), so both are set.
-  location: R3_BLANK ? "" : S.name,
-  state_dropdown: R3_BLANK ? "" : S.name,
-  // C36 (Zeke 2026-11-23): the Case `referral_source` is read-only and follows this Contact's
-  // `how_did_you_hear_about_us_`; the "Referral - Other" text is `other___hear_about_us_`. Only the
-  // R2 pattern sets them; a blank is never sent, so the R1 and R3 patterns are unchanged.
-  other___hear_about_us_: pick("", `AzT ${N} referral other`, ""),
-  // R3 pattern (R3-18): Other with no text -> CR gets "Other" (package item 2).
-  how_did_you_hear_about_us_: pick("", "Other", "Other")
-  // No sandbox_test_field: Contacts do not have it (NOT FOUND), and the gate is never read there.
-};
-
-const bcbaContact = {
-  firstname: "Zeke",
-  lastname: `Swanson BCBA Azure Test R${N}`,
-  email: `zeke+bcba_azure_test_${N}@optidge.com`,
-  address: `${N}04 Azure BCBA St`,
-  apartment: `Apt ${N}B`,
-  city: S.city,
-  state_dropdown: S.name,
-  zip: `${S.zip}3`,
-  // B7: the BCBA `employee_phone` mirrors this. Expected in CR: the 10 digits.
-  phone: phone("04", pick("plusOneDots", "extensionExt", "parens"))
-};
-
-const btContact = (first, email, phoneValue) => ({
-  firstname: first,
-  lastname: `Swanson Azure Test R${N}`,
-  email,
-  address: `${N}03 Azure BT St`,
-  city: S.city,
-  state_dropdown: S.name,
-  zip: `${S.zip}4`,
-  phone: phoneValue,
-  // T2 (build package item 16): the BT/RBT `date_of_birth` is a read-only property sync from this
-  // Contact's text `date_of_birth`, read by readTextDate. R1 is the typed form M/D/YYYY ("2/20/1992"
-  // -> CR 1992-02-20; the strict reader before item 16 refused it), R2 the ISO form. R3 leaves it
-  // blank: the create must send the placeholder 2000-01-01.
-  date_of_birth: pick("2/20/1992", "1993-03-21", ""),
-  gender_employee: pick("female", "male", "female"),
-  gender: pick("female", "male", "female")
-});
-
-// Two-property gate (D18 g, run sheet S3): the round 2 and 3 records that are pushed are created
-// inside the gate window, so they carry the creates box. Read only while the two gate settings are
-// set; with them unset the sandbox gate is `sandbox_test_field`. Blank (not sent) for rounds 1, 4.
-// Rounds 5 and up (R2b, R3b, R1b, R1c; AB-18) are all creates inside the window, so ticked too.
-const CREATES_BOX = round >= 5 ? "true" : pick("", "true", "true");
-
-const bcba = {
-  first_name: "Zeke",
-  last_name: `Swanson BCBA Azure Test R${N}`,
-  bcba_name: `Zeke Swanson Bcba Azure Test Round ${ROUND_WORD}`,
-  // B4 (decision 49): the CR primaryEmail is the BCBA `email`. In production a workflow mirrors
-  // the BCBA Contact email into it, but the sandbox Contact->BCBA mirror does not run (round 1
-  // read-back, 2026-11-23). So the script sets it to the Contact email directly, per Zeke
-  // (2026-11-23): "Just go ahead and populate the BCBA email field please. Make sure we include
-  // that in the plan". The read-back still compares it with the Contact (`emailVsContact`).
-  email: bcbaContact.email,
-  // `ucaba_email_address` is not set at all (Zeke 2026-11-23: "drop the decoy"; setting it would
-  // likely fire the sandbox workflow "BCBA - Work Email Becomes Primary").
-  // B9 (decision 50): Meta 138069 reads `personal_email`, set on the BCBA record, a value
-  // different from the primary email.
-  personal_email: `zeke+bcba_personal_${N}@optidge.com`,
-  // B5 (build package item 1, which replaces decision 48; guide line 333): the BCBA date of birth
-  // is `date_of_birth`, single-line text in production, which readTextDate converts to YYYY-MM-DD.
-  // R1 is the production form M/D/YYYY, R2 a month name; R3 blank sends the placeholder
-  // 2000-01-01 on the create. `dob` is only a decoy now (DECOYS, DECOY_VALUES).
-  date_of_birth: pick("1/15/1990", "Feb 16, 1991", ""),
-  gender_new: pick("Male", "Female", "Male"),
-  medicaid_id__ny: `AZTNY00${N}`,
-  medicaid_id__nj: `AZTNJ00${N}`,
-  medicaid_id__co: `AZTCO00${N}`,
-  location: pick("New York", "Colorado;New York", "New Jersey"),
-  // R1 also holds "Assign NY", which maps to no label.
-  assign_states: pick("Assign NY;Assign NJ", "Assign CO", "Assign CO;Assign NJ"),
-  lba_licensure__ny: pick("Yes", "Grad Permit", "No"),
-  // ny_insurance_labels, co_insurance_labels, nj_insurance_labels: set per round by
-  // applyCredentialPlan() below (BL5, BL6), after the sandbox options are checked.
-  work_status: pick("Salaried", "Hourly", "Salaried"),
-  cr_billing_hold_label: pick("Yes", "No", ""),
-  centralreach_creates_only: CREATES_BOX,
-  ...(WORKDAY_ROUND?.bcba ? { workday_id: WORKDAY_ROUND.bcba } : {}),
-  // B11 (build chat 3 item 2; spec batch3-verification-2026-11-25.md A4.8 B11-1): the sandbox BCBA
-  // coordinator workflow fills care_coordinator_first_name / _last_name / _email and sets
-  // coordinator_export_status from this owner (Team Member record for 161391908, run sheet P-2,
-  // P-21). The integration never reads the owner itself; it reads the four coordinator properties.
-  hubspot_owner_id: OWNER_ID,
-  sandbox_test_field: "true"
-};
-
-// BL5, BL6 (build chat 3 item 3; guide G08 L691-692; ledger LBL-025 to LBL-035, BCBA-140b): the three
-// credential properties are read and SENT (src/mappings/employees/buildEmployeePayload.mjs
-// BCBA_CREDENTIAL_LABELS_BY_PROPERTY). Labels are stateless, so each round holds options whose labels
-// come from ONE option each, and every option is held by at least one round:
-//   NY pattern (1, 4, 7, 10): MCD FFS-NY (BL5 1107647), Cigna-NY 1107650, Carelon-NY 1132654;
-//                             MCD-NJ and Horizon-NJ (no label).
-//   round 2 (CO, webhook):    Aetna-NY 1107649; MCD-CO 1107651, Cigna-CO 1107650, Carelon-CO 1132654;
-//                             MCD-NJ (no label).
-//   round 5 (CO, poller):     MCD-CO 1107651, Aetna-CO 1107649, Cigna-CO 1107650, Carelon-CO 1132654;
-//                             MCD-NJ (no label). No NY option, so 1107649 comes from Aetna-CO alone.
-//   round 3 (NJ, poller):     NJ `Aetna` 1107649; MCD-NJ (no label).
-//   round 6 (NJ, webhook):    NJ `Cigna` 1107650; MCD-NJ and Horizon-NJ (no label).
-// MCD-NJ is in every round (ledger LBL-034). A blank list is sent as "" so a re-run (--refresh) clears
-// the old decoy values (before build chat 3, co_ and nj_insurance_labels were decoys set to their first
-// option). Each option is checked against the sandbox property first; a missing option is left out
-// with a FALLBACK line, and the options actually set go to round-N.json (`credentialOptions`), which
-// check-cr-record.mjs reads for the BL6 expectation. NJ `Aetna` / `Cigna` exist in production only
-// until Zeke adds them to the sandbox (run sheet P-20).
-const CREDENTIAL_PROPERTIES = ["ny_insurance_labels", "co_insurance_labels", "nj_insurance_labels"];
-const NY_PATTERN_CREDENTIALS = {
-  ny_insurance_labels: ["MCD FFS-NY", "Cigna-NY", "Carelon-NY"],
-  co_insurance_labels: [],
-  nj_insurance_labels: ["MCD-NJ", "Horizon-NJ"]
-};
-const CREDENTIAL_ROUNDS = {
-  2: { ny_insurance_labels: ["Aetna-NY"], co_insurance_labels: ["MCD-CO", "Cigna-CO", "Carelon-CO"],
-    nj_insurance_labels: ["MCD-NJ"] },
-  5: { ny_insurance_labels: [], co_insurance_labels: ["MCD-CO", "Aetna-CO", "Cigna-CO", "Carelon-CO"],
-    nj_insurance_labels: ["MCD-NJ"] },
-  3: { ny_insurance_labels: [], co_insurance_labels: [], nj_insurance_labels: ["Aetna", "MCD-NJ"] },
-  6: { ny_insurance_labels: [], co_insurance_labels: [], nj_insurance_labels: ["Cigna", "MCD-NJ", "Horizon-NJ"] }
-};
-const CREDENTIAL_PLAN = CREDENTIAL_ROUNDS[round] ?? pick(NY_PATTERN_CREDENTIALS, CREDENTIAL_ROUNDS[2], CREDENTIAL_ROUNDS[3]);
-
-// BCBA 2: HubSpot only, never pushed. It is the Case's RE BCBA (so the IA and RE fields hold
-// different names, C11) and its Potential IA and Potential Supervising BCBA (never synced, C16).
-const bcba2 = {
-  first_name: "Zara",
-  last_name: `Swanson BCBA2 Azure Test R${N}`,
-  bcba_name: `Zara Swanson Second Bcba Azure Test Round ${ROUND_WORD}`,
-  sandbox_test_field: "true"
-};
-
-// `email` is set on the record and on its Contact: production shows it follows the Contact, but
-// the sandbox plan read (P.7 d) lists it as settable. The script drops it if it is read-only.
-// No BT/RBT `personal_email`: T9 is held (Zeke 2026-11-23: "For personal email for BT/RBT leave
-// this out for now"; confirm the field with Danny and the client, O-51). The sandbox BT/RBT has
-// no such property.
-const bt = (first, email) => ({
-  first_name: first,
-  last_name: `Swanson Azure Test R${N}`,
-  bt_name: `${first} Swanson Azure Test Round ${ROUND_WORD}`,
-  email,
-  home_apt: `Apt ${N}C`,
-  // R2: Colorado only at create, so the form is RBT CO (rule 5.9; K15); R2-U1 moves it to
-  // Colorado;New York by hand (R2-20). R3 (question 14, slice 06 route): a BT in New Jersey only
-  // (Behavior Technician NJ 1132652); R3-U1 makes it an RBT in New Jersey;New York by hand (R3-7).
-  location: pick("New York", "Colorado", "New Jersey"),
-  bt_rbt_type: "BT",
-  street_address__work_: `${N}05 Work Plaza`,
-  apartment__work: `Suite ${N}`,
-  city__work_: S.city,
-  state__work_: S.code,
-  postal_code__work_: `${S.zip}5`,
-  sandbox_test_field: "true"
-});
-
-const deal = {
-  dealname: `CR Azure Test R${N}`,
-  pipeline: "default",
-  // dealstage: the pipeline's first stage, set in main() (Zeke: "let it be default").
-  hubspot_owner_id: OWNER_ID,
-  // C10 (build package item 6, superseding decision 39): Care Coordinator 138851 is
-  // care_coordinator_first_name + care_coordinator_last_name when coordinator_export_status is
-  // `ready`. The sandbox coordinator workflows fill all three from the owner (Team Member record for
-  // 161391908, Zeke, run sheet prerequisite); the script does not set them. The old
-  // care_coordinator_name is now a decoy with a different value (DECOY_VALUES.deal).
-  phi_first_name__cloned_: "Zeke",
-  phi_last_name: `Swanson Azure Test R${N}`,
-  phi_date_of_birth: pick("2016-01-15", "2017-02-16", "2018-03-17"),
-  phi_gender: pick("male", "female", ""),
-  email: guardianContact.email,
-  phone: guardianContact.phone,
-  guardian_first_name: guardianContact.firstname,
-  guardian_last_name: guardianContact.lastname,
-  street_address: `${N}01 Azure Test St`,
-  home_apt: `Apt ${N}A`,
-  location_city: S.city,
-  // R3 leaves stateregion and postal_code blank: StateProvince falls back to `location` (item 5)
-  // and U2-6 needs a client whose ZIP is blank on both sides. phi_gender likewise (below).
-  stateregion: pick(S.code, S.code, ""),
-  postal_code: pick(`${S.zip}1`, `${S.zip}1`, ""),
-  location: R3_BLANK ? "" : S.name, // read-only mirror of the Guardian Contact; listed for the read-back
-  specific_home_location: pick("Child's House", "Other Location", "More Than One Location"),
-  // full_home_address is no longer read (item 5): not set. Service -State holds the full name.
-  service__street_address: "200 Service Rd",
-  service__stateregion_2: S.name,
-  service__apt: `Suite ${N}`,
-  service__city: S.city,
-  service__postal_code: `${S.zip}2`,
-  service_address__other: `300 Second Site Ave, ${S.city} ${S.code} ${S.zip}6`,
-  case_status: pick("Warm", "Cold", "Warm"),
-  staffing_status: pick("Staffed 97153", "97151 Services", "X 97153"),
-  allergies: pick("Confirmed", "Denial", ""),
-  allergies__yes__explain: `AzT ${N} peanuts`,
-  // R3 uses the odd stored value as it is spelled in HubSpot.
-  maladaptive_behaviors__parentguardian: pick("Aggression", "Elopement", "Mouthing Non Food Itemsth"),
-  does_your_child_have_any_other_comorbid_diagnoses_: `AzT ${N} comorbid`,
-  severity_level_clinical: pick("Level 2", "Level 1", "Level 3"),
-  important_information: `AzT ${N} parent note`,
-  ongoing_central_reach_provider_supplier: `Azure Test Supervising ${N}`,
-  work_schedule_details: `AzT ${N} Sched 1 Mon-Fri 9-12`,
-  btrbt_work_schedule_2_details: `AzT ${N} Sched 2 Sat 10-1`,
-  // C19 (item 7): the text alone; client_service_hours_total is no longer read, so not set.
-  finalized_client_service_hours_post_assessment: `AzT ${N} weekdays after 3pm`,
-  initial_auth_tracks: pick("Prior Authorization Required", "No Prior Authorization Required", ""),
-  n97153_approved_assessment_hours_auth_req: "8",
-  ia_hours_from_the_ia: "6",
-  ongoing_auth_period_start_date: pick("2026-11-01", "2026-12-01", "2027-01-01"),
-  ongoing_autrh_period_end_date: pick("2027-04-30", "2027-05-31", "2027-06-30"),
-  n1_what_type_of_insurance: pick("Medicaid FFS", "Medicaid FFS - CO", "Medicaid FFS - NJ"),
-  physician_name: `Dr AzT ${N} Medicaid`,
-  npi_number: `10000000${NN}`,
-  physician_name__commercial: `Dr AzT ${N} Commercial`,
-  npi_number__commercial: `20000000${NN}`,
-  referring_provider_medicaid_id: `AZTMCD00${N}`,
-  phi_diagnosis: pick("Yes", "Other", "Yes- Down's Syndrome"),
-  diagnosis_other: `AzT ${N} dx note`,
-  most_recent_asd_diagnosis_date_1: pick("2025-03-10", "2025-04-10", "2025-05-10"),
-  most_recent_asd_diagnosis_date_medicaid: pick("2025-04-11", "2025-05-11", "2025-06-11"),
-  policy_holder_name: "Don Swanson",
-  phi__policy_holder_dob: "1985-06-20",
-  insurance_primary: pick("Medicaid FFS", "Other", "Aetna"),
-  insurance_1__other__summary: `AzT ${N} other carrier`,
-  insurance_id_1: `AZT-${N}-INS1`,
-  insurance_2: pick("Cigna", "Other", ""),
-  // R3 leaves the whole secondary insurance blank (C30 blank case).
-  insurance_2__other__summary: pick(`AzT ${N} other carrier 2`, `AzT ${N} other carrier 2`, ""),
-  insurance_id_2: pick(`AZT-${N}-INS2`, `AZT-${N}-INS2`, ""),
-  // C20 (decision 41): CR gets hours_bt_work_schedule_1 + bt_rbt_2_work_schedule, summed by the
-  // code with a blank as 0. HubSpot's own total_hours_btrbt_12 is no longer read; it stays blank
-  // unless both are filled, so for R3 (14 + blank) CR gets 14 while HubSpot shows blank.
-  // bt_rbt_2_work_schedule is set lower than hours_bt_work_schedule_2 so the expected total
-  // (16 / 11) differs from the excluded total_hours_bt_12_work_schedule (18 / 12).
-  hours_bt_work_schedule_1: pick("10", "7", "14"),
-  hours_bt_work_schedule_2: pick("8", "5", "10"),
-  bt_rbt_2_work_schedule: pick("6", "4", ""),
-  // Calculated in the sandbox (2026-11-20 plan run), so never sent; listed so the read-back
-  // reports it if it stays blank.
-  total_hours_btrbt_12: pick("16", "11", ""),
-  // C36: read-only in the sandbox (a property sync), so never sent; the R2 value comes from the
-  // Guardian Contact above. Listed so the read-back reports it when it stays blank.
-  referral_source: pick("Google", "Other", "Other"),
-  // C36 "Other" text: Case `referral_other` ("Referral - Other", created in the sandbox
-  // 2026-11-23 as plain text). Set here while it is plain text; once Zeke makes it a property sync
-  // of the Contact's `other___hear_about_us_` it is read-only, not sent, and read back as a mirror.
-  referral_other: pick("", `AzT ${N} referral other`, ""),
-  centralreach_creates_only: CREATES_BOX,
-  sandbox_test_field: "true"
-};
-
-// Decoys: properties the integration must never read or send (guide exclusions). Each is set
-// after the create, one at a time, so a missing property or a bad option never blocks the round.
-// An enumeration gets its first stored option; text gets "AzT decoy N"; a date 2030-01-01.
-// The date is far in the future on purpose: a workflow moves the upcoming-auth `_f` dates into
-// the live auth period once their start date arrives, which would overwrite the C23 values.
-const DECOYS = {
-  deal: ["n2_what_type_of_insurance", "total_hours_bt_12_work_schedule",
-    "ongoing_auth_period_start_date_f", "ongoing_auth_period_end_date_f", "care_coordinator_name"],
-  // co_insurance_labels and nj_insurance_labels are no longer decoys: they are sent (BL6, build chat 3
-  // item 3) and set by applyCredentialPlan().
-  bcba: ["credentialed_insurances__ny", "external_system_id", "dob"],
-  bt: ["bt_to_rbt_path", "external_system_id"]
-};
-
-// Decoys that get a value of the same shape as the property the code reads instead, so a wrong
-// read would show in CR as this value rather than end as an unreadable value.
-// No `ucaba_email_address` decoy (Zeke 2026-11-23: "drop the decoy").
-const DECOY_VALUES = {
-  deal: {
-    // C10 (item 6; recency audit 2.6): the code reads care_coordinator_first_name / _last_name
-    // ("Zeke" / "Swanson" from the Team Member record), never care_coordinator_name. A different
-    // name here shows a wrong read in CR as this value instead of "Zeke Swanson".
-    care_coordinator_name: `Azt Decoy Coordinator ${N}`
-  },
-  bcba: {
-    // B5 (item 1): CR date of birth comes from `date_of_birth` (R3: the placeholder), never
-    // 1975-03-09 (this decoy). It is set in every round, R3 included, so R3 also shows that a
-    // filled `dob` is not read when `date_of_birth` is blank. 1980-07-04 in CR means the old decoy
-    // (decision 48 rounds) is still in `date_of_birth`: re-run the round with --write first.
-    dob: "3/9/1975"
+// ---- Files ----
+const readJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(resolve(ROUNDS_DIR, file), "utf8"));
+  } catch {
+    return null;
   }
 };
+const writeJson = (file, data) => {
+  mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
+  writeFileSync(resolve(ROUNDS_DIR, file), JSON.stringify(data, null, 2));
+};
+const pushLog = () => readJson(PUSH_LOG) ?? { entries: [] };
+// The run window: records written must be created on or after this time (fresh records only).
+function runStart({ create = false } = {}) {
+  const saved = readJson(RUN_FILE);
+  if (saved?.startedAt) return saved.startedAt;
+  if (!create) return null;
+  const startedAt = new Date().toISOString();
+  writeJson(RUN_FILE, { startedAt, note: "E2E run start: scripts write only to records created at or after this time." });
+  return startedAt;
+}
+// M4 (safety review 2): the ONE same-day guard. hs() calls it before every write; every writing mode
+// (--e2e-sets, --e2e-handmade, --e2e-push, --grad-permit-link) also calls it before anything else (no network).
+// allowMissing: only --e2e-sets, whose --write creates the run file.
+export const writeDayProblem = ({ allowMissing = false } = {}) => P.runDayProblem(readJson(RUN_FILE), Date.now(), { allowMissing });
+function sameDayStop(mode, opts) {
+  const problem = writeDayProblem(opts);
+  if (!problem) return false;
+  line("FAIL", problem);
+  summary(mode, "-");
+  return true;
+}
 
-// ---- Helpers ----
-const clean = (props) => Object.fromEntries(Object.entries(props).filter(([, v]) => v !== ""));
+// Spec rule 7: every created record prints its link and is appended to e2e-record-links.md.
+function announceLink(setLabel, record, object, id) {
+  console.log(P.linkLine(`${setLabel}/${record}`, object, id));
+  const file = resolve(ROUNDS_DIR, LINKS_FILE);
+  mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
+  if (!existsSync(file)) writeFileSync(file, `# E2E record links (sandbox ${SANDBOX_PORTAL})\n\n${P.LINKS_HEADER}\n`);
+  appendFileSync(file, `${P.linkRow(new Date().toISOString(), setLabel, record, object, id)}\n`);
+}
+// The only create call: a created record is verified for this run, recorded and linked.
+// opts: the write-door opts (allowedWorkflowProps: P.createAllowedWorkflowProps for a set's Case, G0-15).
+async function createTracked(object, props, setLabel, record, opts = {}) {
+  const id = String((await hs("POST", `/crm/v3/objects/${OBJECT_TYPE[object]}`, { properties: props }, opts)).id);
+  run.verified.add(id);
+  run.records.add(id);
+  announceLink(setLabel, record, object, id);
+  return id;
+}
 
-// Splits a property map into what can be set on the record and what is read-only there
-// (a Contact mirror or a calculated property). Read-only ones are reported, never sent.
-// Review C C3: an enumeration value that is not one of the property's options would fail the POST
-// after the Contacts and staff are made, so each value (each token of a multi-select) is compared
-// with the options of the GET the check already makes. A bad option stops the run before any write.
+// Spec rule 5: the record IDs a push may write (this run's set files and hand-made file only).
+export function resolveTarget(target) {
+  if (target.set) {
+    const set = P.setById(target.set);
+    const id = readJson(`round-${set.round}.json`)?.ids?.[target.record];
+    return { id: id ? String(id) : null, object: P.objectOfRecord(target.record), label: `${target.set}/${target.record}` };
+  }
+  const key = target.handmade ?? target.created;
+  if (key) {
+    const id = readJson(HANDMADE_FILE)?.ids?.[key];
+    return { id: id ? String(id) : null, object: P.objectOfEdit(target), label: `HM ${key}` };
+  }
+  return { id: null, object: null, label: "-" };
+}
+export function allowedPushIds() {
+  const ids = new Set();
+  for (const set of P.SETS) {
+    const file = readJson(`round-${set.round}.json`);
+    if (file?.set !== set.id) continue; // a legacy round file is never a target (fresh records only)
+    for (const id of Object.values(file.ids ?? {})) ids.add(String(id));
+  }
+  for (const id of Object.values(readJson(HANDMADE_FILE)?.ids ?? {})) ids.add(String(id));
+  return ids;
+}
+
+// The GET before any write (finding S1): the "Azure Test" marker in a name, created on or after the run
+// start, and sandbox_test_field as expected. Returns the record's properties (names asked + extra).
+// Why a read record may not be written (pure; [] = it may): no "Azure Test" marker, created before this
+// run's start (fresh records only: anything older is never written, finding M3), or the record gate not
+// as the edit expects.
+export function targetRefusals(object, properties, { created, started, recordGate = "true" }) {
+  const p = properties ?? {};
+  const marker = NAME_PROPS[object].some((n) => String(p[n] ?? "").includes(P.TEST_MARKER));
+  const fresh = Boolean(created && started) && Date.parse(created) >= Date.parse(started) - 60000;
+  const gate = String(p[RECORD_GATE] ?? "").trim();
+  const gateOk = object === "contact" || recordGate === null || (recordGate === "true" ? gate === "true" : gate !== "true");
+  return [!marker && `no "${P.TEST_MARKER}" marker in ${NAME_PROPS[object].join(" / ")}`,
+    !fresh && `created ${created ?? "?"}, before this run's start ${started ?? "(no run file)"}`,
+    !gateOk && `${RECORD_GATE} is ${gate || "blank"}, expected ${recordGate === "true" ? "true" : "blank"}`].filter(Boolean);
+}
+async function verifyTarget(object, id, { extra = [], recordGate = "true" } = {}) {
+  const started = runStart();
+  if (!started) throw new Error(`No ${RUN_FILE}: --e2e-sets --write starts the run; nothing else is written before it.`);
+  const names = [...new Set([...NAME_PROPS[object], RECORD_GATE, "createdate", "hs_createdate", ...extra])];
+  const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[object]}/${id}?properties=${names.join(",")}`);
+  if (!rec) throw new Error(`Record ${id} not found`);
+  const p = rec.properties ?? {};
+  const refusals = targetRefusals(object, p, { created: p.hs_createdate ?? p.createdate ?? rec.createdAt, started, recordGate });
+  if (refusals.length) throw new Error(`Record ${id} refused (S1): ${refusals.join("; ")}`);
+  run.verified.add(String(id));
+  return p;
+}
+
+// ---- Property checks (GET only; cached) ----
+const propertyCache = new Map();
+async function propertyDef(typeId, name) {
+  const key = `${typeId}/${name}`;
+  if (!propertyCache.has(key)) propertyCache.set(key, await hs("GET", `/crm/v3/properties/${typeId}/${name}`).catch(() => null));
+  return propertyCache.get(key);
+}
 async function settable(typeId, props) {
   const set = {};
   const readOnly = [];
   const missing = [];
   const badOptions = [];
-  for (const [name, value] of Object.entries(clean(props))) {
-    let d;
-    try {
-      d = await hs("GET", `/crm/v3/properties/${typeId}/${name}`);
-    } catch {
-      missing.push(name);
-      continue;
-    }
+  for (const [name, value] of Object.entries(props)) {
+    if (value === "" || value === undefined) continue;
+    const d = await propertyDef(typeId, name);
+    if (!d) { missing.push(name); continue; }
     if (d.calculated || d.modificationMetadata?.readOnlyValue) { readOnly.push(name); continue; }
-    if (d.type === "enumeration" && Array.isArray(d.options) && d.options.length) {
+    if (d.type === "enumeration" && Array.isArray(d.options) && d.options.length && typeof value === "string") {
       const allowed = new Set(d.options.map((o) => o.value));
-      // A multi-select (fieldType checkbox) holds ";"-separated options.
-      const tokens = d.fieldType === "checkbox" ? String(value).split(";") : [String(value)];
+      const tokens = d.fieldType === "checkbox" ? value.split(";") : [value];
       if (tokens.some((t) => !allowed.has(t))) badOptions.push(name);
     }
     set[name] = value;
   }
   return { set, readOnly, missing, badOptions };
 }
+// Review 2a finding 4: a read-only property is dropped (and printed) only when the create does not need it;
+// a dropped required-for-create property stops the run, named.
+export const requiredDropped = (object, p) => p.readOnly.filter((n) => (P.REQUIRED_CREATE_PROPERTIES[object] ?? []).includes(n));
+const describe = (p) => `${Object.keys(p.set).length} to set` +
+  (p.readOnly.length ? `; read-only, not sent: ${p.readOnly.join(", ")}` : "") +
+  (p.missing.length ? `; NOT FOUND: ${p.missing.join(", ")}` : "") +
+  (p.badOptions.length ? `; BAD OPTION: ${p.badOptions.join(", ")}` : "");
 
-// `label` is a label name, or a number: the association type ID (for labels whose sandbox name is
-// not in the matrix, such as 235, 218 and 227).
-async function labelId(fromType, toType, label) {
+// ---- Associations ----
+async function labelSpecs(fromType, toType, labels) {
   const res = await hs("GET", `/crm/v4/associations/${fromType}/${toType}/labels`);
-  const hit = (res.results || []).find((l) =>
-    typeof label === "number" ? l.typeId === label : (l.label || "") === label);
-  if (!hit) throw new Error(`No association label "${label}" from ${fromType} to ${toType}`);
-  return { associationCategory: hit.category, associationTypeId: hit.typeId };
-}
-
-// `labels` is one label or a list. All labels of one record pair go in ONE call: a second labeled
-// PUT on the same pair replaced the first (round 1, 2026-11-23: BCBA 2 lost "RE BCBA" to its
-// "Potential" labels and BT/RBT 2 lost "Primary BT 2", so C11 and C14 read blank).
-async function associate(fromType, fromId, toType, toId, labels) {
-  const list = [labels].flat().filter(Boolean);
-  if (!list.length) {
-    return hs("PUT", `/crm/v4/objects/${fromType}/${fromId}/associations/default/${toType}/${toId}`);
-  }
-  const specs = [];
-  for (const label of list) specs.push(await labelId(fromType, toType, label));
-  return hs("PUT", `/crm/v4/objects/${fromType}/${fromId}/associations/${toType}/${toId}`, specs);
-}
-
-async function create(typeId, props) {
-  const res = await hs("POST", `/crm/v3/objects/${typeId}`, { properties: props });
-  return res.id;
-}
-
-// A re-run of a round reuses each record it made before (found by a key that is unique to the
-// round: the Contact email, or the record's name) and brings it up to date, so a run that stopped
-// half-way never leaves duplicates.
-async function upsert(typeId, key, props) {
-  const found = await hs("POST", `/crm/v3/objects/${typeId}/search`, {
-    filterGroups: [{ filters: [{ propertyName: key, operator: "EQ", value: props[key] }] }],
-    properties: [key],
-    limit: 2
+  return labels.map((label) => {
+    const hit = (res?.results || []).find((l) => (typeof label === "number" ? l.typeId === label : (l.label || "") === label));
+    if (!hit) throw new Error(`No association label "${label}" from ${fromType} to ${toType}`);
+    return { associationCategory: hit.category, associationTypeId: hit.typeId };
   });
-  if (found.results?.length === 1) {
-    const id = found.results[0].id;
-    await hs("PATCH", `/crm/v3/objects/${typeId}/${id}`, { properties: props });
-    return id;
+}
+// All labels of one record pair go in ONE call (a second labeled PUT replaced the first, 2026-11-23).
+async function associate(fromType, fromId, toType, toId, labels = []) {
+  const list = [labels].flat().filter((l) => l !== null && l !== undefined);
+  if (!list.length) return hs("PUT", `/crm/v4/objects/${fromType}/${fromId}/associations/default/${toType}/${toId}`);
+  return hs("PUT", `/crm/v4/objects/${fromType}/${fromId}/associations/${toType}/${toId}`, await labelSpecs(fromType, toType, list));
+}
+async function currentLabels(fromType, fromId, toType, toId) {
+  const read = await hs("GET", `/crm/v4/objects/${fromType}/${fromId}/associations/${toType}`);
+  return (read?.results || []).filter((r) => String(r.toObjectId) === String(toId))
+    .flatMap((r) => (r.associationTypes || []).filter((t) => t.category === "USER_DEFINED" || t.label).map((t) => t.typeId));
+}
+// Case side: set exactly, add, or remove labels on one pair (DELETE the pair, then PUT what remains).
+async function changeLabels(kind, caseId, toType, toId, labels) {
+  const now = await currentLabels(TYPES.deal, caseId, toType, toId);
+  const want = kind === "setLabels" ? labels : kind === "addLabels" ? [...new Set([...now, ...labels])] : now.filter((l) => !labels.includes(l));
+  if (kind === "addLabels") { await associate(TYPES.deal, caseId, toType, toId, labels); return { before: now, after: want }; }
+  await hs("DELETE", `/crm/v4/objects/${TYPES.deal}/${caseId}/associations/${toType}/${toId}`);
+  if (want.length) await associate(TYPES.deal, caseId, toType, toId, want);
+  return { before: now, after: want };
+}
+
+async function searchEq(typeId, propertyName, value, properties = [propertyName]) {
+  if (!value) return [];
+  const res = await hs("POST", `/crm/v3/objects/${typeId}/search`, { filterGroups: [{ filters: [{ propertyName, operator: "EQ", value }] }], properties, limit: 10 });
+  return res?.results ?? [];
+}
+async function searchAll(typeId, filterGroups, properties) {
+  const out = [];
+  let after;
+  do {
+    const res = await hs("POST", `/crm/v3/objects/${typeId}/search`, { filterGroups, properties, limit: 100, ...(after ? { after } : {}) });
+    out.push(...(res?.results || []));
+    after = res?.paging?.next?.after;
+  } while (after && out.length < 2000);
+  return out;
+}
+
+// ---- Creates-workflow date filter (G0-5; required-fields gap 7) ----
+// The earliest create date each creates workflow accepts, read from its definition; null if not found.
+// A rolling "create date is today" filter (IS_BETWEEN today inclusive and today + 1 day exclusive,
+// as the sandbox creates workflows store it) accepts records created today: returns today's date.
+function isRollingTodayFilter(node) {
+  if (!node || typeof node !== "object") return false;
+  const lower = node.lowerBoundTimePoint, upper = node.upperBoundTimePoint;
+  if (node.operator === "IS_BETWEEN" && node.lowerBoundEndpointBehavior === "INCLUSIVE" &&
+      lower?.indexReference?.referenceType === "TODAY" && !lower.offset &&
+      upper?.indexReference?.referenceType === "TODAY" && upper.offset?.days === 1 &&
+      Object.keys(upper.offset).length === 1) return true;
+  return Object.values(node).some(isRollingTodayFilter);
+}
+export function createDateFilter(flow) {
+  const text = JSON.stringify(flow ?? {});
+  if (/"(?:createdate|hs_createdate)"/.test(text) && isRollingTodayFilter(flow)) return todayNewYork();
+  const m = text.match(/"(?:createdate|hs_createdate)".*?"year":(\d+),"month":(\d+),"day":(\d+)/);
+  if (!m) return null;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + 1)).toISOString().slice(0, 10);
+}
+const { nyDate } = P;
+const todayNewYork = () => nyDate(Date.now());
+async function checkCreatesDateFilter(objects) {
+  const today = todayNewYork();
+  let ok = true;
+  for (const object of objects) {
+    const id = P.CREATES_WORKFLOWS[object];
+    const flow = await hs("GET", `/automation/v4/flows/${id}`).catch(() => null);
+    const from = createDateFilter(flow);
+    const pass = flow?.isEnabled === true && from !== null && from <= today;
+    ok &&= pass;
+    line(pass ? "PASS" : "FAIL", `G0-5 creates workflow ${id} (${object}): ${flow ? `isEnabled ${flow.isEnabled}; accepts records created on or after ${from ?? "(date filter not readable: read it on the screen)"}` : "not readable"}; today ${today} (America/New_York)`);
   }
-  if (found.results?.length > 1) throw new Error(`More than one ${typeId} record has this ${key}; fix by hand first.`);
-  return create(typeId, props);
-}
-const upsertContact = (props) => upsert(TYPES.contact, "email", props);
-
-// BL6: checks each planned credential option against the sandbox BCBA property (a GET, allowed in
-// plan mode), writes the options that exist onto `bcba` (";"-joined; "" clears), and returns what was
-// set plus one FALLBACK line per option left out. Option names only, never a record value.
-async function applyCredentialPlan() {
-  const options = {};
-  const fallbacks = [];
-  for (const name of CREDENTIAL_PROPERTIES) {
-    let d;
-    try {
-      d = await hs("GET", `/crm/v3/properties/${TYPES.bcba}/${name}`);
-    } catch {
-      throw new Error(`BCBA property ${name} not found in the sandbox: the integration requests it (BL5, BL6), ` +
-        "so every BCBA run would fail its read. Stopped: tell Zeke.");
-    }
-    const allowed = new Set((d.options || []).map((o) => o.value));
-    const planned = CREDENTIAL_PLAN[name] || [];
-    const kept = planned.filter((option) => allowed.has(option));
-    for (const option of planned.filter((o) => !allowed.has(o))) {
-      const hint = name === "nj_insurance_labels" && ["Aetna", "Cigna"].includes(option)
-        ? " Zeke adds the sandbox options Aetna and Cigna to nj_insurance_labels by hand (run sheet P-20), then re-run the plan."
-        : " Tell the testing chat: the ledger line for this option has no live proof on this round.";
-      const line = `FALLBACK (BL6): ${name} has no sandbox option "${option}"; round ${N} does not set it, so no label ` +
-        `is expected from it (check-cr-record.mjs reads the options set from round-${N}.json).${hint}`;
-      fallbacks.push(line);
-      console.log(line);
-    }
-    options[name] = kept;
-    bcba[name] = kept.join(";");
-  }
-  console.log(`Credential options (BL5, BL6), round ${N}: ${CREDENTIAL_PROPERTIES.map((p) =>
-    `${p} [${options[p].join(", ")}]`).join("; ")}.`);
-  return { options, fallbacks };
+  return ok;
 }
 
-async function decoyValue(typeId, name, fixedValue) {
-  const d = await hs("GET", `/crm/v3/properties/${typeId}/${name}`);
-  if (d.calculated || d.modificationMetadata?.readOnlyValue) return null;
-  if (fixedValue !== undefined) return fixedValue;
-  if (d.type === "enumeration") return d.options?.[0]?.value ?? null;
-  if (d.type === "date" || d.type === "datetime") return "2030-01-01";
-  if (d.type === "number") return "99";
-  if (d.type === "bool") return "true";
-  return `AzT decoy ${N}`;
-}
-
-// Sets each decoy alone; reports what was set and what was skipped, by name only.
-async function setDecoys(typeId, id, names, fixedValues = {}) {
-  const done = [];
+// ---- Decoys (guide exclusions): OPT-IN with --decoys (off by default) ----
+// Revision 3 of the spec and the run sheet do not list these PATCHes (review 2a, confirmed 2); a default
+// --e2e-sets --write writes only what the spec lists. With --decoys, the plan, the dry run and the
+// pre-flight list every decoy PATCH before anything is written.
+export const DECOYS = Object.freeze({
+  deal: ["n2_what_type_of_insurance", "total_hours_bt_12_work_schedule", "ongoing_auth_period_start_date_f", "ongoing_auth_period_end_date_f", "care_coordinator_name"],
+  bcba: ["credentialed_insurances__ny", "external_system_id", "dob"],
+  bt: ["bt_to_rbt_path", "external_system_id"]
+});
+export const DECOY_RECORDS = Object.freeze({ deal: "deal", bcba: "bcba", bt1: "bt" }); // set record -> object
+const decoyValues = (N) => ({ deal: { care_coordinator_name: `Azt Decoy Coordinator ${N}` }, bcba: { dob: "3/9/1975" }, bt: {} });
+// The decoy values of one record, from the property definitions (GETs only): { planned: [{ name, value }], skipped }.
+async function planDecoys(object, N) {
+  const planned = [];
   const skipped = [];
-  for (const name of names) {
+  for (const name of DECOYS[object]) {
+    const d = await propertyDef(OBJECT_TYPE[object], name);
+    if (!d || d.calculated || d.modificationMetadata?.readOnlyValue) { skipped.push(`${name} (read-only or missing)`); continue; }
+    const value = decoyValues(N)[object][name] ?? (d.type === "enumeration" ? d.options?.[0]?.value : d.type === "date" || d.type === "datetime" ? "2030-01-01"
+      : d.type === "number" ? "99" : d.type === "bool" ? "true" : `AzT decoy ${N}`);
+    if (value === undefined || value === null) { skipped.push(`${name} (no option)`); continue; }
+    planned.push({ name, value });
+  }
+  return { planned, skipped };
+}
+async function setDecoys(object, id, { planned, skipped }) {
+  const done = [];
+  const refused = [...skipped];
+  for (const { name, value } of planned) {
     try {
-      const value = await decoyValue(typeId, name, fixedValues[name]);
-      if (value === null) { skipped.push(`${name} (read-only)`); continue; }
-      if (WRITE) await hs("PATCH", `/crm/v3/objects/${typeId}/${id}`, { properties: { [name]: value } });
+      await hs("PATCH", `/crm/v3/objects/${OBJECT_TYPE[object]}/${id}`, { properties: { [name]: value } });
       done.push(name);
-    } catch {
-      skipped.push(`${name} (not found or refused)`);
+    } catch (e) {
+      refused.push(`${name} (HubSpot refused: ${e.message.slice(0, 80)})`);
     }
   }
-  return { done, skipped };
+  return { done, skipped: refused };
 }
 
-// ---- Main ----
-async function main() {
-  const acct = await hs("GET", "/account-info/v3/details");
-  if (String(acct.portalId) !== SANDBOX_PORTAL || acct.accountType !== "SANDBOX") {
-    throw new Error(`Portal ${acct.portalId} (${acct.accountType}) is not sandbox ${SANDBOX_PORTAL}. Stopped.`);
+// A property history entry written by a workflow. HubSpot records sourceType AUTOMATION_PLATFORM with an
+// enrolment id as sourceId ("enrollmentId:...;actionExecutionIndex:0"), never the workflow id (seen live
+// 2026-11-26 on the creates and promote ticks), so the workflow id can only be matched when HubSpot gives it.
+export const byWorkflow = (h, workflowId) =>
+  String(h?.sourceId ?? "") === String(workflowId) || (h?.sourceType === "AUTOMATION_PLATFORM" && /^enrollmentId:/.test(String(h?.sourceId ?? "")));
+
+// ---- Read-back ----
+const COORDINATOR_FIELDS = P.COORDINATOR_PROPERTIES;
+// Status, whether the names are the test names, and a SHA-256 of the coordinator email (never the address).
+function coordinatorOf(properties) {
+  const testNames = properties.care_coordinator_first_name === P.COORDINATOR_TEST_NAME.first && properties.care_coordinator_last_name === P.COORDINATOR_TEST_NAME.last;
+  const email = String(properties.care_coordinator_email ?? "").trim();
+  const emailHash = testNames && email ? createHash("sha256").update(email).digest("hex") : null;
+  return { status: properties.coordinator_export_status || "blank", testNames, emailHash };
+}
+const shown = (name, value) => (/email|phone/i.test(name) ? "<test value>" : JSON.stringify(value));
+const showProps = (props) => Object.entries(props || {}).filter(([k]) => !k.startsWith("$")).map(([k, v]) => `${k}=${shown(k, v)}`).join(", ");
+// A workflow-set value's history source: PASS when it was not written by this script's app (learned from
+// a property the script itself wrote on the same record; spec 3.2 item 5).
+function sourceLine(row, label, history, ownSource) {
+  const latest = [...(history ?? [])].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0];
+  if (!latest) return line("FAIL", `${row} ${label}: no value (the workflow did not set it)`);
+  const src = `${latest.sourceType ?? "-"} ${latest.sourceId ?? ""}`.trim();
+  const byScript = ownSource && src === ownSource;
+  line(byScript ? "FAIL" : "PASS", `${row} ${label}: set by ${src}${byScript ? " = this script's own source (must be the workflow)" : ""}`);
+}
+const ownSourceOf = (history) => {
+  const first = [...(history ?? [])].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)))[0];
+  return first ? `${first.sourceType ?? "-"} ${first.sourceId ?? ""}`.trim() : null;
+};
+
+// ============================ --e2e-sets (spec 3.2) ============================
+// Records in creation order: the Guardian Contact before the Case it feeds; the employees record first, each
+// with its email, and no employee Contact (Zeke's correction of 2026-11-25: a sandbox workflow creates it).
+export const SET_CREATE_ORDER = Object.freeze(["guardianContact", "bcba", "bcba2", "bt1", "bt2", "deal"]);
+// The write-door opts of one set create (G0-15: case_status allowed on the Case create only when no workflow sets it).
+const createOpts = (record, caseStatusSetByWorkflow = P.GATE.caseStatusSetByWorkflow) =>
+  ({ allowedWorkflowProps: P.createAllowedWorkflowProps(P.objectOfRecord(record), caseStatusSetByWorkflow) });
+// Pre-flight (review 2a must-fix 1): every planned write of a set through the same write-door rules hs()
+// applies, with no network, before the first create. bodies: { record: create props }; decoys: { record:
+// [{ name, value }] } (only with --decoys). Returns the refusals; [] = nothing the door would refuse.
+export function setWritePreflight(setId, bodies, { caseStatusSetByWorkflow = P.GATE.caseStatusSetByWorkflow, decoys = {} } = {}) {
+  const problems = [];
+  for (const [record, props] of Object.entries(bodies)) {
+    const type = OBJECT_TYPE[P.objectOfRecord(record)];
+    for (const p of writeDoorProblems("POST", `/crm/v3/objects/${type}`, { properties: props }, createOpts(record, caseStatusSetByWorkflow))) problems.push(`${setId}/${record} create: ${p}`);
   }
-  if (CENSUS) {
-    await census();
-    return;
-  }
-  console.log(`Sandbox ${acct.portalId} confirmed. Round ${N} (${S.name}). Mode: ${WRITE ? "WRITE" : "plan only"}.`);
-  // Before the hand-made set too: it copies `bcba`, and an option missing in the sandbox would be a
-  // BAD OPTION there.
-  const credentials = await applyCredentialPlan();
-  if (HANDMADE) {
-    await handmade();
-    return;
-  }
-  console.log(WORKDAY_ROUND
-    ? `workday_id at create: BT/RBT 1 ${WORKDAY_ROUND.bt1 || "blank"}, BCBA ${WORKDAY_ROUND.bcba || "blank"}` +
-      (WORKDAY_ROUND.bt1Later ? `; Zeke sets ${WORKDAY_ROUND.bt1Later} on BT/RBT 1 after its push` : "") +
-      (WORKDAY_ROUND.bcbaLater ? `; Zeke sets ${WORKDAY_ROUND.bcbaLater} on the BCBA after its push` : "") + ".\n"
-    : "workday_id: not set (the temporary-ID test).\n");
-  // A round file that holds another Workday ID for a record means the employee may already be
-  // linked in CR under that ID, and a new workday_id would end in a mismatch.
-  let saved = null;
-  try {
-    saved = JSON.parse(readFileSync(resolve(ROUNDS_DIR, `round-${N}.json`), "utf8"));
-  } catch {
-    saved = null; // no file yet: a new round
-  }
-  for (const key of ["bt1", "bcba"]) {
-    const planned = WORKDAY_ROUND?.[key];
-    const held = saved?.workdayIds?.[key];
-    if (planned && held && held !== planned) {
-      throw new Error(`round-${N}.json holds another ${key} Workday ID than ${planned}. Stopped.`);
+  for (const [record, list] of Object.entries(decoys)) {
+    const type = OBJECT_TYPE[DECOY_RECORDS[record]];
+    for (const { name, value } of list) {
+      for (const p of writeDoorProblems("PATCH", `/crm/v3/objects/${type}/0`, { properties: { [name]: value } })) problems.push(`${setId}/${record} decoy ${name}: ${p}`);
     }
   }
-  if (GRAD_PERMIT_LINK) {
-    await gradPermitLink(saved);
-    return;
+  return problems;
+}
+// The plan of one set: records, holds (GATE not read) and problems (guards, required fields).
+// caseStatusSetByWorkflow: GATE G0-15 (a parameter for the offline tests only).
+export function setPlan(setId, { gate = P.GATE, caseStatusSetByWorkflow = gate.caseStatusSetByWorkflow } = {}) {
+  const v = P.createValues(setId);
+  const holds = [];
+  const payor = P.PAYOR_STATUS_PLAN(setId, gate)?.create ?? null;
+  if (!payor) holds.push(`${P.gateHold("payorStatusPlan", setId, "create")} Target lists: ${JSON.stringify(P.CREDENTIAL_PLAN(setId))}.`);
+  const deal = { ...v.deal };
+  if (caseStatusSetByWorkflow === true) delete deal.case_status;
+  else if (caseStatusSetByWorkflow === null) holds.push(P.gateHold("caseStatusSetByWorkflow"));
+  const records = {
+    guardianContact: v.guardianContact, bcba: { ...v.bcba, ...(payor ?? {}) }, bcba2: v.bcba2, bt1: v.bt1, bt2: v.bt2, deal
+  };
+  const problems = setWritePreflight(setId, records, { caseStatusSetByWorkflow });
+  for (const record of P.pushedRecords(setId)) {
+    for (const p of P.createRequirementProblems(P.objectOfRecord(record), records[record])) problems.push(`${setId}/${record}: required field: ${p}`);
   }
-  // Review C B6: a re-run puts the round's create values back on records that CR may already hold.
-  if (WRITE && saved && !REFRESH) {
-    throw new Error(`round-${N}.json exists, so --write is a re-run (a CentralReach write through the webhooks). ` +
-      "Add --refresh only at run sheet S1, after the pending build is confirmed deployed (pre-flight P-1), " +
-      "and never after the round's update steps have started. Nothing was written.");
-  }
-  if (WRITE && saved && REFRESH) {
-    console.log("--refresh: re-run of an existing round. Allowed only at run sheet S1 on the confirmed pending build.");
-  }
+  return { v, records, holds, problems };
+}
 
+function parseOnly(only) {
+  if (!only) return [...P.SET_IDS];
+  const ids = only.split(",").map((s) => s.trim());
+  for (const id of ids) P.setById(id);
+  return ids;
+}
+
+async function e2eSets({ offline, only, decoys = false }) {
+  const setIds = parseOnly(only);
+  const plans = Object.fromEntries(setIds.map((id) => [id, setPlan(id)]));
+  console.log(`E2E sets ${setIds.join(", ")} (spec 3.2). Guardian Contact first, then the records; employees record first with their email, no employee Contact (a workflow makes it); Entered blank, no gate box, sandbox_test_field true, no Workday ID.`);
+  console.log(`Expected after E3: every employee create ends ${P.EMPLOYEE_CREATE_OUTCOME.status} ${P.EMPLOYEE_CREATE_OUTCOME.reason} (External System ID = ${P.EMPLOYEE_CREATE_OUTCOME.externalSystemId}).`);
+  for (const [id, plan] of Object.entries(plans)) {
+    const set = P.setById(id);
+    console.log(`\n${id}: round ${set.round}, ${set.state}, created by ${set.createdBy}, pattern ${set.pattern}; records in order: ${SET_CREATE_ORDER.join(", ")}.`);
+    console.log(`  Case ${plan.v.deal.dealname}; BCBA ${plan.v.bcba.bcba_name}; BT/RBT 1 ${plan.v.bt1.bt_name} (${plan.v.bt1.bt_rbt_type}); BT/RBT 2 ${plan.v.bt2.bt_name} (${plan.v.bt2.bt_rbt_type}${set.bt2Pushed ? ", pushed" : ", not pushed"}).`);
+    console.log(`  Required fields (REQUIRED-FIELDS-CREATE-UPDATE-2026-11-25.md section 2): ${plan.problems.some((p) => /required field/.test(p)) ? "MISSING (below)" : "all present"}.`);
+    for (const h of plan.holds) console.log(`  HOLD ${h}`);
+    for (const p of plan.problems) line("FAIL", `guard ${p}`);
+  }
+  console.log(decoys
+    ? `\nDecoys ON (--decoys; not in spec Revision 3): after each set's creates, one PATCH per property, value from its definition: ` +
+      `${Object.entries(DECOY_RECORDS).map(([record, object]) => `${record} [${DECOYS[object].join(", ")}]`).join("; ")}.`
+    : "\nDecoys off: no decoy PATCH is written (opt in with --decoys).");
+  if (offline) return summary("e2e-sets", "offline");
+  if (sameDayStop("e2e-sets", { allowMissing: true })) return undefined;
+  if (Object.values(plans).some((p) => p.problems.length)) {
+    line("FAIL", "a planned create is refused by the guards above: nothing is written (fix the plan module first).");
+    return summary("e2e-sets", "-");
+  }
+  await confirmSandbox();
+  // Required-fields gap 7: today must be inside the creates workflows' date filter.
+  if (!(await checkCreatesDateFilter(["deal", "bcba", "bt"]))) {
+    line("FAIL", "STOP (G0-5): a creates workflow would not enrol records created today. Nothing is written.");
+    return summary("e2e-sets", "-");
+  }
+  // Fresh records only: no saved set file and no existing record with a planned name or email.
+  let hits = 0;
+  for (const [id, { v }] of Object.entries(plans)) {
+    const file = readJson(`round-${P.setById(id).round}.json`);
+    if (file) { hits += 1; line("FAIL", `STOP: round-${P.setById(id).round}.json already exists (${file.set ?? "legacy"} ${file.createdAt ?? ""})`); }
+    const checks = [
+      [TYPES.deal, "dealname", v.deal.dealname, "Case"], [TYPES.bcba, "bcba_name", v.bcba.bcba_name, "BCBA"],
+      [TYPES.bcba, "bcba_name", v.bcba2.bcba_name, "BCBA 2"], [TYPES.bt, "bt_name", v.bt1.bt_name, "BT/RBT 1"],
+      [TYPES.bt, "bt_name", v.bt2.bt_name, "BT/RBT 2"],
+      // Record first: no record and no Contact may already hold a planned employee email (the workflow makes the Contact).
+      [TYPES.bcba, "email", v.bcba.email, "BCBA email"], [TYPES.bt, "email", v.bt1.email, "BT/RBT 1 email"], [TYPES.bt, "email", v.bt2.email, "BT/RBT 2 email"],
+      [TYPES.contact, "email", v.bcba.email, "Contact with the BCBA email"], [TYPES.contact, "email", v.bt1.email, "Contact with the BT/RBT 1 email"],
+      [TYPES.contact, "email", v.bt2.email, "Contact with the BT/RBT 2 email"],
+      [TYPES.contact, v.guardianKey, v.guardianContact[v.guardianKey], "Guardian Contact"]
+    ];
+    for (const [typeId, prop, value, label] of checks) {
+      for (const r of await searchEq(typeId, prop, value)) { hits += 1; line("FAIL", `STOP: ${id} ${label} already exists as ${r.id} (fresh records only)`); }
+    }
+  }
+  if (hits) {
+    console.log("A set already created today (for example NYW by the smoke) is left out with --only: --e2e-sets --only COW,NJW,NJB --write.");
+    return summary("e2e-sets", "-");
+  }
   const pipeline = await hs("GET", "/crm/v3/pipelines/deals/default");
-  const firstStage = [...pipeline.stages].sort((a, b) => a.displayOrder - b.displayOrder)[0];
-  deal.dealstage = firstStage.id;
-  console.log(`Case stage: the Client Pipeline's first stage, ${firstStage.label} (${firstStage.id}).`);
-
-  const plan = {
-    guardianContact: await settable(TYPES.contact, guardianContact),
-    bcbaContact: await settable(TYPES.contact, bcbaContact),
-    // T4: BT/RBT 1 `employee_phone` mirrors this Contact phone. BT/RBT 2 is never pushed.
-    bt1Contact: await settable(TYPES.contact, btContact("Jane", `zeke+bt_azure_test_${N}@optidge.com`,
-      phone("03", pick("extensionX", "parens", "prefix001")))),
-    bt2Contact: await settable(TYPES.contact, btContact("Jill", `zeke+bt2_azure_test_${N}@optidge.com`, phone("05"))),
-    bcba: await settable(TYPES.bcba, bcba),
-    bcba2: await settable(TYPES.bcba, bcba2),
-    bt1: await settable(TYPES.bt, {
-      ...bt("Jane", `zeke+bt_azure_test_${N}@optidge.com`),
-      centralreach_creates_only: CREATES_BOX,
-      ...(WORKDAY_ROUND?.bt1 ? { workday_id: WORKDAY_ROUND.bt1 } : {})
-    }),
-    bt2: await settable(TYPES.bt, bt("Jill", `zeke+bt2_azure_test_${N}@optidge.com`)),
-    deal: await settable(TYPES.deal, deal)
-  };
-  // BL6: a blank credential list is sent as "" (settable drops blanks), so a re-run clears the old
-  // decoy values. applyCredentialPlan() has already confirmed the three properties exist.
-  for (const name of CREDENTIAL_PROPERTIES) {
-    if (!(name in plan.bcba.set)) plan.bcba.set[name] = "";
+  const firstStage = [...(pipeline?.stages || [])].sort((a, b) => a.displayOrder - b.displayOrder)[0];
+  if (!firstStage || P.EXCLUDED_CASE_STAGES.includes(firstStage.id)) {
+    line("FAIL", `C-5: the first stage of the default pipeline (${firstStage?.id ?? "none"}) is missing or excluded. Nothing is written.`);
+    return summary("e2e-sets", "-");
   }
-  for (const [name, p] of Object.entries(plan)) {
-    console.log(`${name}: ${Object.keys(p.set).length} to set` +
-      (p.readOnly.length ? `; read-only, not sent: ${p.readOnly.join(", ")}` : "") +
-      (p.missing.length ? `; NOT FOUND: ${p.missing.join(", ")}` : "") +
-      (p.badOptions.length ? `; BAD OPTION: ${p.badOptions.join(", ")}` : ""));
-  }
-  if (Object.values(plan).some((p) => p.badOptions.length)) {
-    throw new Error("A value above is not an option of its property (BAD OPTION). Nothing was written. Fix the value first.");
-  }
-  if (Object.values(plan).some((p) => p.missing.length)) {
-    console.log("A NOT FOUND property that the integration requests fails every run of that object " +
-      "as a failed read (row 4.18): resolve it before the push.");
-  }
-  // B5, T2 (items 1 and 16): the date of birth values are typed text forms ("1/15/1990"), as in
-  // production, where BCBA `date_of_birth` and Contact `date_of_birth` are single-line text. A
-  // sandbox date picker would refuse them or test something production does not have. Read-only.
-  for (const [label, typeId] of [["BCBA", TYPES.bcba], ["Contact", TYPES.contact]]) {
-    const d = await hs("GET", `/crm/v3/properties/${typeId}/date_of_birth`);
-    if (d.type !== "string") {
-      throw new Error(`Sandbox ${label} date_of_birth is type ${d.type}, not text as in production. Stopped: ask Zeke.`);
+  const checked = {};
+  for (const [id, plan] of Object.entries(plans)) {
+    plan.records.deal.dealstage = firstStage.id;
+    checked[id] = {};
+    for (const [record, props] of Object.entries(plan.records)) {
+      checked[id][record] = await settable(OBJECT_TYPE[P.objectOfRecord(record)], props);
+      console.log(`${id}/${record}: ${describe(checked[id][record])}`);
     }
   }
-  if (!WRITE) {
-    for (const [obj, typeId] of [["deal", TYPES.deal], ["bcba", TYPES.bcba], ["bt", TYPES.bt]]) {
-      const plan = await setDecoys(typeId, "0", DECOYS[obj], DECOY_VALUES[obj]);
-      console.log(`decoys ${obj}: would set ${plan.done.join(", ") || "none"}` +
-        (plan.skipped.length ? `; skipped: ${plan.skipped.join(", ")}` : ""));
+  if (Object.values(checked).some((c) => Object.values(c).some((p) => p.badOptions.length || p.missing.length))) {
+    line("FAIL", "BAD OPTION or NOT FOUND above. Nothing was written.");
+    return summary("e2e-sets", "-");
+  }
+  // Review 2a finding 4: a required-for-create property HubSpot reports read-only stops the run, named.
+  let dropped = 0;
+  for (const [id, c] of Object.entries(checked)) {
+    for (const [record, p] of Object.entries(c)) {
+      for (const name of requiredDropped(P.objectOfRecord(record), p)) { dropped += 1; line("FAIL", `STOP: ${id}/${record} ${name} is required for the create but HubSpot reports it read-only.`); }
     }
-    console.log("\nPlan only. Nothing was written. Re-run with --write on Zeke's go-ahead.");
-    return;
   }
-
-  const ids = {};
-  // Review C C2: on a re-run the Guardian Contact is the one saved in round-N.json (S4 changes its
-  // email, so a search by email would make a second Guardian and associate it with the Case).
-  const savedGuardian = saved?.ids?.guardianContact;
-  if (savedGuardian) {
-    await hs("PATCH", `/crm/v3/objects/${TYPES.contact}/${savedGuardian}`, { properties: plan.guardianContact.set });
-    ids.guardianContact = savedGuardian;
-  } else {
-    ids.guardianContact = await upsert(TYPES.contact, GUARDIAN_KEY, plan.guardianContact.set);
+  if (dropped) { console.log("Nothing was written."); return summary("e2e-sets", "-"); }
+  // The decoy PATCHes (only with --decoys), planned now so that the pre-flight and the dry run list them.
+  const decoyPlans = {};
+  for (const id of decoys ? setIds : []) {
+    decoyPlans[id] = {};
+    for (const [record, object] of Object.entries(DECOY_RECORDS)) {
+      decoyPlans[id][record] = await planDecoys(object, plans[id].v.N);
+      console.log(`${id}/${record} decoy PATCHes: ${decoyPlans[id][record].planned.map((d) => `${d.name}=${shown(d.name, d.value)}`).join(", ") || "none"}` +
+        `${decoyPlans[id][record].skipped.length ? `; not written: ${decoyPlans[id][record].skipped.join(", ")}` : ""}`);
+    }
   }
-  ids.bcbaContact = await upsertContact(plan.bcbaContact.set);
-  ids.bt1Contact = await upsertContact(plan.bt1Contact.set);
-  ids.bt2Contact = await upsertContact(plan.bt2Contact.set);
-  console.log("Contacts:", ids);
-  ids.bcba = await upsert(TYPES.bcba, "bcba_name", plan.bcba.set);
-  ids.bcba2 = await upsert(TYPES.bcba, "bcba_name", plan.bcba2.set);
-  ids.bt1 = await upsert(TYPES.bt, "bt_name", plan.bt1.set);
-  ids.bt2 = await upsert(TYPES.bt, "bt_name", plan.bt2.set);
-  console.log("Staff records:", ids);
-
-  await associate(TYPES.bcba, ids.bcba, TYPES.contact, ids.bcbaContact);
-  await associate(TYPES.bt, ids.bt1, TYPES.contact, ids.bt1Contact, "Contact Record");
-  await associate(TYPES.bt, ids.bt2, TYPES.contact, ids.bt2Contact, "Contact Record");
-
-  ids.deal = await upsert(TYPES.deal, "dealname", plan.deal.set);
-  await associate(TYPES.deal, ids.deal, TYPES.contact, ids.guardianContact);
-  await associate(TYPES.deal, ids.deal, TYPES.bcba, ids.bcba, ["Supervising BCBA", "IA BCBA"]);
-  // C11: RE is BCBA 2, so the IA and RE fields hold different names. C16: BCBA 2 is also the
-  // Case's Potential IA and Potential Supervising BCBA, which are never synced.
-  // R2-8 (round 2 pattern only): BCBA 2 also Previous IA (235), never synced.
-  await associate(TYPES.deal, ids.deal, TYPES.bcba, ids.bcba2,
-    ["RE BCBA", "Potential IA BCBA", "Potential Supervising BCBA", ...(slot === 1 ? [PREVIOUS_IA_TYPE] : [])]);
-  await associate(TYPES.deal, ids.deal, TYPES.bt, ids.bt1, "Primary BT 1");
-  // C14: BT/RBT 2 is Primary BT 2. C16: also Potential BT 1, never synced.
-  // R2-8 (round 2 pattern only): BT/RBT 2 also Potential BT 2 (218), never synced.
-  await associate(TYPES.deal, ids.deal, TYPES.bt, ids.bt2,
-    ["Primary BT 2", "Potential BT 1", ...(slot === 1 ? [POTENTIAL_BT2_TYPE] : [])]);
-  console.log("\nCreated and associated:", ids);
-
-  const decoys = {
-    deal: await setDecoys(TYPES.deal, ids.deal, DECOYS.deal, DECOY_VALUES.deal),
-    bcba: await setDecoys(TYPES.bcba, ids.bcba, DECOYS.bcba, DECOY_VALUES.bcba),
-    bt1: await setDecoys(TYPES.bt, ids.bt1, DECOYS.bt)
-  };
-  console.log("Decoys (names only):", JSON.stringify(decoys));
-
-  // Read back after the mirrors and automations have had time to run. `differs` on the BCBA names
-  // `personal_email` or `date_of_birth` if a workflow (for example "BCBA - Work Email Becomes Primary")
-  // changed them after the script set them; the script also sets `email` (B4), so it is checked
-  // there too. `emailVsContact` checks B4: the BCBA `email` must equal the BCBA Contact email
-  // ("matches the Contact"). Anything else: stop and ask Zeke before the BCBA push (no workaround).
-  // If the property check found `email` read-only (not sent), it is read back as a mirror instead.
-  console.log("\nWaiting 60 s for mirrors and automations, then reading back...");
+  // Pre-flight (review 2a must-fix 1): every planned write through the write door before the first create.
+  const refused = setIds.flatMap((id) => setWritePreflight(id, Object.fromEntries(Object.entries(checked[id]).map(([r, p]) => [r, p.set])),
+    { decoys: Object.fromEntries(Object.entries(decoyPlans[id] ?? {}).map(([r, d]) => [r, d.planned])) }));
+  for (const p of refused) line("FAIL", `pre-flight: the write door would refuse ${p}`);
+  if (refused.length) { console.log("STOP before the first create. Nothing was written."); return summary("e2e-sets", "-"); }
+  line("PASS", `pre-flight: every planned write of ${setIds.join(", ")} passes the write door (${decoys ? "creates and decoys" : "creates; no decoys"}).`);
+  const held = Object.entries(plans).filter(([, p]) => p.holds.length);
+  if (held.length) {
+    line(run.write ? "FAIL" : "SKIP", `HOLD: ${held.map(([id]) => id).join(", ")} cannot be written until the gate reads above are filled in the plan module GATE. ${run.write ? "Nothing was written." : ""}`);
+    if (run.write) return summary("e2e-sets", "-");
+  }
+  if (!run.write) {
+    console.log("\nDry run: nothing was written. Re-run with --write.");
+    return summary("e2e-sets", "plan");
+  }
+  runStart({ create: true });
+  for (const id of setIds) await createSet(id, plans[id], checked[id], decoyPlans[id] ?? null);
+  console.log("\nWaiting 60 s for the employee-Contact workflow, the Guardian syncs, the payor and coordinator workflows, then reading back...");
   await new Promise((r) => setTimeout(r, 60000));
-  const readBack = async (typeId, id, expected, mirrorNames) => {
-    const names = [...Object.keys(expected), ...mirrorNames];
-    const rec = await hs("GET", `/crm/v3/objects/${typeId}/${id}?properties=${names.join(",")}`);
-    const diffs = [];
-    for (const [k, v] of Object.entries(expected)) {
-      if (String(rec.properties?.[k] ?? "") !== String(v)) diffs.push(k);
+  for (const id of setIds) await readBackSet(id);
+  console.log(`\nLinks: ${ROUNDS_DIR}/${LINKS_FILE}. Entered is blank on every record; E3-ENTER-W enters them.`);
+  return summary("e2e-sets", "write");
+}
+
+// Creates one set, saving its set file after every record (finding S2).
+// decoyPlans: { record: planDecoys(...) } with --decoys, else null (no decoy PATCH).
+async function createSet(setId, plan, checked, decoyPlans = null) {
+  const set = P.setById(setId);
+  const file = `round-${set.round}.json`;
+  const out = { round: set.round, set: setId, state: set.state, createdBy: set.createdBy, pattern: set.pattern, btType: set.btType,
+    bt2Pushed: set.bt2Pushed, createdAt: new Date().toISOString(), workdayLater: set.workday, ids: {} };
+  const save = () => writeJson(file, out);
+  for (const record of SET_CREATE_ORDER) {
+    const object = P.objectOfRecord(record);
+    out.ids[record] = await createTracked(object, checked[record].set, setId, record, createOpts(record));
+    save();
+  }
+  await associate(TYPES.deal, out.ids.deal, TYPES.contact, out.ids.guardianContact, [P.ASSOC.parentGuardian]);
+  for (const record of ["bcba", "bcba2", "bt1", "bt2"]) {
+    await associate(TYPES.deal, out.ids.deal, OBJECT_TYPE[P.objectOfRecord(record)], out.ids[record], plan.v.associations[record]);
+  }
+  if (decoyPlans) {
+    out.decoys = {};
+    for (const [record, object] of Object.entries(DECOY_RECORDS)) out.decoys[record] = await setDecoys(object, out.ids[record], decoyPlans[record]);
+    save();
+  }
+  appendPushLogOnce({ push: "E2-SETS", part: setId, at: out.createdAt,
+    edits: Object.entries(out.ids).map(([record, hsId]) => ({ idx: record, row: "E2.1", target: `${setId}.${record}`, hsId, props: [], time: out.createdAt })) });
+  console.log(`${setId}: created and saved to ${file}.`);
+}
+
+// Record first (Zeke 2026-11-25): the employee Contact is made by a sandbox workflow from the record, not by this
+// script. PASS when a Contact associated to the record holds the planned email. A missing one is a NOTE and a FAIL
+// line that does NOT stop E3-ENTER-W (the CentralReach create does not need the Contact). Reads only; no address printed.
+async function workflowContactCheck(row, label, typeId, id, want) {
+  const assoc = await hs("GET", `/crm/v4/objects/${typeId}/${id}/associations/${TYPES.contact}`);
+  const contactIds = (assoc?.results ?? []).map((r) => String(r.toObjectId));
+  for (const cid of contactIds) {
+    const c = await hs("GET", `/crm/v3/objects/${TYPES.contact}/${cid}?properties=email`);
+    if (String(c?.properties?.email ?? "").trim().toLowerCase() === want.toLowerCase()) {
+      return line("PASS", `${row} ${label}: Contact ${cid} (made by the workflow, not this script) is associated and holds the same email`);
     }
-    const blankMirrors = mirrorNames.filter((m) => !rec.properties?.[m]);
-    return { differs: diffs, blankMirrors, properties: rec.properties || {} };
-  };
-  // Review C O6 / C4: the coordinator fields C10 (Case, 138851) and B11 (BCBA, 140495) depend on, the
-  // R3 Case `location` (must be blank for U2-6) and `active_cases_count` (T7; question 13) are read
-  // back too. `coordinator` keeps only the status, whether the names are the test names "Zeke" /
-  // "Swanson", and a SHA-256 hash of the test coordinator's email (O-17: the value is
-  // "<first>\n<last>\n<email>"). The address itself is never saved or printed (Zeke 2026-11-25:
-  // "Hash: a small script change, and no address in the repo."); check-cr-record.mjs compares the
-  // third line by this hash.
-  const COORDINATOR_FIELDS = ["coordinator_export_status", "care_coordinator_first_name", "care_coordinator_last_name",
-    "care_coordinator_email"];
-  const coordinatorOf = ({ properties }) => {
-    const testNames = properties.care_coordinator_first_name === "Zeke" && properties.care_coordinator_last_name === "Swanson";
-    const email = String(properties.care_coordinator_email ?? "").trim();
-    const emailHash = testNames && email ? createHash("sha256").update(email).digest("hex") : null;
-    return { status: properties.coordinator_export_status || "blank", testNames, emailHash };
-  };
-  const bcbaRead = await readBack(TYPES.bcba, ids.bcba, plan.bcba.set,
-    ["address", "apartment__home", "city_home", "state_home", "postal_code_home", "employee_phone",
-      ...("email" in plan.bcba.set ? [] : ["email"]), ...COORDINATOR_FIELDS]);
-  const bcbaEmail = String(bcbaRead.properties.email ?? "").trim().toLowerCase();
-  const emailVsContact = !bcbaEmail ? "blank (not set and the mirror did not run)"
-    : bcbaEmail === String(bcbaContact.email).toLowerCase() ? "matches the Contact" : "differs from the Contact";
-  const strip = ({ properties, ...rest }) => rest; // property names only, never values
-  const dealRead = await readBack(TYPES.deal, ids.deal, plan.deal.set,
-    [...plan.deal.readOnly, ...COORDINATOR_FIELDS, ...("location" in plan.deal.set ? [] : ["location"])]);
-  const coordinator = coordinatorOf(dealRead);
-  const report = {
-    deal: { ...strip(dealRead), coordinator },
-    bcba: { ...strip(bcbaRead), emailVsContact, coordinator: coordinatorOf(bcbaRead) },
-    bt1: strip(await readBack(TYPES.bt, ids.bt1, plan.bt1.set,
-      ["street_home", "location_city", "state_home", "postal_code_home", "employee_phone", "email", "gender", "date_of_birth",
-        "active_cases_count"]))
-  };
-  if (coordinator.status !== "ready" || !coordinator.testNames || !coordinator.emailHash) {
-    console.log(`STOP before this round's Case push: coordinator_export_status is ${coordinator.status}` +
-      `${coordinator.testNames ? "" : " or the coordinator names are not Zeke / Swanson"}` +
-      `${coordinator.emailHash ? "" : " or care_coordinator_email is blank"} (C10; review C O6). ` +
-      "Re-save the Case owner after the Team Member record exists, then re-read.");
   }
-  // B11 (stop rule 10b): the BCBA push still runs when its coordinator is not ready (B11 then expects
-  // Employee Meta 140495 blank), but that round proves nothing for BCBA-137.
-  const bcbaCoordinator = report.bcba.coordinator;
-  if (bcbaCoordinator.status !== "ready" || !bcbaCoordinator.testNames || !bcbaCoordinator.emailHash) {
-    console.log(`NOTE (B11): the BCBA coordinator_export_status is ${bcbaCoordinator.status}` +
-      `${bcbaCoordinator.testNames ? "" : " or its names are not Zeke / Swanson"}` +
-      `${bcbaCoordinator.emailHash ? "" : " or its care_coordinator_email is blank"}: B11 expects 140495 blank on this ` +
-      "round and BCBA-137 is not proven by it. Check the sandbox BCBA coordinator workflow (run sheet P-21), " +
-      "re-save the BCBA owner, then re-read.");
-  }
-  console.log("Read-back (property names only; the coordinator email is a hash):",
-    JSON.stringify(report, null, 2));
-
-  const outDir = resolve(ROUNDS_DIR);
-  mkdirSync(outDir, { recursive: true });
-  const roundPath = resolve(outDir, `round-${N}.json`);
-  // `workdayIds` is what check-cr-record.mjs expects as the External System ID: the ones already in
-  // the file (added by hand once CR holds a Workday ID), plus BT/RBT 1's on round 4. The BCBA's
-  // later value is saved apart (`bcbaWorkdayIdLater`): CR keeps the temporary ID after it is set,
-  // so the check must still expect the HubSpot record ID.
-  let savedWorkdayIds;
-  try {
-    savedWorkdayIds = JSON.parse(readFileSync(roundPath, "utf8")).workdayIds;
-  } catch {
-    savedWorkdayIds = undefined; // no file yet
-  }
-  const atCreate = Object.fromEntries(["bt1", "bcba"].filter((k) => WORKDAY_ROUND?.[k]).map((k) => [k, WORKDAY_ROUND[k]]));
-  const workdayIds = Object.keys(atCreate).length ? { ...savedWorkdayIds, ...atCreate } : savedWorkdayIds;
-  writeFileSync(roundPath, JSON.stringify({
-    round, state: S.name, createdAt: new Date().toISOString(), ids,
-    ...(workdayIds ? { workdayIds } : {}),
-    ...(WORKDAY_ROUND?.bcbaLater ? { bcbaWorkdayIdLater: WORKDAY_ROUND.bcbaLater } : {}),
-    ...(WORKDAY_ROUND?.bt1Later ? { bt1WorkdayIdLater: WORKDAY_ROUND.bt1Later } : {}),
-    // BL6: the credential options actually set (option names only), read by check-cr-record.mjs.
-    credentialOptions: credentials.options,
-    ...(credentials.fallbacks.length ? { credentialFallbacks: credentials.fallbacks } : {}),
-    decoys, report
-  }, null, 2));
-  console.log(`\nSaved IDs and read-back to sandbox-rounds/round-${N}.json. Entered in CentralReach is blank on every record.`);
+  console.log(`NOTE ${label}: ${contactIds.length} associated Contact(s), none with the planned email after 60 s.`);
+  line("FAIL", `${row} ${label}: no associated Contact holds the planned email: the Contact-creating workflow did not act (does not block E3-ENTER-W; ` +
+    "the CentralReach create does not depend on the Contact; read again with --e2e-readback)");
 }
 
-// R2-5 (master A14; build hand-over note 5): link the round's holder BCBA to BCBA 2 with type 227
-// from the holder's side, then read which BCBA -> BCBA types the holder lists. Round 2 pattern only
-// (its BCBA holds lba_licensure__ny = Grad Permit). Uses the IDs saved in round-N.json.
-async function gradPermitLink(saved) {
-  if (slot !== 1) throw new Error("--grad-permit-link is for the round 2 pattern (the Grad Permit holder) only.");
-  const holder = saved?.ids?.bcba;
-  const supervisor = saved?.ids?.bcba2;
-  if (!holder || !supervisor) throw new Error(`round-${N}.json has no bcba / bcba2 IDs.`);
-  const spec = await labelId(TYPES.bcba, TYPES.bcba, GRAD_PERMIT_SUPERVISOR_TYPE);
-  const all = await hs("GET", `/crm/v4/associations/${TYPES.bcba}/${TYPES.bcba}/labels`);
-  const label = (all.results || []).find((l) => l.typeId === GRAD_PERMIT_SUPERVISOR_TYPE)?.label;
-  console.log(`Type ${GRAD_PERMIT_SUPERVISOR_TYPE} label: "${label}". Holder ${holder} -> supervisor ${supervisor}.`);
-  if (!WRITE) {
-    console.log("Plan only. Nothing was written. Re-run with --write on the run sheet step S5a.");
-    return;
+// After 60 s: the employee emails the script wrote and the workflow-made employee Contacts (record first),
+// credentials (G0-12), coordinator, active cases, each with its history source. A blank required field stops
+// E3-ENTER-W for that record.
+async function readBackSet(setId) {
+  const set = P.setById(setId);
+  const file = `round-${set.round}.json`;
+  const out = readJson(file);
+  const v = P.createValues(setId);
+  const report = {};
+  const read = async (object, id, names, history) => hs("GET", `/crm/v3/objects/${OBJECT_TYPE[object]}/${id}?properties=${names.join(",")}&propertiesWithHistory=${history.join(",")}`);
+  // 12/02 Zeke (Q-058): ucaba_email_address (the CentralReach primary email) and personal_email are read back too: the sandbox
+  // workflow "BCBA - Work Email Becomes Primary" may move `email` / `personal_email` when ucaba_email_address is set.
+  const bcba = await read("bcba", out.ids.bcba, ["email", "ucaba_email_address", "personal_email", ...P.CONTACT_FED.bcba, ...P.CREDENTIAL_PROPERTIES, ...COORDINATOR_FIELDS],
+    ["first_name", "email", "ucaba_email_address", "personal_email", ...P.CREDENTIAL_PROPERTIES, "coordinator_export_status"]);
+  const own = ownSourceOf(bcba?.propertiesWithHistory?.first_name);
+  const bp = bcba?.properties ?? {};
+  const emailOk = String(bp.email ?? "").trim().toLowerCase() === v.bcba.email.toLowerCase();
+  line(emailOk ? "PASS" : "FAIL", `B4 ${setId}/bcba hs:${out.ids.bcba} email ${emailOk ? "holds the planned value (written by the script at create)" : "is blank or differs from the planned value: STOP before E3-ENTER-W"}`);
+  for (const [row, name] of [["B4", "ucaba_email_address"], ["B9", "personal_email"]]) { // 12/02 Zeke (Q-058)
+    const ok = String(bp[name] ?? "").trim().toLowerCase() === v.bcba[name].toLowerCase();
+    line(ok ? "PASS" : "FAIL", `${row} ${setId}/bcba hs:${out.ids.bcba} ${name} ${ok ? "holds the planned value (written by the script at create)" : "is blank or differs from the planned value (\"BCBA - Work Email Becomes Primary\" may have moved it; history below): STOP before E3-ENTER-W, ask Zeke"}`);
+    if (!ok) console.log(`NOTE ${setId}/bcba ${name} last set by ${ownSourceOf([...(bcba?.propertiesWithHistory?.[name] ?? [])].sort((x, y) => String(y.timestamp).localeCompare(String(x.timestamp))).slice(0, 1)) ?? "-"}`);
   }
-  await hs("PUT", `/crm/v4/objects/${TYPES.bcba}/${holder}/associations/${TYPES.bcba}/${supervisor}`, [spec]);
-  const read = await hs("GET", `/crm/v4/objects/${TYPES.bcba}/${holder}/associations/${TYPES.bcba}`);
-  const types = (read.results || []).filter((r) => String(r.toObjectId) === String(supervisor))
-    .flatMap((r) => (r.associationTypes || []).map((t) => t.typeId));
-  console.log(`Holder side lists types [${types.join(", ")}] to BCBA 2: ` +
-    (types.includes(GRAD_PERMIT_SUPERVISOR_TYPE) ? "227 as expected." : "227 is NOT listed: stop and tell the build chat (226 means the direction is reversed)."));
+  await workflowContactCheck("B4", `${setId}/bcba hs:${out.ids.bcba}`, TYPES.bcba, out.ids.bcba, v.bcba.email);
+  for (const f of P.CONTACT_FED.bcba) if (!bp[f]) console.log(`NOTE ${setId}/bcba ${f} blank after 60 s (a property sync from the workflow-made Contact, optional)`);
+  const credentialOptions = Object.fromEntries(P.CREDENTIAL_PROPERTIES.map((p) => [p, String(bp[p] ?? "").split(";").map((o) => o.trim()).filter(Boolean)]));
+  const plan = P.CREDENTIAL_PLAN(setId);
+  const stops = []; // review 2a note 5: the C10 / BL6 failures, printed as one STOP line below (no extra call)
+  for (const p of P.CREDENTIAL_PROPERTIES) {
+    const same = [...credentialOptions[p]].sort().join(";") === [...plan[p]].sort().join(";");
+    if (!same) stops.push(`BL6 ${p}`);
+    line(same ? "PASS" : "FAIL", `BL6 ${setId}/bcba hs:${out.ids.bcba} ${p} ${same ? "holds the planned options (payor workflow)" : "differs from CREDENTIAL_PLAN (G0-12; the options read back are saved)"}`);
+    if (plan[p].length) sourceLine("BL6", `${setId}/bcba ${p} history`, bcba.propertiesWithHistory?.[p], own);
+  }
+  report.bcba = { coordinator: coordinatorOf(bp) };
+  for (const record of ["bt1", "bt2"]) {
+    const r = await read("bt", out.ids[record], ["email", ...P.CONTACT_FED.bt, "active_cases_count"], ["first_name", "email", "active_cases_count"]);
+    const p = r?.properties ?? {};
+    const ok = String(p.email ?? "").trim().toLowerCase() === v[record].email.toLowerCase();
+    line(ok ? "PASS" : "FAIL", `T2 ${setId}/${record} hs:${out.ids[record]} email ${ok ? "holds the planned value (written by the script at create)" : "is blank or differs from the planned value: STOP before E3-ENTER-W"}`);
+    await workflowContactCheck("T2", `${setId}/${record} hs:${out.ids[record]}`, TYPES.bt, out.ids[record], v[record].email);
+    for (const f of P.CONTACT_FED.bt) if (!p[f]) console.log(`NOTE ${setId}/${record} ${f} blank after 60 s (a property sync from the workflow-made Contact, optional)`);
+    const count = p.active_cases_count;
+    report[record] = { activeCasesCount: count === undefined || count === null || count === "" ? null : String(count) };
+  }
+  const deal = await read("deal", out.ids.deal, [...COORDINATOR_FIELDS, ...P.CONTACT_FED.deal, "case_status", "staffing_status"], ["coordinator_export_status", "dealname"]);
+  report.deal = { coordinator: coordinatorOf(deal?.properties ?? {}) };
+  const ready = (c) => c.status === "ready" && c.testNames && c.emailHash;
+  line(ready(report.deal.coordinator) ? "PASS" : "FAIL", `C10 ${setId}/deal hs:${out.ids.deal} coordinator_export_status ${report.deal.coordinator.status}${ready(report.deal.coordinator) ? " with the test names and an email hash" : ": STOP before this Case's push (stop rule 10)"}`);
+  line(ready(report.bcba.coordinator) ? "PASS" : "SKIP", `B11 ${setId}/bcba hs:${out.ids.bcba} coordinator_export_status ${report.bcba.coordinator.status}${ready(report.bcba.coordinator) ? "" : " (stop rule 10b)"}`);
+  if (!ready(report.deal.coordinator)) stops.push("C10 Case coordinator");
+  if (stops.length) {
+    console.log(`STOP before E3 for ${setId}: ${stops.join(", ")} failed above (stop rules 10 and G0-12). Do not run E3-ENTER-W for this set until --e2e-readback shows them PASS.` +
+      `${ready(report.bcba.coordinator) ? "" : " B11 (BCBA coordinator) is not ready either: the BCBA proves nothing for BCBA-137 this round (stop rule 10b)."}`);
+  }
+  for (const f of P.CONTACT_FED.deal) if (!deal?.properties?.[f]) console.log(`NOTE ${setId}/deal ${f} blank after 60 s (Contact-fed, optional)`);
+  writeJson(file, { ...out, credentialOptions, report, readBackAt: new Date().toISOString() });
 }
 
-// ---- Hand-made records (review C B4; run sheet S3a, S3c, S6a, S7) ----
-// Each record misses exactly one required field from the moment it is created, so it can never be
-// complete for a moment while legs are edited. Entered is blank: nothing is pushed until the run
-// sheet sets Entered LAST. sandbox_test_field = true at create (the webhook lists need it).
-// U-44's `employee_id` (5384530x) is NOT set here: it is typed by hand at S6a (a filled CR ID makes
-// the record linked, so any earlier edit would run the update path).
-function handmadeSet() {
-  const hm = (letter) => `Hand Made ${letter}`;
-  const caseRec = (id, extra) => ({ ...deal, dealname: `CR Azure Test R${N} HM ${id}`, ...extra });
-  const bcbaRec = (letter, extra) => ({
-    ...bcba, workday_id: "", bcba_name: `Zeke Swanson Bcba Azure Test Round ${ROUND_WORD} ${hm(letter)}`,
-    last_name: `Swanson BCBA Azure Test R${N} HM ${letter}`, email: `zeke+bcba_hm_${letter.toLowerCase()}_azure_test_${N}@optidge.com`,
-    centralreach_creates_only: "true", ...extra
-  });
-  const btRec = (letter, extra) => ({
-    ...bt("Jane", `zeke+bt_hm_${letter.toLowerCase()}_azure_test_${N}@optidge.com`),
-    bt_name: `Jane Swanson Azure Test Round ${ROUND_WORD} ${hm(letter)}`, last_name: `Swanson Azure Test R${N} HM ${letter}`,
-    centralreach_creates_only: "true", ...extra
-  });
-  return pick(
-    [ // round 1 pattern (NY)
-      { key: "U-26", type: TYPES.bcba, name: "bcba_name", props: bcbaRec("A", { workday_id: WORKDAY_TEST_VALUES.duplicateBcba }) },
-      { key: "U-32", type: TYPES.bt, name: "bt_name", props: btRec("A", { workday_id: WORKDAY_TEST_VALUES.duplicateBt1 }) },
-      { key: "U-44", type: TYPES.bt, name: "bt_name", props: btRec("B", {}) }
-    ],
-    [ // round 2 pattern (CO)
-      { key: "R2-30", type: TYPES.deal, name: "dealname", props: caseRec("R2-30", { phi_date_of_birth: "" }) },
-      { key: "X02-1", type: TYPES.deal, name: "dealname", props: caseRec("X02-1", { phi_last_name: "" }) },
-      { key: "X02-3", type: TYPES.deal, name: "dealname",
-        props: caseRec("X02-3", { centralreach_creates_only: "", centralreach_updates_only: "true" }) },
-      { key: "X01-4", type: TYPES.deal, name: "dealname", props: caseRec("X01-4", { dealstage: "1383894301" }) },
-      { key: "X04-3a", type: TYPES.bt, name: "bt_name", props: btRec("A", { email: "" }) },
-      { key: "X04-3b", type: TYPES.bt, name: "bt_name", props: btRec("B", { last_name: "" }) }
-    ],
-    [ // round 3 pattern (NJ)
-      { key: "R3-5", type: TYPES.bcba, name: "bcba_name", props: bcbaRec("A", { email: "" }) },
-      { key: "X03-1a", type: TYPES.bcba, name: "bcba_name", props: bcbaRec("B", { first_name: "" }) },
-      { key: "X03-1b", type: TYPES.bcba, name: "bcba_name", props: bcbaRec("C", { last_name: "" }) }
-    ]
-  );
+// --e2e-readback [--only <SETS>] (read-only): the same read-back again, for sets already created (a workflow
+// slower than 60 s). Nothing is written to HubSpot; the set file gets the new read-back.
+async function e2eReadback({ only }) {
+  await confirmSandbox();
+  for (const id of parseOnly(only)) {
+    if (readJson(`round-${P.setById(id).round}.json`)?.set !== id) { line("SKIP", `${id}: not created in this run`); continue; }
+    await readBackSet(id);
+  }
+  return summary("e2e-readback", only ?? "all");
 }
 
-async function handmade() {
+// ============================ --e2e-handmade (spec 3.3) ============================
+export function handmadePlan(key) {
+  const h = P.HANDMADE[key];
+  const props = P.handmadeProps(key);
+  const problems = [...P.writeViolations(props, { atCreate: true }), ...P.workflowOwnedViolations(h.object, props)];
+  const expectsMissing = h.expectsMissing?.fields ?? [];
+  if (!h.copiesFrom) {
+    for (const p of P.createRequirementProblems(h.object, props, { expectsMissing, stageId: h.stage ? P.STAGES[h.stage] : undefined })) problems.push(`required field: ${p}`);
+  }
+  const holds = [h.hold, h.stage && P.STAGES[h.stage] === null ? P.gateHold("stages", h.stage) : null].filter(Boolean);
+  return { key, h, props, problems, holds };
+}
+
+async function e2eHandmade({ offline, only }) {
+  // Ruling d: approved exceptions are never created (not held: dropped).
+  const keys = only ? only.split(",") : Object.keys(P.HANDMADE).filter((k) => !P.HANDMADE[k].onlyOnRequest && !P.HANDMADE[k].exception);
+  for (const key of keys) if (!P.HANDMADE[key]) throw new Error(`Unknown hand-made key ${key}. Known: ${Object.keys(P.HANDMADE).join(", ")}`);
+  for (const key of keys) if (P.HANDMADE[key].exception) throw new Error(`${key} is an approved EXCEPTION (${P.HANDMADE[key].exception}): never created.`);
+  const plans = keys.map(handmadePlan);
+  for (const { key, h, props, problems, holds } of plans) {
+    console.log(`${key} (${h.object}, set ${h.set}, row ${h.row}): ${props[P.NAME_PROPERTY[h.object]]}; ${h.object === "deal" ? "" : "record first, its own email, no Contact; "}` +
+      `differs: ${showProps(h.extra ?? {}) || (h.stage ? `stage ${h.stage}` : "none")}` +
+      `${h.expectsMissing ? `; expectsMissing ${h.expectsMissing.fields.join(", ")} -> ${h.expectsMissing.outcome}` : ""}${h.copiesFrom ? "; values copied from the NJ-W BT/RBT 2 record by a HubSpot read" : ""}`);
+    for (const x of holds) console.log(`  HOLD ${x}`);
+    for (const p of problems) line("FAIL", `guard ${key}: ${p}`);
+  }
+  if (offline) return summary("e2e-handmade", "offline");
+  if (sameDayStop("e2e-handmade")) return undefined;
+  if (run.fail) return summary("e2e-handmade", "-");
+  await confirmSandbox();
+  const objects = [...new Set(plans.map((p) => p.h.object))];
+  if (!(await checkCreatesDateFilter(objects))) { line("FAIL", "STOP (G0-5). Nothing is written."); return summary("e2e-handmade", "-"); }
   const pipeline = await hs("GET", "/crm/v3/pipelines/deals/default");
-  const firstStage = [...pipeline.stages].sort((a, b) => a.displayOrder - b.displayOrder)[0];
-  const records = handmadeSet();
-  const plans = [];
-  for (const rec of records) {
-    const props = rec.type === TYPES.deal ? { dealstage: firstStage.id, ...rec.props } : rec.props;
-    const p = await settable(rec.type, props);
-    plans.push({ ...rec, p });
-    console.log(`${rec.key}: ${Object.keys(p.set).length} to set` +
-      (p.missing.length ? `; NOT FOUND: ${p.missing.join(", ")}` : "") +
-      (p.badOptions.length ? `; BAD OPTION: ${p.badOptions.join(", ")}` : ""));
+  const firstStage = [...(pipeline?.stages || [])].sort((a, b) => a.displayOrder - b.displayOrder)[0];
+  const saved = readJson(HANDMADE_FILE) ?? { ids: {} };
+  const ready = [];
+  for (const plan of plans.filter((p) => !p.holds.length)) {
+    const { key, h, props } = plan;
+    if (saved.ids[key]) { line("FAIL", `STOP: ${key} already exists as ${saved.ids[key]} (${HANDMADE_FILE})`); continue; }
+    for (const r of await searchEq(OBJECT_TYPE[h.object], P.NAME_PROPERTY[h.object], props[P.NAME_PROPERTY[h.object]])) line("FAIL", `STOP: ${key} name already held by ${r.id}`);
+    let full = h.object === "deal" ? { dealstage: h.stage ? P.STAGES[h.stage] : firstStage.id, ...props } : { ...props };
+    if (h.copiesFrom) {
+      // Record first: the record's own values, email included (the Contact-synced fields are read-only: not copied).
+      const src = readJson(`round-${P.setById(h.copiesFrom.set).round}.json`)?.ids ?? {};
+      if (!src[h.copiesFrom.record]) { line("FAIL", `${key}: the ${h.copiesFrom.set} ${h.copiesFrom.record} is not created yet`); continue; }
+      const recNames = ["first_name", "last_name", "email", "home_apt", "location", "bt_rbt_type", "street_address__work_", "apartment__work", "city__work_", "state__work_", "postal_code__work_"];
+      const rec = (await verifyTarget("bt", src[h.copiesFrom.record], { extra: recNames })) ?? {};
+      full = { ...full, ...Object.fromEntries(recNames.filter((n) => rec[n]).map((n) => [n, rec[n]])) };
+    }
+    const p = await settable(OBJECT_TYPE[h.object], full);
+    console.log(`${key}: ${describe(p)}`);
+    if (p.badOptions.length || p.missing.length) line("FAIL", `${key}: BAD OPTION / NOT FOUND`);
+    for (const name of requiredDropped(h.object, p)) line("FAIL", `STOP: ${key} ${name} is required for the create but HubSpot reports it read-only.`);
+    ready.push({ key, h, p });
   }
-  if (plans.some(({ p }) => p.badOptions.length)) throw new Error("BAD OPTION above. Nothing was written.");
-  if (!WRITE) {
-    console.log("\nPlan only. Nothing was written. Entered stays blank on every hand-made record.");
-    return;
+  if (run.fail) return summary("e2e-handmade", "-");
+  if (!run.write) { console.log("\nDry run: nothing was written. Entered stays blank on every hand-made record."); return summary("e2e-handmade", "plan"); }
+  for (const { key, h, p } of ready) {
+    if (h.guardian) {
+      saved.ids[`${key}-guardian`] = await createTracked("contact", h.guardian, `HM ${key}`, "guardianContact");
+      writeJson(HANDMADE_FILE, { ...saved, updatedAt: new Date().toISOString() });
+    }
+    saved.ids[key] = await createTracked(h.object, p.set, `HM ${key}`, h.object);
+    writeJson(HANDMADE_FILE, { ...saved, updatedAt: new Date().toISOString() });
+    if (h.guardian) await associate(TYPES.deal, saved.ids[key], TYPES.contact, saved.ids[`${key}-guardian`], [P.ASSOC.parentGuardian]);
   }
-  const ids = {};
-  for (const { key, type, name, p } of plans) ids[key] = await upsert(type, name, p.set);
-  const path = resolve(ROUNDS_DIR, `handmade-r${N}.json`);
-  writeFileSync(path, JSON.stringify({ round, pattern: S.name, createdAt: new Date().toISOString(), ids }, null, 2));
-  console.log("Hand-made records (Entered blank):", ids, `\nSaved to sandbox-rounds/handmade-r${N}.json.`);
+  console.log(`Hand-made records saved in ${HANDMADE_FILE} (Entered blank, no gate box). Links above and in ${LINKS_FILE}.`);
+  return summary("e2e-handmade", only ?? "all");
 }
 
-// ---- Census (read-only; review C S1, S2, S3) ----
-async function census() {
-  const planned = new Set();
-  for (const f of readdirSync(resolve(ROUNDS_DIR))) {
-    if (!/^(round-\d+|handmade-r\d+)\.json$/.test(f)) continue;
-    try {
-      for (const v of Object.values(JSON.parse(readFileSync(resolve(ROUNDS_DIR, f), "utf8")).ids || {})) planned.add(String(v));
-    } catch {
-      console.log(`(could not read ${f})`);
+// ============================ --e2e-push (spec 3.5) ============================
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function untilUtc(hhmmss) {
+  const m = /^(\d{2}):(\d{2}):(\d{2})Z$/.exec(hhmmss ?? "");
+  if (!m) throw new Error("--at takes HH:MM:SSZ (UTC).");
+  const now = new Date();
+  const at = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), Number(m[1]), Number(m[2]), Number(m[3])));
+  if (at <= now) at.setUTCDate(at.getUTCDate() + 1);
+  return at;
+}
+function untilBeforePollTick(seconds) {
+  const now = Date.now();
+  const tick = Math.ceil(now / 300000) * 300000;
+  const at = tick - seconds * 1000;
+  return new Date(at > now ? at : at + 300000);
+}
+const assocOf = (e) => (e.setLabels ? ["setLabels", e.setLabels] : e.addLabels ? ["addLabels", e.addLabels] : e.removeLabels ? ["removeLabels", e.removeLabels] : null);
+const assocTarget = (e, a) => (typeof a.to === "string" ? { set: e.set, record: a.to } : a.to);
+const members = (e) => e.batch ?? [e];
+
+// The plan of one push part: lines to print and problems that refuse --write. Pure (files only).
+// `only`: one set's edits of the part (for example the NY-W first create of E3-ENTER-W).
+const onlySet = (only) => (e) => !only || e.manual || e.set === only;
+// Rule 5 (pure): a target must be a record saved in this run's set or hand-made files.
+export function targetProblem(t, allowed) {
+  if (!t.id) return `${t.label}: no saved HubSpot ID yet`;
+  return allowed.has(String(t.id)) ? null : `${t.label}: record ${t.id} is not in this run's set or hand-made files (rule 5: fresh records of this run only)`;
+}
+// opts: allowed (this run's IDs), only (one set), log (e2e-pushes.json), windowsOpen (ruling e: windows the operator
+// confirmed open with their flag), su9 (S3: today's SU-9 record), now, hubspotState (the CR IDs --e2e-status saved).
+export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), only = null, log = pushLog(), windowsOpen = [],
+  su9 = readJson(P.SU9_FILE), now = Date.now(), hubspotState = readJson(HUBSPOT_STATE_FILE) ?? {} } = {}) {
+  const parts = P.pushParts(pushId);
+  if (partIndex < 1 || partIndex > parts.length) throw new Error(`${pushId} has parts 1 to ${parts.length}.`);
+  const lines = [];
+  const problems = [...P.validatePush(pushId), ...P.pushHolds(pushId).map((h) => `HOLD ${h.row}: ${h.hold}`)];
+  // S2: a write logged as an intent and never marked done. An Entered one is never written again (editsToWrite);
+  // any other refuses the part until the tester resolves it by hand.
+  for (const x of P.pendingIntents(pushId, log).filter((i) => !i.entry)) {
+    problems.push(`PENDING INTENT ${pushId} part ${x.part} edit ${x.idx} (${x.row}) ${x.target} hs:${x.hsId ?? "-"}: logged at ${x.time}, never marked done: the write may or ` +
+      `may not have landed. Read the record (--e2e-status), then in ${PUSH_LOG} set its status to "done" if the value is on the record, or delete that edit if it is not.`);
+  }
+  const { edits: toWrite, alreadyEntered } = P.editsToWrite(pushId, partIndex, { only, log });
+  const toWriteMembers = toWrite.flatMap((e) => members(e).map((m) => ({ ...m, window: m.window ?? e.window, row: m.row ?? e.row })));
+  // Ruling e: a window edit needs the operator's flag (the client's Azure go-ahead at the step; no Azure call here).
+  for (const w of new Set(toWriteMembers.map((m) => m.window).filter(Boolean))) {
+    if (!windowsOpen.includes(w)) problems.push(`WINDOW ${w} not confirmed open: pass ${P.WINDOW_FLAGS[w]} only after the client's Azure go-ahead and once the window is open (read back). The script makes no Azure call.`);
+  }
+  // S3: SU-9 PASS recorded today before any workday_id write.
+  for (const m of toWriteMembers) for (const pr of P.workdayWriteProblems(m.props, su9, now)) problems.push(`${m.row}: ${pr}`);
+  const createdHere = new Set(P.PUSHES[pushId].edits.filter((e) => e.create).map((e) => e.create));
+  const check = (t, target = {}) => {
+    if (target.created && createdHere.has(target.created)) return; // created earlier in this push
+    const problem = targetProblem(t, allowed);
+    if (problem) problems.push(problem);
+  };
+  for (const e of alreadyEntered) lines.push(`  ALREADY DONE row ${e.row} ${e.set ? `${e.set}/${e.record}` : `HM ${e.handmade}`}: Entered was written (or its intent logged) by an earlier run of ${pushId} (e2e-pushes.json); not written again`);
+  parts[partIndex - 1].filter(onlySet(only)).filter((e) => !alreadyEntered.includes(e)).forEach((e, i) => {
+    if (e.manual) {
+      lines.push(`  [${i + 1}] MANUAL: ${e.manual}`);
+      for (const r of e.perRecord ?? []) {
+        const t = resolveTarget(r);
+        const crId = hubspotState[`${r.set}.${r.record}`]?.crId;
+        lines.push(`      ${t.label}: HubSpot ${t.id ?? "(not created)"}${t.id ? ` ${P.recordLink(OBJECT_TYPE[t.object], t.id)}` : ""}; CentralReach employee ` +
+          `${crId || "(run e2e-check.sh E4-WD first: --e2e-status saves the CR ID)"}; set its External System ID to ${P.setById(r.set).workday[r.record]}; then tick "${P.CHECKLIST_WORKDAY}" in ${P.CHECKLIST[t.object]} on the HubSpot record`);
+      }
+      return;
+    }
+    if (e.create) { lines.push(`  [${i + 1}] row ${e.row}: CREATE ${P.PUSH_CREATED[e.create].object} ${e.create} (${showProps(P.PUSH_CREATED[e.create].props)}); link printed`); return; }
+    if (e.hold) { lines.push(`  [${i + 1}] HOLD ${e.row}: ${e.hold}`); return; }
+    for (const m of members(e)) {
+      const t = resolveTarget({ ...m, set: m.set ?? e.set });
+      const a = assocOf(m);
+      check(t, m);
+      let what = showProps(m.props);
+      if (a) {
+        const to = resolveTarget(assocTarget(m, a[1]));
+        check(to, assocTarget(m, a[1]));
+        what = `${a[0]} -> ${to.label} hs:${to.id ?? "-"} [${a[1].labels.join(", ")}]`;
+      }
+      const wv = m.workflowValue ? Object.entries(m.workflowValue).map(([k, v]) => `${k}: ${v}`).join("; ") : "";
+      lines.push(`  [${i + 1}] ${e.batch ? "(batch) " : ""}row ${m.row ?? e.row} ${t.label} hs:${t.id ?? "-"}: ${what}` +
+        `${m.waitSeconds ? ` (after ${m.waitSeconds} s)` : ""}${m.at ? " (at --at)" : ""}${m.beforePollTickSeconds ? ` (${m.beforePollTickSeconds} s before a poll tick)` : ""}` +
+        `${m.error ? " [error row]" : ""}${m.crUnchanged ? " [nothing sent]" : ""}${m.expectsMissing ? ` [expectsMissing ${m.expectsMissing.fields.join(", ")}: ${m.expectsMissing.outcome}]` : ""}` +
+        `${wv ? ` [workflow-set value allowed: ${wv}]` : ""}${m.forcedRecordGateUntick ? " [the one forced record-gate untick]" : ""}` +
+        `${(m.window ?? e.window) ? ` [inside ${m.window ?? e.window}]` : ""}${m.precondition ? ` [read back first: ${m.precondition.property} ${m.precondition.want}, by a workflow]` : ""}` +
+        `${m.requiresChecklist ? ` [needs "${m.requiresChecklist}" ticked first]` : ""}${m.note ? ` (expected: ${m.note})` : ""}`);
+    }
+  });
+  return { lines, problems, parts: parts.length };
+}
+
+// Values resolved at push time, from the target's verified read and the push log.
+async function resolveProps(e, read, typeId, logCtx, pushId) {
+  const props = {};
+  const resolved = {};
+  const notes = [];
+  for (const [name, raw] of Object.entries(e.props || {})) {
+    if (name === "$payorU1") { Object.assign(props, P.PAYOR_STATUS_PLAN(e.set).u1); continue; }
+    if (!raw || typeof raw !== "object") { props[name] = raw; continue; }
+    let value;
+    if ("$tag" in raw) value = `${String(read[name] ?? "").trim()} ${raw.$tag}`.trim();
+    else if ("$firstOptionNot" in raw) {
+      const d = await propertyDef(typeId, name);
+      value = (d?.options || []).map((o) => o.value).find((o) => o && o !== raw.$firstOptionNot && o !== read[name]);
+      if (!value) throw new Error(`${name}: no option other than the current value`);
+    } else if ("$stage" in raw) {
+      const id = P.STAGES[raw.$stage];
+      if (id === "none" && raw.optional) { notes.push(`${name}: the pipeline has no ${raw.$stage} stage (skipped; the row rides a later stage move)`); continue; }
+      if (!id || id === "none") throw new Error(`${name}: STAGES.${raw.$stage} not read (G0-15)`);
+      value = id;
+    } else if ("$before" in raw) {
+      value = logCtx.before[`${raw.$before}|${P.targetKey(e)}.${name}`];
+      if (value === undefined) {
+        if (e.optionalBefore) { notes.push(`${name}: not changed by ${raw.$before} (conditional leg not run): nothing to restore`); continue; }
+        throw new Error(`${name}: no value saved before ${raw.$before} in ${PUSH_LOG}`);
+      }
+    } else if ("$readFrom" in raw) {
+      const src = resolveTarget(raw.$readFrom);
+      const rec = await verifyTarget(src.object, src.id, { extra: [raw.property] });
+      if (!String(rec[raw.property] ?? "").trim()) throw new Error(`${name}: ${src.label} ${raw.property} is blank`);
+      value = `${rec[raw.property]}${raw.suffix ?? ""}`;
+    } else if ("$open" in raw) value = P.GATE.open[raw.$open];
+    else if ("$g018" in raw) {
+      value = P.GATE.g018[raw.$g018];
+      if (value === false) { notes.push(`${name}: G0-18 says HubSpot cannot hold it (leg dropped)`); continue; }
+    } else if ("$caseStatus" in raw) {
+      if (P.GATE.caseStatusSetByWorkflow === true) { notes.push(`${name}: a workflow sets case_status (G0-15): not written; the row rides the stage moves`); continue; }
+      value = raw.$caseStatus;
+    } else if ("$dayAhead" in raw) value = new Date(Date.now() + 86400000).toISOString();
+    if (value === null || value === undefined) throw new Error(`${name}: not settled (held)`);
+    props[name] = value;
+    resolved[name] = value;
+  }
+  return { props, resolved, notes };
+}
+
+// The required-field reads before a write (spec "Required fields check").
+const REQUIRED_READ = { deal: ["phi_first_name__cloned_", "phi_last_name", "phi_date_of_birth", "dealstage", "test_record", "client_id_number", P.UPDATES_BOX],
+  bcba: ["first_name", "last_name", "email", "ucaba_email_address", "test_record", "employee_id", "workday_id", P.UPDATES_BOX], // + ucaba: 12/02 Zeke (Q-058)
+  bt: ["first_name", "last_name", "email", "test_record", "employee_id", "workday_id", P.UPDATES_BOX] };
+function requirementProblems(e, object, read) {
+  if (object === "contact") return [];
+  const expectsMissing = e.expectsMissing?.fields ?? [];
+  return e.entry ? P.entryRequirementProblems(object, read, { expectsMissing }) : P.updateRequirementProblems(object, read, { expectsMissing, esid: e.esid ?? null });
+}
+// SF6: the record a Contact edit feeds (its required fields are read before the Contact is written). Record first
+// (Zeke 2026-11-25): the Guardian is the only Contact a push writes.
+const FED_BY_CONTACT = Object.freeze({ guardianContact: "deal" });
+export function fedTargetOf(m) {
+  if (m.set && FED_BY_CONTACT[m.record]) return P.pushedRecords(m.set).includes(FED_BY_CONTACT[m.record]) ? { set: m.set, record: FED_BY_CONTACT[m.record] } : null;
+  return null;
+}
+
+// S2: every write is logged as an intent in e2e-pushes.json BEFORE it is sent and marked done after it.
+// `save` writes the whole entry (appendPushLogOnce); the edit objects are kept by reference in entry.edits.
+export function createIntentLog(entry, save) {
+  return {
+    begin(details) {
+      const rec = { ...details, status: "intent", time: new Date().toISOString() };
+      entry.edits.push(rec);
+      save(entry);
+      return rec;
+    },
+    done(rec, extra = {}) {
+      Object.assign(rec, extra, { status: "done", doneAt: new Date().toISOString() });
+      save(entry);
+    }
+  };
+}
+// The intent is on disk before `send` runs; if `send` throws (or its answer is lost), it stays "intent".
+export async function writeWithIntent(log, details, send) {
+  const rec = log.begin(details);
+  const answer = await send();
+  log.done(rec);
+  return { rec, answer };
+}
+// S1: the write loop. `apply(e)` writes one edit (through writeWithIntent) and returns { wrote, time };
+// after a written Entered edit, `afterEntered` returns a stop reason (P.enteredStopReason) or null. A stop
+// leaves every later edit of the part unwritten.
+export async function runPushEdits(edits, { apply, afterEntered = async () => null, wait = async () => {} }) {
+  const written = [];
+  for (let i = 0; i < edits.length; i += 1) {
+    const e = edits[i];
+    await wait(e);
+    const result = await apply(e);
+    if (result?.wrote) written.push(e);
+    if (e.entry && !e.expectsMissing && result?.wrote) {
+      const reason = await afterEntered(e, result);
+      if (reason) return { written, stopped: reason, notWritten: edits.slice(i + 1) };
     }
   }
-  const tag = (id) => `${id} ${planned.has(String(id)) ? "planned" : "NOT PLANNED"}`;
-  const searchAll = async (typeId, filterGroups, properties) => {
-    const out = [];
-    let after;
-    do {
-      const res = await hs("POST", `/crm/v3/objects/${typeId}/search`,
-        { filterGroups, properties, limit: 100, ...(after ? { after } : {}) });
-      out.push(...(res.results || []));
-      after = res.paging?.next?.after;
-    } while (after && out.length < 2000);
-    return out;
+  return { written, stopped: null, notWritten: [] };
+}
+
+async function e2ePush(pushId, { part, offline, at, only, windowsOpen = [] }) {
+  const partIndex = part ?? 1;
+  if (only) P.setById(only);
+  const plan = pushPartPlan(pushId, partIndex, { only, windowsOpen });
+  console.log(`Push ${pushId} (run sheet ${P.PUSHES[pushId].step}), part ${partIndex} of ${plan.parts}${only ? `, only set ${only}` : ""}:`);
+  for (const l of plan.lines) console.log(l);
+  for (const p of plan.problems) line("FAIL", `guard: ${p}`);
+  if (partIndex < plan.parts) console.log(`Next: --e2e-push ${pushId} --part ${partIndex + 1} (after the MANUAL step above).`);
+  if (offline) return summary("e2e-push", pushId);
+  if (sameDayStop("e2e-push")) return undefined;
+  if (plan.problems.length) {
+    console.log("Refused: fix the problems above (or fill the plan module GATE) first. Nothing was written.");
+    return summary("e2e-push", pushId);
+  }
+  await confirmSandbox();
+  const logCtx = P.pushLogContext(pushLog());
+  // Entered edits already logged for this push (done or intent) are never written twice (e.g. after the NY-W smoke).
+  const { edits } = P.editsToWrite(pushId, partIndex, { only, log: pushLog() });
+  // Before the first write: every target verified (S1) and every required field read (dry run included).
+  const reads = new Map();
+  for (const e of edits) {
+    for (const m of members(e)) {
+      const member = { ...m, set: m.set ?? e.set };
+      if (member.create || (member.created && edits.some((x) => x.create === member.created))) continue;
+      const a = assocOf(member);
+      const t = resolveTarget(member);
+      const object = t.object;
+      const recordGate = object === "contact" ? null : member.handmade && P.HANDMADE[member.handmade]?.expectsMissing?.fields.includes(RECORD_GATE) ? "blank"
+        : member.expectsMissing?.fields.includes(RECORD_GATE) && !member.forcedRecordGateUntick ? null : "true";
+      const extra = [...(REQUIRED_READ[object] ?? []), ...Object.keys(member.props ?? {}).filter((k) => !k.startsWith("$")),
+        ...(member.requiresChecklist ? [P.CHECKLIST[object]] : [])];
+      if (!reads.has(t.id)) reads.set(t.id, await verifyTarget(object, t.id, { extra, recordGate }));
+      if (a) {
+        const to = resolveTarget(assocTarget(member, a[1]));
+        if (to.id && !reads.has(to.id) && !(a[1].to.created && edits.some((x) => x.create === a[1].to.created))) reads.set(to.id, await verifyTarget(to.object, to.id, { recordGate: null }));
+        continue;
+      }
+      const lit = Object.fromEntries(Object.entries(member.props ?? {}).filter(([k, v]) => !k.startsWith("$") && typeof v === "string" && v !== ""));
+      const s = await settable(OBJECT_TYPE[object], lit);
+      if (s.badOptions.length || s.missing.length || s.readOnly.length) line("FAIL", `${t.label}: ${describe(s)}`);
+      const req = requirementProblems(member, object, reads.get(t.id));
+      if (req.length) line("FAIL", `required fields ${member.row} ${t.label} hs:${t.id}: ${req.join("; ")}`);
+      // Ruling b: the client ticks the checklist option on the record before this write.
+      if (member.requiresChecklist && !String(reads.get(t.id)?.[P.CHECKLIST[object]] ?? "").split(";").map((x) => x.trim()).includes(member.requiresChecklist)) {
+        line("FAIL", `${member.row} ${t.label} hs:${t.id}: "${member.requiresChecklist}" is not ticked in ${P.CHECKLIST[object]} (the client ticks it after replacing the External System ID)`);
+      }
+      // M5: the workflow must have produced the value (blank or set) before the push; read back with its source.
+      if (member.precondition) await checkPrecondition(member, t);
+      // SF6: a Contact edit reads the required fields of the record it feeds.
+      const fed = object === "contact" ? fedTargetOf(member) : null;
+      if (fed) {
+        const f = resolveTarget(fed);
+        if (!f.id) line("FAIL", `${member.row} ${t.label}: the record it feeds (${f.label}) has no saved HubSpot ID`);
+        else {
+          const fedRead = reads.get(f.id) ?? await verifyTarget(f.object, f.id, { extra: REQUIRED_READ[f.object] ?? [] });
+          reads.set(f.id, fedRead);
+          const fedProblems = P.updateRequirementProblems(f.object, fedRead, { expectsMissing: member.expectsMissing?.fields ?? [] });
+          if (fedProblems.length) line("FAIL", `required fields of the fed record ${f.label} hs:${f.id} (SF6, before ${member.row} on ${t.label}): ${fedProblems.join("; ")}`);
+        }
+      }
+    }
+  }
+  if (run.fail || !run.write) {
+    console.log(run.fail ? "Refused: see FAIL above. Nothing was written." : "Dry run: every target verified and its required fields read. Nothing was written. Re-run with --write.");
+    return summary("e2e-push", pushId);
+  }
+  const entry = { push: pushId, part: partIndex, at: new Date().toISOString(), edits: [] };
+  const log = createIntentLog(entry, appendPushLogOnce);
+  const su9 = readJson(P.SU9_FILE);
+  const apply = async (e) => {
+    if (e.create) {
+      const c = P.PUSH_CREATED[e.create];
+      const saved = readJson(HANDMADE_FILE) ?? { ids: {} };
+      if (saved.ids[e.create]) throw new Error(`${e.create} already exists as ${saved.ids[e.create]}`);
+      const { rec } = await writeWithIntent(log, { idx: e.idx, row: e.row, target: `HM.${e.create}`, props: ["created"] }, async () => {
+        saved.ids[e.create] = await createTracked(c.object, c.props, `push ${pushId}`, e.create);
+        writeJson(HANDMADE_FILE, { ...saved, updatedAt: new Date().toISOString() });
+      });
+      rec.hsId = saved.ids[e.create];
+      appendPushLogOnce(entry);
+      return { wrote: true, time: rec.time };
+    }
+    if (e.batch) {
+      const typeId = OBJECT_TYPE[resolveTarget(e.batch[0]).object];
+      const inputs = [];
+      for (const m of e.batch) {
+        const t = resolveTarget(m);
+        inputs.push({ id: t.id, properties: (await resolveProps(m, reads.get(t.id) ?? {}, typeId, logCtx, pushId)).props });
+      }
+      for (const i of inputs) for (const pr of P.workdayWriteProblems(i.properties, su9)) throw new Error(`${e.row}: ${pr}`);
+      const recs = e.batch.map((m, j) => log.begin({ idx: `${e.idx}.${j}`, row: e.row, target: P.targetKey(m), hsId: inputs[j].id, props: Object.keys(inputs[j].properties), entry: Boolean(m.entry) }));
+      await hs("POST", `/crm/v3/objects/${typeId}/batch/update`, { inputs });
+      for (const rec of recs) log.done(rec);
+      line("PASS", `${e.row} batch applied: ${inputs.map((i) => i.id).join(", ")}`);
+      return { wrote: true, time: recs[0]?.time };
+    }
+    const t = resolveTarget(e);
+    const a = assocOf(e);
+    if (a) {
+      if (a[1].to.created) run.verified.add(String(resolveTarget(a[1].to).id));
+      const to = resolveTarget(assocTarget(e, a[1]));
+      const before = await currentLabels(TYPES.deal, t.id, OBJECT_TYPE[to.object], to.id);
+      const { rec, answer } = await writeWithIntent(log, { idx: e.idx, row: e.row, target: P.targetKey(e), hsId: t.id, props: [`assoc:${to.label}`], before: { labels: before } },
+        () => changeLabels(a[0], t.id, OBJECT_TYPE[to.object], to.id, a[1].labels));
+      rec.resolved = { labels: answer.after };
+      appendPushLogOnce(entry);
+      line("PASS", `${e.row} ${t.label} hs:${t.id} ${a[0]} ${to.label} hs:${to.id}: [${answer.before.join(", ")}] -> [${answer.after.join(", ")}]`);
+      run.records.add(t.id);
+      return { wrote: true, time: rec.time };
+    }
+    const typeId = OBJECT_TYPE[t.object];
+    const read = reads.get(t.id) ?? await verifyTarget(t.object, t.id, { recordGate: null });
+    const { props, resolved, notes } = await resolveProps(e, read, typeId, { ...logCtx, before: { ...logCtx.before } }, pushId);
+    for (const n of notes) console.log(`NOTE ${e.row} ${t.label}: ${n}`);
+    if (!Object.keys(props).length) return { wrote: false };
+    for (const pr of P.workdayWriteProblems(props, su9)) throw new Error(`${e.row}: ${pr}`);
+    const before = Object.fromEntries(Object.keys(props).map((k) => [k, String(read[k] ?? "")]));
+    // M5: only the allowance entries for properties this write still holds (a $caseStatus leg may be skipped).
+    const workflowValue = e.workflowValue ? Object.fromEntries(Object.entries(e.workflowValue).filter(([k]) => k in props)) : undefined;
+    const { rec } = await writeWithIntent(log, { idx: e.idx, row: e.row, target: P.targetKey(e), hsId: t.id, props: Object.keys(props),
+      ...(Object.keys(resolved).length ? { resolved } : {}), before, entry: Boolean(e.entry) },
+    () => hs("PATCH", `/crm/v3/objects/${typeId}/${t.id}`, { properties: props }, { forcedRecordGateUntick: e.forcedRecordGateUntick, workflowValue }));
+    for (const [k, v] of Object.entries(before)) logCtx.before[`${pushId}|${P.targetKey(e)}.${k}`] ??= v;
+    for (const [k, v] of Object.entries(props)) read[k] = v;
+    run.records.add(t.id);
+    line("PASS", `${e.row} ${t.label} hs:${t.id} applied: ${showProps(props)}`);
+    return { wrote: true, time: rec.time, object: t.object, id: t.id };
   };
+  const wait = async (e) => {
+    if (e.at) { const when = untilUtc(at); console.log(`Waiting until ${when.toISOString()} (--at)...`); await sleep(when - Date.now()); }
+    if (e.waitSeconds) { console.log(`Waiting ${e.waitSeconds} s...`); await sleep(e.waitSeconds * 1000); }
+    if (e.beforePollTickSeconds) { const when = untilBeforePollTick(e.beforePollTickSeconds); console.log(`Waiting until ${when.toISOString()}...`); await sleep(when - Date.now()); }
+  };
+  const afterEntered = async (e, result) => {
+    if (result.object === "contact") return null;
+    const tick = await waitForCreatesTick(result.object, result.id, e.row);
+    const runSeen = tick.ok ? await waitForRunSeen(result.object, result.id, e.row, result.time) : { ok: false, detail: "not checked after the creates-box FAIL" };
+    return P.enteredStopReason({ tick, run: runSeen });
+  };
+  const outcome = await runPushEdits(edits, { apply, afterEntered, wait });
+  if (outcome.stopped) {
+    line("FAIL", `STOP (S1): ${outcome.stopped}. The remaining ${outcome.notWritten.length} edit(s) of this part are NOT written: ` +
+      `${outcome.notWritten.map((x) => x.row).join(" | ") || "none"}. Find the cause (creates workflow ON and its date filter, the webhook) before any further Entered write.`);
+  }
+  return summary("e2e-push", pushId);
+}
+// M5: the read-back before a source-driven push: value as wanted, set by a workflow (not this script).
+async function checkPrecondition(member, t) {
+  const prop = member.precondition.property;
+  const own = t.object === "deal" ? "dealname" : t.object === "contact" ? "lastname" : "first_name";
+  const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[t.object]}/${t.id}?properties=${prop}&propertiesWithHistory=${prop},${own}`);
+  const problems = P.preconditionProblems(member.precondition, rec?.properties?.[prop], rec?.propertiesWithHistory?.[prop], ownSourceOf(rec?.propertiesWithHistory?.[own]));
+  line(problems.length ? "FAIL" : "PASS", `read-back ${member.row} ${t.label} hs:${t.id}: ${problems.length ? problems.join("; ") : `${prop} ${member.precondition.want} by a workflow (not this script)`}`);
+}
+// After an Entered edit: the creates box ticked by the creates workflow, waited for (up to 3 minutes).
+async function waitForCreatesTick(object, id, row) {
+  if (object === "contact") return { ok: true };
+  for (let i = 0; i < 12; i += 1) {
+    await sleep(15000);
+    const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[object]}/${id}?properties=${P.CREATES_BOX}&propertiesWithHistory=${P.CREATES_BOX}`);
+    const h = (rec?.propertiesWithHistory?.[P.CREATES_BOX] ?? []).find((x) => String(x.value) === "true");
+    if (h) {
+      const ok = byWorkflow(h, P.CREATES_WORKFLOWS[object]);
+      const detail = `creates box ticked at ${h.timestamp} by ${h.sourceType} ${h.sourceId ?? ""} (expected workflow ${P.CREATES_WORKFLOWS[object]})`;
+      line(ok ? "PASS" : "FAIL", `LV-41 ${row} hs:${id}: ${detail}`);
+      return { ok, detail };
+    }
+  }
+  const detail = "creates box not ticked within 3 minutes (G0-5 date filter? workflow ON?)";
+  line("FAIL", `LV-41 ${row} hs:${id}: ${detail}`);
+  return { ok: false, detail };
+}
+// S1: after the tick, an integration run on the record (last_sync_at at or after the Entered write), up to 3 minutes.
+async function waitForRunSeen(object, id, row, sinceIso) {
+  const since = Date.parse(sinceIso ?? "") || Date.now();
+  for (let i = 0; i < 12; i += 1) {
+    const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[object]}/${id}?properties=last_sync_at,last_sync_status`);
+    const raw = String(rec?.properties?.last_sync_at ?? "").trim();
+    const at = /^\d+$/.test(raw) ? Number(raw) : Date.parse(raw);
+    if (Number.isFinite(at) && at >= since - 5000) {
+      line("PASS", `S1 ${row} hs:${id}: integration run seen (last_sync_at ${raw}, last_sync_status ${rec?.properties?.last_sync_status || "blank"})`);
+      return { ok: true };
+    }
+    await sleep(15000);
+  }
+  const detail = "no last_sync_at at or after the Entered write within 3 minutes (no webhook run seen)";
+  line("FAIL", `S1 ${row} hs:${id}: ${detail}`);
+  return { ok: false, detail };
+}
+function appendPushLogOnce(entry) {
+  const log = pushLog();
+  const index = log.entries.findIndex((x) => x.push === entry.push && x.part === entry.part && x.at === entry.at);
+  if (index >= 0) log.entries[index] = entry;
+  else log.entries.push(entry);
+  writeJson(PUSH_LOG, log);
+}
+
+// ============================ --e2e-status (spec 3.6) ============================
+const HISTORY_PROPERTIES = [P.CREATES_BOX, P.UPDATES_BOX, "staffing_status", "case_status", "coordinator_export_status", "active_cases_count", "email", ...P.CREDENTIAL_PROPERTIES];
+function checkTargets(checkId) {
+  return P.CHECKS[checkId].records.map((r) => ({ ...r, ...resolveTarget(r) }));
+}
+export function kqlFor(checkId, template, logCtx) {
+  const check = P.CHECKS[checkId];
+  const ids = checkTargets(checkId).map((t) => t.id).filter(Boolean);
+  const step = check.step === "create" ? "E2-SETS" : check.step;
+  const times = logCtx.editTimes[step] ?? {};
+  const editTimes = Object.fromEntries(ids.filter((id) => times[id]).map((id) => [id, times[id]]));
+  return template
+    .replace(/^let recordIds = .*$/m, `let recordIds = dynamic(${JSON.stringify(ids.map(String))});`)
+    .replace(/^let since = .*$/m, `let since = ${check.kql?.since ?? "6h"};`)
+    .replace(/^let editTimes = .*$/m, `let editTimes = dynamic(${JSON.stringify(editTimes)});`);
+}
+export const azCommand = (file, since) =>
+  `az monitor app-insights query --app ${APP_INSIGHTS_APP} --offset ${since} --analytics-query @${file} -o json --query "tables[0].rows"`;
+const WORKFLOW_KIND = { coordinator: Object.values(P.COORDINATOR_WORKFLOWS), dailyCounter: [P.DAILY_COUNTER_REFRESH] };
+
+async function e2eStatus(checkId) {
+  const check = P.CHECKS[checkId];
+  if (!run.portalConfirmed) await confirmSandbox();
+  const state = readJson(HUBSPOT_STATE_FILE) ?? {};
+  for (const t of checkTargets(checkId)) {
+    if (!t.id) { line("SKIP", `${checkId} ${t.label}: no saved HubSpot ID`); continue; }
+    run.records.add(t.id);
+    if (t.object === "contact") continue;
+    const entryProp = P.ENTRY[t.object === "deal" ? "deal" : "bcba"];
+    const crId = P.CR_ID_PROPERTY[t.object];
+    const names = [entryProp, RECORD_GATE, ...GATE_BOXES, crId, P.LINK_PROPERTY[t.object], "last_sync_status", "last_sync_error", "last_sync_at", "test_record", "first_name", "dealname", "staffing_status", "case_status", "active_cases_count"];
+    const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[t.object]}/${t.id}?properties=${names.join(",")}&propertiesWithHistory=${[...HISTORY_PROPERTIES, crId, "first_name", "dealname"].join(",")}`);
+    const p = rec?.properties ?? {};
+    const code = String(p.last_sync_error ?? "").match(/^[A-Z][A-Z0-9_]+/)?.[0] ?? (p.last_sync_error ? "(text)" : "");
+    console.log(`\n${t.label} hs:${t.id} ${P.recordLink(OBJECT_TYPE[t.object], t.id)}: Entered ${JSON.stringify(p[entryProp] ?? "")}; ${RECORD_GATE} ${p[RECORD_GATE] || "blank"}; ` +
+      `creates ${p[P.CREATES_BOX] || "blank"}; updates ${p[P.UPDATES_BOX] || "blank"}; CR ID ${p[crId] || "-"}; link ${p[P.LINK_PROPERTY[t.object]] ? "yes" : "no"}; ` +
+      `last_sync_status ${p.last_sync_status || "blank"}; last_sync_error code ${code || "-"}; last_sync_at ${p.last_sync_at || "-"}`);
+    const history = rec?.propertiesWithHistory ?? {};
+    for (const name of HISTORY_PROPERTIES) {
+      for (const h of history[name] ?? []) console.log(`  history ${name}: ${/email/i.test(name) ? "<test value>" : JSON.stringify(h.value ?? "")} at ${h.timestamp} source ${h.sourceType ?? "-"} ${h.sourceId ?? ""}`);
+    }
+    // Spec 5.2: the values HubSpot holds for the workflow-set fields, for check-cr-record.mjs.
+    // M3 (review 2): hsId and crId are also saved, so test-cr-label-read-lag.mjs / check-cr-record.mjs accept a
+    // --cr-id only when it is recorded here for one of this run's records (crIdBinding). A local file only.
+    if (t.record) (state[`${t.set}.${t.record}`] = { case_status: p.case_status ?? "", staffing_status: p.staffing_status ?? "", ...(p.active_cases_count !== undefined ? { active_cases_count: p.active_cases_count ?? "" } : {}), hsId: String(t.id), crId: String(p[crId] ?? ""), readAt: new Date().toISOString() });
+    else if (t.handmade) state[`HM.${t.handmade}`] = { hsId: String(t.id), crId: String(p[crId] ?? ""), readAt: new Date().toISOString() };
+    const memberships = await hs("GET", `/crm/v3/lists/records/${OBJECT_TYPE[t.object]}/${t.id}/memberships`).catch(() => null);
+    const listIds = (memberships?.results ?? []).map((m) => String(m.listId));
+    const promote = P.PROMOTE_SEGMENTS[t.object];
+    console.log(`  lists: [${listIds.join(", ")}]; promote segment ${promote ?? "(not filled, G0-6)"} ${promote ? (listIds.includes(promote) ? "member" : "not a member") : ""}`);
+    if (!promote) line("FAIL", `G0-6 ${t.label}: ${P.gateHold("promoteSegments", t.object)}`);
+    const own = ownSourceOf(history[t.object === "deal" ? "dealname" : "first_name"]);
+    for (const exp of check.hubspot) judge(exp, t, p, history, checkId, own);
+  }
+  writeJson(HUBSPOT_STATE_FILE, state);
+  if (check.hubspot.some((h) => h.kind === "historyLog")) await historyLogCheck();
+  if (check.kql) {
+    const template = readFileSync(resolve(KQL_TEMPLATE), "utf8");
+    const file = join(tmpdir(), `e2e-${checkId}.kql`);
+    writeFileSync(file, kqlFor(checkId, template, P.pushLogContext(pushLog())));
+    console.log(`\nKQL written: ${file}\nAZ: ${azCommand(file, check.kql.since)}`);
+  }
+  return summary("e2e-status", checkId);
+}
+// E14-HISTORYLOG (spec 3.6): History Log records created or changed in the run window, with the source
+// of every change. PASS when none came from this script's (the integration's) private app.
+async function historyLogCheck() {
+  const started = runStart();
+  const nywFile = `round-${P.setById("NYW").round}.json`;
+  const ownRecord = readJson(nywFile)?.ids?.deal;
+  const ownRead = ownRecord ? await hs("GET", `/crm/v3/objects/${TYPES.deal}/${ownRecord}?propertiesWithHistory=dealname`) : null;
+  const own = ownSourceOf(ownRead?.propertiesWithHistory?.dealname);
+  if (!started || !own) return line("SKIP", `LV-38: ${!started ? `no ${RUN_FILE}` : `the app's own source is not known (${nywFile} Case)`}`);
+  const found = await searchAll(P.HISTORY_LOG_TYPE, [{ filters: [{ propertyName: "hs_lastmodifieddate", operator: "GTE", value: String(Date.parse(started)) }] }], ["hs_object_id"]);
+  const defs = await hs("GET", `/crm/v3/properties/${P.HISTORY_LOG_TYPE}`);
+  const names = (defs?.results ?? []).map((d) => d.name).filter((n) => !n.startsWith("hs_")).slice(0, 50);
+  let byApp = 0;
+  for (const r of found) {
+    const rec = await hs("GET", `/crm/v3/objects/${P.HISTORY_LOG_TYPE}/${r.id}?propertiesWithHistory=${names.join(",")}`);
+    const sources = new Set(Object.values(rec?.propertiesWithHistory ?? {}).flat().filter((h) => Date.parse(h.timestamp) >= Date.parse(started)).map((h) => `${h.sourceType ?? "-"} ${h.sourceId ?? ""}`.trim()));
+    if (sources.has(own)) byApp += 1;
+    console.log(`  History Log ${r.id}: changed by [${[...sources].join("; ")}]`);
+  }
+  line(byApp ? "FAIL" : "PASS", `LV-38 History Log ${P.HISTORY_LOG_TYPE}: ${found.length} record(s) changed since ${started}; ${byApp} by the integration's app (${own})`);
+}
+function judge(exp, t, p, history, checkId, own) {
+  if (Array.isArray(exp.only) && !exp.only.includes(t.handmade)) return;
+  const object = t.object;
+  const firstTrue = (name) => (history[name] ?? []).filter((h) => String(h.value) === "true").sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0];
+  const row = t.record ? `${t.set}-${{ deal: "C", bcba: "B", bt1: "T", bt2: "T2" }[t.record]}` : t.handmade;
+  if (exp.kind === "createsByWorkflow") {
+    const h = firstTrue(P.CREATES_BOX);
+    const ok = h && byWorkflow(h, P.CREATES_WORKFLOWS[object]);
+    line(ok ? "PASS" : "FAIL", `LV-41 ${row} hs:${t.id}: creates box ${h ? `ticked at ${h.timestamp} by ${h.sourceType} ${h.sourceId ?? ""}` : "never ticked"} (expected workflow ${P.CREATES_WORKFLOWS[object]})`);
+  } else if (exp.kind === "promoteTiming") {
+    const t1 = (history[P.CR_ID_PROPERTY[object]] ?? []).filter((h) => String(h.value ?? "").trim()).sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0];
+    const t3 = firstTrue(P.UPDATES_BOX);
+    const gap = t1 && t3 ? Math.round((Date.parse(t3.timestamp) - Date.parse(t1.timestamp)) / 6000) / 10 : null;
+    const ok = t3 && byWorkflow(t3, P.PROMOTE_WORKFLOWS[object]) && gap !== null && gap <= exp.minutes;
+    line(ok ? "PASS" : "FAIL", `BR4-P ${row} hs:${t.id}: T1 CR ID ${t1?.timestamp ?? "none"}; T3 updates tick ${t3 ? `${t3.timestamp} by ${t3.sourceId ?? t3.sourceType}` : "none"}; T1 -> T3 ${gap ?? "-"} min (expected promote workflow ${P.PROMOTE_WORKFLOWS[object]} within ${exp.minutes} min; stop rule 5)`);
+  } else if (exp.kind === "createsTickedNoCrId") {
+    line(p[P.CREATES_BOX] === "true" && !p[P.CR_ID_PROPERTY[object]] ? "PASS" : "FAIL", `U-45 ${row} hs:${t.id}: creates box ${p[P.CREATES_BOX] || "blank"}, CR ID ${p[P.CR_ID_PROPERTY[object]] ? "present" : "none"} (expected: ticked by the workflow, no CR ID)`);
+  } else if (exp.kind === "workflowSource") {
+    if (!(exp.property in history) && !(history[exp.property]?.length)) return;
+    const latest = [...(history[exp.property] ?? [])].sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
+    if (!latest) return line("SKIP", `${checkId} ${row} hs:${t.id}: ${exp.property} has no history`);
+    const src = `${latest.sourceType ?? "-"} ${latest.sourceId ?? ""}`.trim();
+    const named = WORKFLOW_KIND[exp.workflow];
+    const ok = src !== own && (!named || named.includes(String(latest.sourceId ?? "")));
+    line(ok ? "PASS" : "FAIL", `${checkId} ${row} hs:${t.id}: ${exp.property} last set by ${src}${named ? ` (expected workflow ${named.join(" / ")})` : " (expected a workflow, not this script)"}`);
+  } else if (exp.kind === "status" && exp.byObject) {
+    // createStatus, exact (review 2a finding 3): Case success; employees waiting with WAITING_FOR_WORKDAY_ID.
+    const problems = P.createOutcomeProblems(object, p);
+    line(problems.length ? "FAIL" : "PASS", `${checkId} ${row} hs:${t.id}: last_sync_status ${p.last_sync_status || "blank"}` +
+      `${problems.length ? `: ${problems.join("; ")}` : ` (expected ${exp.byObject[object].join("")}${P.CREATE_REASON[object] ? `, reason "${P.CREATE_REASON[object]}"` : ""})`}`);
+  } else if (exp.kind === "status") {
+    const s = p.last_sync_status || "blank";
+    line(exp.values.includes(s) ? "PASS" : "FAIL", `${checkId} ${row} hs:${t.id}: last_sync_status ${s} (expected one of ${exp.values.join(", ")})`);
+  }
+}
+
+// ============================ --e2e-preflight (spec 3.4) ============================
+async function e2ePreflight({ workflowsOnly, cutoverDate }) {
+  await confirmSandbox();
+  const listIdsOf = (text) => [...new Set([...text.matchAll(/"listIds?"\s*:\s*\[?"?(\d+)/g)].map((m) => m[1]))];
+  const propsOf = (text) => [...new Set([...text.matchAll(/"property(?:Name)?"\s*:\s*"([^"]+)"/g)].map((m) => m[1]))];
+  const flowLine = async (gate, id, expect = {}) => {
+    const f = await hs("GET", `/automation/v4/flows/${id}`).catch(() => null);
+    if (!f) return line("FAIL", `${gate} flow ${id}: not readable`);
+    const text = JSON.stringify(f);
+    const date = createDateFilter(f);
+    line(f.isEnabled === true ? "PASS" : "FAIL", `${gate} flow ${id} "${f.name}": isEnabled ${f.isEnabled}; enrolment ${f.enrollmentCriteria?.type ?? "-"}` +
+      `${listIdsOf(text).length ? `; segments [${listIdsOf(text).join(", ")}]` : ""}${date ? `; accepts records created on or after ${date}` : ""}`);
+    if (expect.cutover) {
+      const day = cutoverDate ?? todayNewYork();
+      line(date && date <= day ? "PASS" : "FAIL", `G0-5 flow ${id}: date filter ${date ?? "not readable (read it on the screen)"}; must include ${day}`);
+    }
+    if (expect.segments) {
+      for (const listId of listIdsOf(text)) {
+        const list = await hs("GET", `/crm/v3/lists/${listId}`).catch(() => null);
+        console.log(`  segment ${listId} "${list?.list?.name ?? "?"}": filter properties [${propsOf(JSON.stringify(list ?? {})).join(", ")}]`);
+      }
+    }
+    return f;
+  };
+  for (const [object, id] of Object.entries(P.CREATES_WORKFLOWS)) await flowLine(`G0-5 (${object})`, id, { cutover: true });
+  for (const [object, id] of Object.entries(P.PROMOTE_WORKFLOWS)) await flowLine(`G0-6 (${object})`, id, { segments: true });
+  for (const [object, id] of Object.entries(P.COORDINATOR_WORKFLOWS)) await flowLine(`G0-10 (${object})`, id);
+  const counter = await flowLine("G0-15 Daily Counter Refresh", P.DAILY_COUNTER_REFRESH);
+  if (counter) {
+    const sets = propsOf(JSON.stringify(counter.actions ?? counter));
+    line("NOTE", `G0-15 ${P.DAILY_COUNTER_REFRESH} properties named in its actions: [${sets.join(", ")}]; writes staffing_status: ${sets.includes("staffing_status") ? "YES (E9.2 runs)" : "no (E9.2 is an exception for Zeke)"}`);
+  }
+  const flows = [];
+  let after;
+  do {
+    const page = await hs("GET", `/automation/v4/flows?limit=100${after ? `&after=${after}` : ""}`).catch(() => null);
+    flows.push(...(page?.results ?? []));
+    after = page?.paging?.next?.after;
+  } while (after && flows.length < 2000);
+  const matchers = [
+    ["G0-7 webhook", (f) => /ongoing refresh|cr sync|^cr -|webhook/i.test(f.name ?? "")],
+    ["G0-12 payor", (f) => /payor credentialed/i.test(f.name ?? "")],
+    ["G0-13 BCBA email mirror", (f) => /email/i.test(f.name ?? "") && String(f.objectTypeId) !== TYPES.deal],
+    ["G0-14 active cases", (f) => /active cases sync/i.test(f.name ?? "")],
+    ["G0-15 stage detail", (f) => /stage detail/i.test(f.name ?? "")]
+  ];
+  for (const [gate, match] of matchers) {
+    const hits = flows.filter(match);
+    if (!hits.length) { line(gate.startsWith("G0-13") || gate.startsWith("G0-12") ? "FAIL" : "NOTE", `${gate}: no flow matches by name (read on the screen)`); continue; }
+    for (const h of hits) {
+      const full = await hs("GET", `/automation/v4/flows/${h.id}`).catch(() => null);
+      const text = JSON.stringify(full ?? {});
+      const props = propsOf(text);
+      let detail = `; properties read: [${props.join(", ")}]`;
+      if (gate.startsWith("G0-7")) {
+        const triggers = propsOf(JSON.stringify(full?.enrollmentCriteria?.reEnrollmentTriggersFilterBranches ?? full?.enrollmentCriteria ?? {}));
+        detail = `; enrolment filter holds ${RECORD_GATE}: ${props.includes(RECORD_GATE) ? "yes" : "NO"}; trigger properties [${triggers.join(", ")}]`;
+        if (/entry|enter/i.test(h.name ?? "")) line(triggers.includes(P.CREATES_BOX) ? "PASS" : "FAIL", `G0-7b ${h.id} "${h.name}": trigger on ${P.CREATES_BOX} ${triggers.includes(P.CREATES_BOX) ? "present" : "ABSENT (run sheet section 2 finding: creates would come from the poller)"}`);
+        if ([RECORD_GATE, ...GATE_BOXES].some((b) => triggers.includes(b)) && /refresh/i.test(h.name ?? "")) line("FAIL", `G0-8 ${h.id}: a gate property is a refresh trigger`);
+        // SF8 / R4-5 (G0-8b): workday_id must trigger BOTH employee refresh workflows (hard gate for E4.5 only; not a smoke blocker).
+        if (/refresh/i.test(h.name ?? "") && [TYPES.bcba, TYPES.bt].includes(String(h.objectTypeId))) {
+          line(triggers.includes("workday_id") ? "PASS" : "FAIL", `G0-8b ${h.id} "${h.name}" (${String(h.objectTypeId) === TYPES.bcba ? "BCBA" : "BT/RBT"}): workday_id trigger ${triggers.includes("workday_id") ? "present" : "ABSENT: E4.5 stops until Zeke adds it (R4-5; not a smoke blocker)"}`);
+        }
+      }
+      // S7: no read flow may set a stage property the scripts move (dealstage / hs_pipeline_stage).
+      const setsStage = P.STAGE_PROPERTIES_SCRIPT_WRITES.filter((sp) => propsOf(JSON.stringify(full?.actions ?? [])).includes(sp));
+      if (setsStage.length) line("FAIL", `S7 ${gate} flow ${h.id} "${h.name}": its actions name ${setsStage.join(", ")}: a workflow may own a stage the scripts move; rule before E7`);
+      line(h.isEnabled ? "PASS" : "FAIL", `${gate} flow ${h.id} "${h.name}" object ${h.objectTypeId ?? "-"} isEnabled ${h.isEnabled}${detail}`);
+      if (!full) line("NOTE", `${gate} flow ${h.id}: definition not readable: read on the screen`);
+    }
+  }
+  if (workflowsOnly) return summary("e2e-preflight", "workflows-only");
+  const pipeline = await hs("GET", "/crm/v3/pipelines/deals/default");
+  for (const [key, label] of [["firstThreeDays", /first three days/i], ["serviceReady", /service ready/i], ["cold", /^cold/i], ["paused", /paused/i], ["discharged", /discharged/i]]) {
+    const stage = (pipeline?.stages ?? []).find((s) => label.test(s.label ?? ""));
+    line(stage ? (P.STAGES[key] === stage.id ? "PASS" : "NOTE") : "NOTE", `G0-15 Case stage ${key}: ${stage ? `${stage.id} "${stage.label}"` : "not found by name"}; plan module ${P.STAGES[key] ?? "null (fill it)"}`);
+  }
+  for (const key of ["cleanup1", "cleanup2", "cleanup3", "cleanup4"]) {
+    const stage = (pipeline?.stages ?? []).find((s) => s.id === P.STAGES[key]);
+    line(stage ? "PASS" : "FAIL", `G0-15 Case stage ${key} ${P.STAGES[key]}: ${stage ? `"${stage.label}"` : "not in the default pipeline"}`);
+  }
+  for (const [object, type] of [["bcba", TYPES.bcba], ["bt", TYPES.bt]]) {
+    const pipes = await hs("GET", `/crm/v3/pipelines/${type}`).catch(() => null);
+    const stages = (pipes?.results ?? []).flatMap((pp) => pp.stages ?? []);
+    console.log(`  G0-15 ${object} stages: ${stages.map((s) => `${s.id} "${s.label}"`).join("; ") || "none readable"}`);
+  }
+  const referral = await propertyDef(TYPES.deal, "referral_other");
+  line(referral ? "NOTE" : "FAIL", `G0-9 Case referral_other: ${referral ? `type ${referral.type}/${referral.fieldType}; read-only ${Boolean(referral.modificationMetadata?.readOnlyValue)}` : "not found"}`);
+  const nj = await propertyDef(TYPES.bcba, "nj_insurance_labels");
+  const njOptions = (nj?.options ?? []).map((o) => o.value);
+  // Zeke 2026-11-25: NJ Aetna / Cigna are not tested in the sandbox for now (no NJ Aetna / Cigna status properties): a NOTE.
+  line("NOTE", `G0-16 nj_insurance_labels options (NJ Aetna / Cigna not tested in the sandbox, Zeke 2026-11-25): ${njOptions.join(", ") || "none read"}`);
+  line("NOTE", "G0-18 (P-22): fill GATE.g018 from the property definitions (an unreadable value HubSpot can hold, or false).");
+  for (const owner of [P.OWNER_WITH_TEAM_MEMBER_LATER, P.OWNER_WITHOUT_TEAM_MEMBER]) {
+    const o = await hs("GET", `/crm/v3/owners/${owner}`).catch(() => null);
+    const tm = await searchEq(P.TEAM_MEMBER_TYPE, "hubspot_user", owner).catch(() => []);
+    const want = owner === P.OWNER_WITH_TEAM_MEMBER_LATER ? 1 : 0;
+    line(o && tm.length === want ? "PASS" : "FAIL", `G0-11 owner ${owner}: ${o ? "exists" : "NOT FOUND"}; Team Member records ${tm.length} (expected ${want})`);
+  }
+  await census();
+  return summary("e2e-preflight", "-");
+}
+
+// ============================ --census (read-only) ============================
+async function census() {
+  const planned = new Set(allowedPushIds());
+  const tag = (id) => `${id} ${planned.has(String(id)) ? "planned" : "NOT PLANNED"}`;
   const OBJECTS = [
-    { label: "Case", type: TYPES.deal, crId: "client_id_number", entry: "enter_in_central_reach" },
-    { label: "BCBA", type: TYPES.bcba, crId: "employee_id", entry: "entered_in_centralreach" },
-    { label: "BT/RBT", type: TYPES.bt, crId: "employee_id", entry: "entered_in_centralreach" }
+    { label: "Case", type: TYPES.deal, crId: "client_id_number", entry: P.ENTRY.deal, name: "dealname" },
+    { label: "BCBA", type: TYPES.bcba, crId: "employee_id", entry: P.ENTRY.bcba, name: "last_name" },
+    { label: "BT/RBT", type: TYPES.bt, crId: "employee_id", entry: P.ENTRY.bt, name: "last_name" }
   ];
   let notPlanned = 0;
-  console.log("Census, read-only. Record IDs only.\n\n(1) Gate boxes held (centralreach_creates_only or centralreach_updates_only = true):");
+  console.log("\nCensus, read-only. Record IDs only.\n\n(1) Gate boxes held:");
   for (const o of OBJECTS) {
-    const hits = await searchAll(o.type, [
-      { filters: [{ propertyName: "centralreach_creates_only", operator: "EQ", value: "true" }] },
-      { filters: [{ propertyName: "centralreach_updates_only", operator: "EQ", value: "true" }] }
-    ], ["centralreach_creates_only", "centralreach_updates_only", o.crId]);
+    const hits = await searchAll(o.type, GATE_BOXES.map((b) => ({ filters: [{ propertyName: b, operator: "EQ", value: "true" }] })), [...GATE_BOXES, o.crId]);
     notPlanned += hits.filter((r) => !planned.has(String(r.id))).length;
-    // L = linked (CR ID held). [C L] without U is what the promote workflows enrol (ID known AND
-    // creates = Yes AND link known; PROMOTE-WORKFLOW-PROMPT-2026-11-24.md "Built"): run sheet S3c-0b
-    // turns promote ON only when no record shows it (apply-recheck 2026-11-24, re-check O1).
-    let promotable = 0;
-    console.log(`  ${o.label}: ${hits.length}` + (hits.length ? ` -> ${hits.map((r) => {
-      const c = r.properties?.centralreach_creates_only === "true" ? "C" : "";
-      const u = r.properties?.centralreach_updates_only === "true" ? "U" : "";
-      const l = String(r.properties?.[o.crId] ?? "").trim() ? " L" : "";
-      if (c && l && !u) promotable += 1;
-      return `${tag(r.id)} [${c}${u}${l}]`;
-    }).join("; ")}` : ""));
-    console.log(`    linked, creates ticked, updates blank (the promote workflows would enrol these): ${promotable}`);
+    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}`);
   }
-  console.log("\n(2) Unlinked (no CR ID), sandbox_test_field = true, Entered holds Yes (would be CREATED once its gate passes):");
+  console.log("\n(2) Unlinked, sandbox_test_field = true, Entered holds Yes:");
   for (const o of OBJECTS) {
-    const hits = (await searchAll(o.type, [{ filters: [
-      { propertyName: o.entry, operator: "HAS_PROPERTY" },
-      { propertyName: "sandbox_test_field", operator: "EQ", value: "true" },
-      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }
-    ] }], [o.entry])).filter((r) => String(r.properties?.[o.entry] ?? "").split(";").map((t) => t.trim()).includes("Yes"));
+    const hits = (await searchAll(o.type, [{ filters: [{ propertyName: o.entry, operator: "HAS_PROPERTY" }, { propertyName: RECORD_GATE, operator: "EQ", value: "true" },
+      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }] }], [o.entry])).filter((r) => String(r.properties?.[o.entry] ?? "").split(";").map((x) => x.trim()).includes("Yes"));
     notPlanned += hits.length;
     console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}`);
   }
-  const workdayValues = [...new Set([
-    ...Object.values(WORKDAY_ROUNDS).flatMap((w) => Object.values(w)),
-    ...Object.values(WORKDAY_TEST_VALUES).filter((v) => /^\d{7}$/.test(v))
-  ])];
-  console.log("\n(3) Sandbox holders of the planned Workday test IDs:");
+  console.log("\n(3) Sandbox holders of the Workday values used by the update steps:");
   for (const o of OBJECTS.slice(1)) {
-    const hits = await searchAll(o.type, [{ filters: [{ propertyName: "workday_id", operator: "IN", values: workdayValues }] }],
-      ["workday_id"]);
+    const hits = await searchAll(o.type, [{ filters: [{ propertyName: "workday_id", operator: "IN", values: [...P.SU9_WORKDAY_VALUES] }] }], ["workday_id"]);
     console.log(`  ${o.label}: ${hits.length ? hits.map((r) => `${r.properties?.workday_id} on ${tag(r.id)}`).join("; ") : "none"}`);
   }
-  console.log(`\n${notPlanned ? `${notPlanned} entr${notPlanned === 1 ? "y" : "ies"} in (1) or (2) not planned or Entered = Yes on an unlinked record: ` +
-    "STOP (run sheet stop rule 2) and tell Zeke." : "Nothing unplanned in (1) or (2)."} Nothing was written.`);
-  if (notPlanned) process.exitCode = 1;
+  console.log(`\n(4) Records holding an E2E round name (Azure Test R${P.E2E_ROUNDS.join(", R")}):`);
+  for (const o of OBJECTS) {
+    for (const round of P.E2E_ROUNDS) {
+      const hits = (await searchAll(o.type, [{ filters: [{ propertyName: o.name, operator: "CONTAINS_TOKEN", value: `R${round}` }] }], [o.name]))
+        .filter((r) => String(r.properties?.[o.name] ?? "").includes(`Azure Test R${round}`));
+      notPlanned += hits.filter((r) => !planned.has(String(r.id))).length;
+      if (hits.length) console.log(`  ${o.label} R${round}: ${hits.map((r) => tag(r.id)).join("; ")}`);
+    }
+  }
+  // SF4 (second plan check): an older record with the record gate AND a gate box ticked would be synced by
+  // the poller once it is on (E5.1). IDs only; Zeke unticks them by hand (the scripts never write a box).
+  console.log("\n(5) Records outside this run with sandbox_test_field = true and a gate box true (must be none before E5.1, poller on):");
+  let gated = 0;
+  for (const o of OBJECTS) {
+    const hits = (await searchAll(o.type, GATE_BOXES.map((b) => ({ filters: [{ propertyName: RECORD_GATE, operator: "EQ", value: "true" }, { propertyName: b, operator: "EQ", value: "true" }] })), [RECORD_GATE]))
+      .filter((r) => !planned.has(String(r.id)));
+    gated += hits.length;
+    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => r.id).join("; ")}` : ""}`);
+  }
+  line(gated ? "FAIL" : "PASS", `SF4 ${gated ? `${gated} older record(s) hold sandbox_test_field and a gate box: STOP before E5.1 (poller on) until Zeke unticks them` : "no older record holds sandbox_test_field and a gate box"}`);
+  const hm = readJson(HANDMADE_FILE)?.ids ?? {};
+  console.log(`\n(6) The U-45a records (sandbox_test_field blank): ${["U-45a-C", "U-45a-B", "U-45a-T"].map((k) => `${k} ${hm[k] ?? "not created"}`).join("; ")}`);
+  line(notPlanned ? "FAIL" : "PASS", `SU-11 census: ${notPlanned ? `${notPlanned} unplanned entr${notPlanned === 1 ? "y" : "ies"}: STOP (stop rule 2) and tell Zeke` : "nothing unplanned in (1), (2), (4)"}`);
 }
 
-main().catch((e) => {
-  console.error(`Stopped: ${e.message}`);
-  process.exit(1);
-});
+// ============================ --grad-permit-link --set COW|NJW ============================
+async function gradPermitLink(setId) {
+  if (!["COW", "NJW"].includes(setId)) throw new Error("--grad-permit-link is for --set COW (CO-5) or --set NJW (LV-05).");
+  if (sameDayStop("grad-permit-link")) return undefined;
+  const ids = readJson(`round-${P.setById(setId).round}.json`)?.ids;
+  if (!ids?.bcba || !ids?.bcba2) throw new Error(`The ${setId} set file has no bcba / bcba2 IDs.`);
+  await confirmSandbox();
+  await verifyTarget("bcba", ids.bcba, { extra: ["lba_licensure__ny"] });
+  await verifyTarget("bcba", ids.bcba2);
+  console.log(`Type ${P.ASSOC.gradPermit}. Holder ${ids.bcba} -> supervisor ${ids.bcba2}.`);
+  if (!run.write) { console.log("Dry run: nothing was written."); return summary("grad-permit-link", setId); }
+  await associate(TYPES.bcba, ids.bcba, TYPES.bcba, ids.bcba2, [P.ASSOC.gradPermit]);
+  const types = await currentLabels(TYPES.bcba, ids.bcba, TYPES.bcba, ids.bcba2);
+  line(types.includes(P.ASSOC.gradPermit) ? "PASS" : "FAIL", `CO-5 / LV-05 holder side lists types [${types.join(", ")}] (227 expected)`);
+  return summary("grad-permit-link", setId);
+}
+
+// ============================ Legacy --round mode (plan print only) ============================
+// The 11/24 writer is retired (spec 3.1 removes --refresh; legacy writes refused for rounds 1 to 10).
+async function legacyRound(round, { offline }) {
+  if (run.write) throw new Error("--round N --write is retired (spec 3.1): use --e2e-sets / --e2e-push. Nothing was written.");
+  const v = P.legacyValues(round);
+  console.log(`Legacy round ${round} (${v.state.name}), plan only: Case ${v.deal.dealname}; BCBA ${v.bcba.bcba_name}; BT/RBT 1 ${v.bt1.bt_name}.`);
+  if (P.E2E_ROUNDS.includes(round)) console.log(`NOTE: round ${round} is the E2E set ${P.setByRound(round).id}; its values come from --e2e-sets.`);
+  return summary("round", round);
+}
+
+// ============================ Main ============================
+export function parseArgs(argv) {
+  const value = (flag) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined);
+  const modes = ["--census", "--e2e-sets", "--e2e-readback", "--e2e-handmade", "--e2e-preflight", "--e2e-push", "--e2e-status", "--grad-permit-link", "--round"].filter((m) => argv.includes(m));
+  if (modes.length !== 1) throw new Error("Give exactly one mode: --e2e-preflight, --e2e-sets, --e2e-readback, --e2e-handmade, --e2e-push <PUSH>, --e2e-status <CHECK>, --census, --grad-permit-link --set COW|NJW, or --round N.");
+  if (argv.includes("--refresh")) throw new Error("--refresh is removed (spec 3.1).");
+  const mode = modes[0].slice(2);
+  const readOnly = ["census", "e2e-preflight", "e2e-status", "e2e-readback"].includes(mode);
+  const part = value("--part") === undefined ? undefined : Number(value("--part"));
+  return {
+    mode, readOnly,
+    write: argv.includes("--write") && !readOnly && !argv.includes("--offline"),
+    offline: argv.includes("--offline"),
+    decoys: argv.includes("--decoys"), // --e2e-sets only: the decoy PATCHes (off by default; not in spec Revision 3)
+    push: value("--e2e-push"), check: value("--e2e-status"), only: value("--only"), set: value("--set"), part, at: value("--at"),
+    round: value("--round") === undefined ? undefined : Number(value("--round")),
+    workflowsOnly: argv.includes("--workflows-only"), cutoverDate: value("--cutover-date"),
+    // Ruling e: the operator's confirmation that the WH-503 window is open (the client's Azure go-ahead given at the step).
+    windowsOpen: Object.entries(P.WINDOW_FLAGS).filter(([, flag]) => argv.includes(flag)).map(([w]) => w)
+  };
+}
+
+export async function main(argv = process.argv.slice(2)) {
+  const a = parseArgs(argv);
+  run.write = a.write;
+  if (a.mode === "e2e-push") {
+    if (P.PUSH_GROUPS[a.push]) throw new Error(`${a.push} runs as sub-pushes, one at a time: ${P.PUSH_GROUPS[a.push].join(", ")}.`);
+    if (!P.PUSHES[a.push]) throw new Error(`Unknown push ${a.push}. Known: ${P.RUN_ORDER.join(", ")}`);
+    if (a.part !== undefined && !Number.isInteger(a.part)) throw new Error("--part takes a number.");
+    if (P.PUSHES[a.push].edits.some((e) => e.at) && !a.offline && !a.at) throw new Error(`${a.push} needs --at HH:MM:SSZ (LV-04 b: 07:59:30Z).`);
+    return e2ePush(a.push, a);
+  }
+  if (a.mode === "e2e-sets") return e2eSets(a);
+  if (a.mode === "e2e-readback") return e2eReadback(a);
+  if (a.mode === "e2e-handmade") return e2eHandmade(a);
+  if (a.mode === "e2e-status") {
+    for (const id of P.checkIds(a.check)) await e2eStatus(id);
+    return undefined;
+  }
+  if (a.mode === "e2e-preflight") return e2ePreflight(a);
+  if (a.mode === "census") { await confirmSandbox(); await census(); return summary("census", "-"); }
+  if (a.mode === "grad-permit-link") return gradPermitLink(a.set);
+  if (!Number.isInteger(a.round) || a.round < 1 || a.round > 20) throw new Error("Give --round N (1 to 20).");
+  return legacyRound(a.round, a);
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch((e) => {
+    console.error(`Stopped: ${e.message}`);
+    summary("stopped", "-");
+    process.exitCode = 1;
+  });
+}

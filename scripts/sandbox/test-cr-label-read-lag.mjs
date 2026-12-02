@@ -16,12 +16,19 @@
 //
 // PRODUCTION. CentralReach has no sandbox: every call here is a production call.
 // SAFETY
-// - Target: only a contact in ALLOWED_CONTACTS (test employee 5338681), and only after a read shows
-//   its contactId and "Azure Test" in its last name.
+// - Target (safety review 2 M2, M3): only the employee given with --cr-id, in EVERY mode (dry run, --run,
+//   --restore --run). 5338681 and 5384589 (made before today) are refused outright; --contact is retired.
+//   The --cr-id must be recorded (e2e-hubspot-state.json, saved by --e2e-status) as the CR ID of one of
+//   today's run employee records; this is checked from the local run files before any setting is loaded
+//   or any call is made. Then a GET must show its contactId, "Azure Test" in its last name and an External
+//   System ID equal to that record's HubSpot ID (or its Workday ID once swapped). Until that read passes,
+//   the fetch door refuses every other call on the employee.
 // - Restore target: the first label read of a part must equal the expected resting list (BUILD-PLAN
 //   section 4, 2026-11-20, or --expect-labels) and hold neither test label; otherwise the run stops
-//   before any write. A run also refuses to start within MIN_GAP_S of the last label call on the
-//   contact (state file), so the first read cannot be a stale answer from an earlier part.
+//   before any write. With --cr-id (no --expect-labels) the first read is the resting list: it must
+//   hold at least one label and neither test label, and only label IDs are printed. A run also
+//   refuses to start within MIN_GAP_S of the last label call on the contact (state file), so the
+//   first read cannot be a stale answer from an earlier part.
 // - Non-GET calls: the token POST, and the label POST on the target contact only, with a body equal
 //   to the original list or the original list plus the Part 1 label. Never an empty list. Every
 //   other call is refused in the one fetch door. GETs: the target's record, its labels, the catalog.
@@ -38,29 +45,24 @@
 //   and MAX_RUN_MS of run time (a restore may then use RESTORE_GRACE_MS more).
 //
 // Usage (repo root; local.settings.json Values must hold the five CR_ settings):
-//   node scripts/sandbox/test-cr-label-read-lag.mjs --part 1                     (dry run)
-//   NODE_USE_ENV_PROXY=1 node scripts/sandbox/test-cr-label-read-lag.mjs --part 1 --run
-//   (wait at least 5 minutes, no label reads)
-//   NODE_USE_ENV_PROXY=1 node scripts/sandbox/test-cr-label-read-lag.mjs --part 2 --run
-//   NODE_USE_ENV_PROXY=1 node scripts/sandbox/test-cr-label-read-lag.mjs --restore --run
-// Options: --part 1|2 (default 1), --contact <id> (default 5338681; allow-list only),
-//   --expect-labels <id,id,...> (the resting list, only if the CR screen shows a different one).
+//   node scripts/sandbox/test-cr-label-read-lag.mjs --part 2 --cr-id <id>                 (dry run)
+//   NODE_USE_ENV_PROXY=1 node scripts/sandbox/test-cr-label-read-lag.mjs --part 2 --run --cr-id <id>
+//   NODE_USE_ENV_PROXY=1 node scripts/sandbox/test-cr-label-read-lag.mjs --restore --run --cr-id <id>
+// Options: --part 1|2 (default 1), --cr-id <id> (REQUIRED in every mode: this run's NY-W BT/RBT 1 at E3.5,
+//   as --e2e-status printed it; its labels are read and used as the restore set), --expect-labels
+//   <id,id,...> (the resting list, only if the CR screen shows a different one). --contact is retired.
 // Exit code: 0 done, 1 stopped before or without a write to undo, 2 a restore was not confirmed
 // (including a restore abandoned with a second Ctrl-C).
 import { existsSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import * as P from "./e2e-plan.mjs";
 
 // ---- Test record, labels, limits ----
-// Only test employee 5338681 (Zeke, 2026-11-20). It has no HubSpot record, so no integration run
-// touches its labels during the test. The plan does not need a client, so 5384589 is not listed.
-const ALLOWED_CONTACTS = Object.freeze({ "5338681": "employee" });
-const DEFAULT_CONTACT = "5338681";
+// M2 (review 2): no allow-listed contact any more. 5338681 / 5384589 are refused in every mode.
+const NEVER_TOUCH = P.NEVER_TOUCH_CR_IDS;
 const TEST_MARKER = "Azure Test";
-// The resting labels of 5338681: All Employees, Behavior Technician NY, Clinical, NY Employee. The
-// record started and ended the 2026-11-20 label test with exactly these (BUILD-PLAN.md section 4,
-// "Checked on 2026-11-20"). --expect-labels replaces them only after a check on the CR screen.
-const RESTING_LABELS = Object.freeze({ "5338681": Object.freeze([1052618, 1052630, 1052643, 1132655]) });
+const ROUNDS_DIR = process.env.E2E_ROUNDS_DIR || "docs/workstreams/architecture-update/sandbox-rounds";
 // Both exist in CR's catalog, are not mapped, not managed and not sendable by the integration
 // (guide L386 / L666: "School (1052688) and Clinic (1052655) exist in CR", no HubSpot option), so a
 // stray one changes no integration behaviour. Both sit under "Client Service Location" 1052616 and
@@ -109,14 +111,15 @@ function parseIdList(text) {
   return ids.length && ids.every((id) => Number.isInteger(id) && id > 0) ? [...new Set(ids)] : null;
 }
 function parseArgs(argv) {
-  const options = { part: "1", run: false, restore: false, contact: DEFAULT_CONTACT, expect: null };
+  const options = { part: "1", run: false, restore: false, contact: null, expect: null, crId: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--part") options.part = String(argv[(i += 1)] ?? "");
     else if (arg === "--run") options.run = true;
     else if (arg === "--dry-run") options.run = false;
     else if (arg === "--restore") options.restore = true;
-    else if (arg === "--contact") options.contact = String(argv[(i += 1)] ?? "");
+    else if (arg === "--contact") return { error: "--contact is retired (review 2 M2): give --cr-id <this run's test employee>." };
+    else if (arg === "--cr-id") options.crId = String(argv[(i += 1)] ?? "");
     else if (arg === "--expect-labels") {
       options.expect = parseIdList(argv[(i += 1)]);
       if (!options.expect) return { error: "--expect-labels takes positive label IDs separated by commas." };
@@ -124,11 +127,20 @@ function parseArgs(argv) {
   }
   if (options.part === "both") return { error: "--part both is retired: run Part 1 and Part 2 as two commands at least 5 minutes apart." };
   if (!["1", "2"].includes(options.part)) return { error: "--part is 1 or 2." };
-  if (!Object.hasOwn(ALLOWED_CONTACTS, options.contact)) {
-    return { error: `Contact ${options.contact} is not on the test-record allow-list (${Object.keys(ALLOWED_CONTACTS).join(", ")}). Refused.` };
-  }
+  // Zeke 2026-11-25, "fresh records only for today" (review 2 M2): every mode needs --cr-id, --restore --run
+  // included; 5338681 / 5384589 (made before today) are refused outright, whatever the mode.
+  if (options.crId === null) return { error: "--cr-id <this run's test employee> is required in every mode, --restore --run included (run sheet E3.5: the NY-W BT/RBT 1). 5338681 is never touched (fresh records only)." };
+  if (NEVER_TOUCH.includes(options.crId)) return { error: `--cr-id ${options.crId} is a test record from before today: never touched (Zeke 2026-11-25).` };
+  if (!/^\d+$/.test(options.crId)) return { error: "--cr-id takes a CentralReach employee ID (digits only)." };
+  options.contact = options.crId;
   if (options.expect?.some((id) => TEST_LABEL_IDS.includes(id))) return { error: "--expect-labels may not hold School 1052688 or Clinic 1052655." };
   return { options };
+}
+// No arguments (for example `npm test` / `node --test`, whose file pattern matches test-*.mjs): print the usage
+// and exit 0. No setting is loaded, no file is written, no call is made.
+if (process.argv.length <= 2) {
+  console.log("test-cr-label-read-lag.mjs: no arguments, nothing done. Usage: --part 1|2 --cr-id <this run's test employee> [--run]; --restore --run --cr-id <id>.");
+  process.exit(0);
 }
 const parsed = parseArgs(process.argv.slice(2));
 if (parsed.error) {
@@ -137,8 +149,28 @@ if (parsed.error) {
 }
 const OPTIONS = parsed.options;
 const CONTACT_ID = OPTIONS.contact;
-const CONTACT_KIND = ALLOWED_CONTACTS[CONTACT_ID];
-const EXPECTED_LABELS = OPTIONS.expect ?? RESTING_LABELS[CONTACT_ID];
+const CONTACT_KIND = "employee";
+// null: the first label read is the resting list (checkFirstRead).
+const EXPECTED_LABELS = OPTIONS.expect ?? null;
+
+// M3 (review 2): the --cr-id must be recorded as the CR ID of one of today's run employee records. Local files
+// only (no setting loaded, no call made); the GET in checkTestRecord then re-checks its External System ID.
+const readRoundJson = (file) => {
+  try {
+    return JSON.parse(readFileSync(resolve(ROUNDS_DIR, file), "utf8"));
+  } catch {
+    return null;
+  }
+};
+function bindToRun() {
+  const setFiles = Object.fromEntries(P.SETS.map((s) => [s.id, readRoundJson(`round-${s.round}.json`)]));
+  const { problems, match } = P.crIdBinding({ crId: CONTACT_ID, runFile: readRoundJson("e2e-run.json"), setFiles,
+    handmadeIds: readRoundJson("handmade-e2e.json")?.ids ?? {}, hubspotState: readRoundJson("e2e-hubspot-state.json") ?? {} });
+  if (problems.length) stop(`${problems.join("; ")}. Nothing was sent.`);
+  console.log(`PASS --cr-id ${CONTACT_ID} is the CR ID recorded for this run's ${match.key} (HubSpot ${match.hsId})`);
+  return match;
+}
+let RUN_BINDING = null;
 const CONTACT_PATH = `/contacts/${CONTACT_KIND}/${CONTACT_ID}`;
 const LABELS_PATH = `/contacts/${CONTACT_ID}/labels`;
 const CATALOG_PATH = "/contacts/labels";
@@ -154,7 +186,8 @@ try {
   // Names are a convenience; IDs are printed anyway.
 }
 const nameOf = (id) => NAMES.get(id) || "?";
-const listText = (ids) => (ids && ids.length ? ids.map((id) => `${id} ${nameOf(id)}`).join(", ") : "none");
+// With --cr-id, a label list is printed as IDs only.
+const listText = (ids) => (ids && ids.length ? ids.map((id) => (OPTIONS.crId !== null ? String(id) : `${id} ${nameOf(id)}`)).join(", ") : "none");
 const sameSet = (a, b) => {
   const right = new Set(b);
   return new Set(a).size === right.size && a.every((id) => right.has(id));
@@ -184,6 +217,7 @@ let callCount = 0;
 let networkOn = false; // stays false in a dry run: the fetch door refuses everything
 let restoring = false;
 let restoreInterruptWarned = false;
+let testRecordConfirmed = false; // set by checkTestRecord; with --cr-id the fetch door waits for it
 let allowedPostSets = []; // the label sets a POST may carry (set once the original list is known)
 const runAbort = new AbortController();
 const secondsSince = (ms) => ((Date.now() - ms) / 1000).toFixed(1);
@@ -254,8 +288,11 @@ function checkAllowed(method, url, body) {
   if (!networkOn) stop("Refused: dry run (no network).");
   if (method === "POST" && url === SETTINGS.CR_TOKEN_URL) return;
   const path = pathOf(url);
+  if (OPTIONS.crId !== null && !testRecordConfirmed && !(method === "GET" && path === CONTACT_PATH)) {
+    stop(`Refused ${method} ${path ?? "(another host)"}: --cr-id ${CONTACT_ID} is not yet confirmed as a test record.`);
+  }
   if (method === "GET" && (path === CONTACT_PATH || path === LABELS_PATH || path === CATALOG_PATH || QUERY_PATH.test(path ?? ""))) return;
-  if (method === "POST" && path === LABELS_PATH && Object.hasOwn(ALLOWED_CONTACTS, CONTACT_ID)) {
+  if (method === "POST" && path === LABELS_PATH && RUN_BINDING && testRecordConfirmed && !NEVER_TOUCH.includes(CONTACT_ID)) {
     const ids = Array.isArray(body?.labels) ? body.labels.map((item) => item?.labelId) : [];
     if (!ids.length) stop("Refused: an empty label POST would clear every label.");
     if (!allowedPostSets.some((set) => sameSet(ids, set))) stop("Refused: the label POST body is neither the original list nor the original list plus the test label.");
@@ -357,9 +394,12 @@ async function checkTestRecord() {
   const idOk = String(contact?.contactId ?? "") === CONTACT_ID;
   const markerOk = typeof contact?.lastName === "string" && contact.lastName.includes(TEST_MARKER);
   const kindOk = typeof contact?.type !== "string" || new RegExp(CONTACT_KIND, "i").test(contact.type);
-  const pass = idOk && markerOk && kindOk;
-  console.log(`${pass ? "PASS" : "FAIL"} test record ${CONTACT_ID}: contactId matches ${idOk ? "yes" : "NO"}; "${TEST_MARKER}" in the last name ${markerOk ? "yes" : "NO"}; type is ${CONTACT_KIND} ${kindOk ? "yes" : "NO"}`);
+  // M3: the External System ID must be the bound record's HubSpot ID (or its Workday ID once swapped).
+  const esidOk = Boolean(RUN_BINDING) && RUN_BINDING.esids.includes(String(contact?.externalSystemId ?? ""));
+  const pass = idOk && markerOk && kindOk && esidOk;
+  console.log(`${pass ? "PASS" : "FAIL"} test record ${CONTACT_ID}: contactId matches ${idOk ? "yes" : "NO"}; "${TEST_MARKER}" in the last name ${markerOk ? "yes" : "NO"}; type is ${CONTACT_KIND} ${kindOk ? "yes" : "NO"}; External System ID is this run's record ${esidOk ? "yes" : "NO"}`);
   if (!pass) stop(`Contact ${CONTACT_ID} is not confirmed as a test record. Nothing is written.`);
+  testRecordConfirmed = true;
 }
 
 async function readCatalog(requiredIds) {
@@ -401,6 +441,13 @@ function checkFirstRead(ids) {
   const held = [PART1_LABEL, PART2_LABEL].filter((label) => ids.includes(label.id));
   if (held.length) {
     stop(`The first read shows ${held.map((label) => `${label.name} ${label.id}`).join(" and ")}: a lagging read from an earlier part, or the label is really set. Nothing is written. Wait ${MIN_GAP_S / 60} minutes with no label reads and rerun; if it still shows, check the CentralReach screen.`);
+  }
+  if (!EXPECTED_LABELS) {
+    // --cr-id: this read is the resting list and the restore set. An empty list could only be
+    // restored by an empty label POST, which is never sent.
+    if (!ids.length) stop(`The first read of employee ${CONTACT_ID} shows no label, so no restore is possible. Nothing is written.`);
+    console.log(`PASS resting labels of ${CONTACT_ID} read (--cr-id), used as the restore set: [${listText(ids)}]`);
+    return;
   }
   const same = sameSet(ids, EXPECTED_LABELS);
   console.log(`${same ? "PASS" : "FAIL"} first read equals the expected resting list [${listText(EXPECTED_LABELS)}]${OPTIONS.expect ? " (--expect-labels)" : " (BUILD-PLAN section 4)"}: ${same ? "yes" : "NO"}`);
@@ -683,13 +730,16 @@ function verdict(ctx) {
 // ---- Dry run ----
 function dryRun() {
   const part = OPTIONS.part;
-  console.log(`DRY RUN: no settings loaded, no network call, no file written. Contact ${CONTACT_ID} (${CONTACT_KIND}, allow-listed).`);
+  const crId = OPTIONS.crId !== null;
+  console.log(`DRY RUN: no settings loaded, no network call, no file written. Contact ${CONTACT_ID} (${CONTACT_KIND}, ${crId ? "--cr-id: a real run binds it to this run's records, then confirms it as a test record before any other call on it" : "-"}).`);
   console.log(`Call cap ${MAX_CALLS} (${RESTORE_RESERVE} kept for a restore); run-time cap ${MAX_RUN_MS / 60000} min (+${RESTORE_GRACE_MS / 60000} min for a restore).`);
   console.log(`Restore file: ${RESTORE_FILE(CONTACT_ID)} (${restoreFileExists() ? "EXISTS: a real run refuses until --restore --run clears it" : "absent"})`);
   const found = loadState();
   const gapText = runState.lastLabelCallAt === null ? "no last label call recorded" : `last label call ${((Date.now() - runState.lastLabelCallAt) / 1000).toFixed(0)} s ago; a real run refuses under ${MIN_GAP_S} s`;
   console.log(`State file: ${STATE_FILE(CONTACT_ID)} (${found ? gapText : "absent"})`);
-  console.log(`Expected resting list: [${listText(EXPECTED_LABELS)}]${OPTIONS.expect ? " (--expect-labels)" : " (BUILD-PLAN section 4, 2026-11-20)"}`);
+  if (EXPECTED_LABELS) console.log(`Expected resting list: [${listText(EXPECTED_LABELS)}]${OPTIONS.expect ? " (--expect-labels)" : " (BUILD-PLAN section 4, 2026-11-20)"}`);
+  else console.log("Expected resting list: read from the employee after the test-record check (--cr-id); that read is the restore set.");
+  const firstReadRule = EXPECTED_LABELS ? "Refuses unless it equals the expected resting list" : "It is the resting list (--cr-id): refuses if it holds School or Clinic or no label";
   const rounds = ROUND_OFFSETS_S.map((s) => `+${s}`).join(", ");
   const kinds = VARIANTS.map((v) => `"${VARIANT_TEXT[v]}"`).join(", then ");
   const line = (calls, text) => console.log(`  ${calls.padEnd(6)} ${text}`);
@@ -700,7 +750,7 @@ function dryRun() {
   if (part === "1") {
     console.log(`  -- Part 1: API write of ${PART1_LABEL.name} ${PART1_LABEL.id}`);
     line("1", `GET ${CATALOG_PATH}: ${PART1_LABEL.name} must be in the live catalog (no label is created)`);
-    line("1", `GET ${LABELS_PATH} (plain): the original list, also the prime read. Refuses unless it equals the expected resting list (so never with School or Clinic).`);
+    line("1", `GET ${LABELS_PATH} (plain): the original list, also the prime read. ${firstReadRule}${EXPECTED_LABELS ? " (so never with School or Clinic)" : ""}.`);
     line("-", "write the restore file (mode 600)");
     line("1", `POST ${LABELS_PATH}: the original list + ${PART1_LABEL.id}`);
     line("3-12", `reads at ${rounds} s after the POST: ${kinds}; a kind stops once it shows the label, the rounds stop once the plain read shows it`);
@@ -709,7 +759,7 @@ function dryRun() {
     console.log("  Part 1: 10 to 21 calls; about 1 to 10 min, no clicks.");
   } else {
     console.log(`  -- Part 2: hand-add ${PART2_LABEL.name} ${PART2_LABEL.id} on the CentralReach screen`);
-    line("1", `GET ${LABELS_PATH} (plain): the original list and the prime read. Refuses unless it equals the expected resting list.`);
+    line("1", `GET ${LABELS_PATH} (plain): the original list and the prime read. ${firstReadRule}.`);
     line("-", "write the restore file (mode 600)");
     line("-", `PROMPT 1: Zeke adds "${PART2_LABEL.name}" on employee ${CONTACT_ID}, saves, presses Enter within 60 s (waits up to ${ENTER_WAIT_MS / 60000} min)`);
     line("3-12", `reads at ${rounds} s after Enter, as in Part 1`);
@@ -726,6 +776,7 @@ function dryRun() {
 const ctx = { original: null, restoreFile: null, writeSent: false, dirty: false, restoreTried: false, restore: null, p1: null, p2: null, live: null, stopped: null };
 
 async function realRun() {
+  RUN_BINDING = bindToRun(); // before any setting is loaded or any call is made
   SETTINGS = loadSettings();
   BASE = SETTINGS.CR_BASE_URL.replace(/\/+$/, "");
   loadState(); // so a label call's timestamp update keeps a saved Part 1 result

@@ -1,0 +1,120 @@
+// E2E run sheet checks (spec E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md section 6): one row per worker run
+// for a LIST of HubSpot record IDs, with the path proof of each record.
+// Read-only. `create-test-records.mjs --e2e-status <CHECK>` fills the three `let` lines below
+// (record IDs, `since`, and each record's edit time from sandbox-rounds/e2e-pushes.json), writes the
+// result to $TMPDIR/e2e-<CHECK>.kql and prints the command, the same read-only form as the other files:
+//   az monitor app-insights query --app df1c0c8f-12fe-41b7-a022-e3e5f1989f2e --offset 6h --analytics-query @<file> -o json --query "tables[0].rows"
+//
+// Columns: record, runTime, source, outcome, gate, reasonCode (the skip / error code), crCalls (the
+// call names and statuses), warnings (mapper warning codes logged by the same invocation), attempt
+// (the retry number), changedFields, pathProof, webhookHttp, operation. pathProof is "WEBHOOK ARRIVAL n min after
+// the edit" when a "HubSpot webhook accepted." line for the record came at or after its edit time
+// (blank edit time: the first arrival in the window), else "no arrival". The webhook path is proven by
+// an arrival within 15 minutes of the edit; the poller path by a run with source intakePoller or
+// dailySweep (Case) or employeePoller (BCBA, BT/RBT) and no arrival (run sheet section 1, "Path proof").
+// 12/02 Zeke: a backup create of an unlinked Case (intakePoller or dailySweep) comes only once the Case's
+// entered_in_centralreach_at (else hs_lastmodifieddate) is CASE_BACKUP_CREATE_WAIT_MINUTES old: one run with
+// operation create, outcome success. A backup message before that shows outcome skipped, reasonCode
+// backup_create_not_due, and no CentralReach call. `operation` (create | update | none) is the last column.
+//
+// WEBHOOK HTTP STATUS (spec section 7, WH-503). The webhook logs a line with the record ID only when
+// it answers 202 ("HubSpot webhook accepted.") or 500 ("HubSpot webhook enqueue failed."). Each such
+// line is matched to its `requests` row (function hubspotWebhook, same role instance, the line inside
+// the request's time span) for the HTTP status. webhookHttp on a run is the record's last webhook
+// arrival within webhookLookback before the run's summary line (a retried 202 after WH-503 shows
+// here). A 503 (MISSING_WEBHOOK_SECRET, also INVALID_PORTAL_CONFIG or MISSING_SERVICE_BUS), 401, 400
+// or 405 answer logs nothing and has no run: each one in the window is its own row at the end, with
+// record "none: webhook answer only" and its HTTP status, for every record (the request holds no
+// record ID). Requests are not sampled (host.json excludedTypes "Request").
+//
+// How the app logs (as record-timeline.kql and run-summary.kql): each line of a console call is its
+// own `traces` row (Category Host.Function.Console); the lines of one call are rebuilt per process.
+let recordIds = dynamic(["REPLACE_WITH_HUBSPOT_RECORD_IDS"]);
+let since = 6h;
+let editTimes = dynamic({});
+let webhookLookback = 15m;
+let kv = (t: string, k: string) {
+    coalesce(extract(strcat(@"\b", k, @": '([^']*)'"), 1, t),
+        extract(strcat(@"\b", k, @": ""([^""]*)"""), 1, t))
+};
+let calls = traces
+    | where timestamp > ago(since)
+    | where tostring(customDimensions.Category) == "Host.Function.Console"
+        or tostring(customDimensions.Category) endswith ".User"
+    | extend proc = strcat(cloud_RoleInstance, "/", tostring(customDimensions.ProcessId)),
+        line = trim_start(@"\s+", message)
+    | extend isPart = line == "}" or line matches regex @"^[A-Za-z_$][\w$]*: ['""`]"
+    | order by proc asc, timestamp asc, itemId asc
+    | extend callNo = row_cumsum(iff(isPart and proc == prev(proc), 0, 1))
+    | summarize callTime = min(timestamp), header = take_anyif(line, not(isPart)), parts = make_list(line),
+        roleInstance = take_any(cloud_RoleInstance)
+        by proc, callNo
+    | extend text = strcat_array(parts, "\n"),
+        logMessage = extract(@"(?s)^(.*?)\s*(?:\{.*)?$", 1, header)
+    | extend inv = kv(text, "invocationId"),
+        record = coalesce(kv(text, "recordId"), kv(text, "dealId"), kv(text, "contactId"))
+    | where record in (recordIds);
+let warnings = calls
+    | where logMessage in ("Client payload mapper warning.", "Client metadata mapper warning.", "Employee mapping warnings.")
+    | extend codes = coalesce(kv(text, "code"), kv(text, "warningCodes"), extract(@"warningCodes: \[([^\]]*)\]", 1, text))
+    | summarize warnings = make_set(codes) by record, inv;
+let proof = calls
+    | where logMessage == "HubSpot webhook accepted."
+    | extend editTime = todatetime(editTimes[record])
+    | where isnull(editTime) or callTime >= editTime
+    | summarize firstArrival = min(callTime), editTime = take_any(editTime) by record
+    | extend pathProof = strcat("WEBHOOK ARRIVAL ", iff(isnull(editTime), "(no edit time)",
+        strcat(tostring(round((firstArrival - editTime) / 1m, 1)), " min after the edit")));
+// ---- Webhook HTTP status ----
+let webhookRequests = requests
+    | where timestamp > ago(since)
+    | where name has "hubspotWebhook" or operation_Name has "hubspotWebhook"
+    | project reqStart = timestamp, reqEnd = timestamp + duration * 1ms, resultCode = tostring(resultCode),
+        roleInstance = cloud_RoleInstance;
+let arrivals = calls
+    | where logMessage in ("HubSpot webhook accepted.", "HubSpot webhook enqueue failed.")
+    | project record, arrivalTime = callTime, roleInstance, logMessage;
+let arrivalCodes = arrivals
+    | join kind=inner webhookRequests on roleInstance
+    | where arrivalTime between ((reqStart - 2s) .. (reqEnd + 2s))
+    | extend gap = abs(datetime_diff("millisecond", reqEnd, arrivalTime))
+    | summarize arg_min(gap, resultCode, reqStart) by record, arrivalTime, roleInstance;
+let arrivalStatus = arrivals
+    | join kind=leftouter arrivalCodes on record, arrivalTime, roleInstance
+    | extend httpStatus = case(isnotempty(resultCode), strcat("HTTP ", resultCode),
+        logMessage == "HubSpot webhook accepted.", "HTTP 202 (from the log line; no request row matched)",
+        "HTTP 500 (from the log line; no request row matched)")
+    | project record, arrivalTime, httpStatus;
+let runs = calls
+    | where logMessage == "Sync run summary.";
+let runWebhook = runs
+    | project record, callTime
+    | join kind=inner arrivalStatus on record
+    | where arrivalTime <= callTime and arrivalTime > callTime - webhookLookback
+    | summarize arg_max(arrivalTime, httpStatus) by record, callTime
+    | project record, callTime, webhookHttp = strcat(httpStatus, " at ", format_datetime(arrivalTime, "HH:mm:ss"),
+        " (", tostring(round((callTime - arrivalTime) / 1m, 1)), " min before the run)");
+let runRows = runs
+    | extend source = kv(text, "source"), outcome = kv(text, "outcome"), gate = kv(text, "gate"),
+        reasonCode = kv(text, "reasonCode"), crCalls = kv(text, "crCalls"), attempt = kv(text, "attempt"),
+        changedFields = kv(text, "changedFieldNames"), operation = kv(text, "operation")
+    | join kind=leftouter warnings on record, inv
+    | join kind=leftouter proof on record
+    | join kind=leftouter runWebhook on record, callTime
+    | project record, runTime = callTime, source, outcome, gate, reasonCode, crCalls, warnings, attempt, changedFields,
+        pathProof = iff(isempty(pathProof), "no arrival", pathProof),
+        webhookHttp = iff(isempty(webhookHttp),
+            strcat("no webhook arrival in the ", tostring(webhookLookback / 1m), " min before the run"), webhookHttp),
+        operation;
+// Webhook answers with no record line (503, 401, 400, 405): no run follows them.
+let answersWithoutRecord = webhookRequests
+    | where resultCode != "202"
+    | join kind=leftanti (arrivalCodes | project reqStart, roleInstance) on reqStart, roleInstance
+    | project record = "none: webhook answer only", runTime = reqStart, source = "hubspotWebhook (no run)",
+        outcome = "", gate = "",
+        reasonCode = iff(resultCode == "503", "MISSING_WEBHOOK_SECRET, INVALID_PORTAL_CONFIG or MISSING_SERVICE_BUS (not logged)", ""),
+        crCalls = "", warnings = dynamic(null), attempt = "", changedFields = "",
+        pathProof = "no record ID: the webhook logs none for this answer", webhookHttp = strcat("HTTP ", resultCode),
+        operation = "";
+union runRows, answersWithoutRecord
+| order by record asc, runTime asc
