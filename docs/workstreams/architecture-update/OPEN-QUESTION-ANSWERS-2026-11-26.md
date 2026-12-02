@@ -224,3 +224,13 @@ Choice: Add the checked IDs and exact names to the guide insert
 ## Code changes these answers imply (none built)
 
 A10 (stop the poller creating Cases), B9 (never clear a blank personal email), D1 (IA stage labels), D4 (Paused label), D3 (Discharged label, after the review with Danny), D31 (BT/RBT primary email from the Contact, after the production check), O4 (labels to be added become requirements), and the BT/RBT header label 1131825 already listed.
+
+## Conflicts resolved by Zeke (2026-12-02)
+
+Asked because the choice and the note disagreed on three answers. His rulings:
+
+| Cards | Ruling | Effect |
+|---|---|---|
+| A2, A21 (per-BT hours) | **Not mapped.** There are no separate per-BT hour fields. Only the two existing mappings stay: Total Assigned Hours (97153) from the two BT/RBT work schedule hours, and Approved Auth Hours from the approved CPT codes field. | No code change. Replaces the A2 choice "Map them to new CentralReach fields". |
+| D14, D15 (employee External System ID) | **HubSpot is the source.** Create sends the HubSpot record ID (`hs_object_id`) as a temporary External System ID. When United Care has the Workday ID they enter `workday_id` in HubSpot and replace the value on the CentralReach profile. Nothing is written back from CentralReach to HubSpot `external_system_id`. | No code change. Replaces the D14 choice "Make CentralReach the source". |
+| D16, D25 (BCBA work email) | **Use `ucaba_email_address`** as the BCBA Primary Email source. | Code change needed (built today on `email`); existing BCBAs need that property filled. Replaces the D16 choice "Email holds the work address: keep it". |

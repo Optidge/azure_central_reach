@@ -22,7 +22,8 @@
   "guide_question": "Q-048",
   "requirement_ids": [
    "CASE-F-063"
-  ]
+  ],
+  "resolution_2026_12_02": "Not mapped: no separate per-BT hour fields; only Total Assigned Hours and Approved Auth Hours stay."
  },
  "A3": {
   "choice": "Yes, confirmed as built",
@@ -130,7 +131,8 @@
   "guide_question": "Q-048",
   "requirement_ids": [
    "CASE-F-063"
-  ]
+  ],
+  "resolution_2026_12_02": "Not mapped: no separate per-BT hour fields; only Total Assigned Hours and Approved Auth Hours stay."
  },
  "A22": {
   "choice": "Yes, confirmed as built",
@@ -368,7 +370,8 @@
    "BCBA-F-028",
    "BT-F-021",
    "ALL-R-007"
-  ]
+  ],
+  "resolution_2026_12_02": "HubSpot is the source: hs_object_id as temporary External System ID on create; Workday ID entered in HubSpot and replaced on the CentralReach profile; no write-back to external_system_id."
  },
  "D15": {
   "choice": "",
@@ -383,7 +386,8 @@
    "BCBA-F-028",
    "BT-F-021",
    "ALL-R-007"
-  ]
+  ],
+  "resolution_2026_12_02": "HubSpot is the source: hs_object_id as temporary External System ID on create; Workday ID entered in HubSpot and replaced on the CentralReach profile; no write-back to external_system_id."
  },
  "D16": {
   "choice": "Email holds the work address: keep it",
@@ -396,7 +400,8 @@
   "requirement_ids": [
    "BCBA-F-005",
    "BCBA-F-024"
-  ]
+  ],
+  "resolution_2026_12_02": "Use ucaba_email_address as the BCBA Primary Email source (code change needed)."
  },
  "D17": {
   "choice": "",
@@ -447,7 +452,8 @@
   "requirement_ids": [
    "BCBA-F-005",
    "BCBA-F-024"
-  ]
+  ],
+  "resolution_2026_12_02": "Use ucaba_email_address as the BCBA Primary Email source (code change needed)."
  },
  "D27": {
   "choice": "The home state: state_home (as built)",
