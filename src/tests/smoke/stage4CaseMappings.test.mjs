@@ -23,7 +23,8 @@ function mapCase(properties, inputs = {}) {
   return buildClientMetadata({
     deal: {
       id: "9001",
-      properties: { hs_object_id: "9001", ...properties }
+      // case_status is set (12/04 rule 6: a blank one adds its own stage-label warning).
+      properties: { hs_object_id: "9001", case_status: "Warm", ...properties }
     },
     portalId: PORTAL,
     careCoordinator: READY_COORDINATOR,

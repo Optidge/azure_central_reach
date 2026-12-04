@@ -21,11 +21,13 @@
 //       one token; per record: lookup, test-record check, contact, labels (fresh read), metadata,
 //       compared with expected(set, record, step); `unmapped` checks run --unmapped save / compare.
 //   node scripts/sandbox/check-cr-record.mjs --e2e-workday-check      SU-9: no CR employee holds the Workday values the update steps set
+//       (12/04: as an External System ID, the older employees' form, or in field 148668 of a CR employee this run recorded)
 //   node scripts/sandbox/check-cr-record.mjs --round N --record bt1|bt2|bcba|case [--step <step>] [--keys]
-//       [--cr-id <id>] [--workday-id <7 digits>] [--unmapped save|compare]
+//       [--cr-id <id>] [--unmapped save|compare]
 //       One record. An E2E round (3, 6, 8, 10) takes any step of the plan module (create, u1 or a
-//       push ID); a legacy round (1, 2, 4) takes create only. --workday-id looks the employee up by a
-//       Workday ID instead (after the update steps replace the temporary External System ID).
+//       push ID); a legacy round (1, 2, 4) takes create only. 12/04 (rule 2): an employee is always looked up by
+//       External System ID = its HubSpot record ID; its Workday ID is read from field 148668 (the B2 / T2 148668 rows).
+//       --workday-id is removed.
 //   node scripts/sandbox/check-cr-record.mjs --fresh-label-read [--run] [--cr-id <id>]   row R6-1
 // --unmapped save | compare (UW-1, UW-2; risk N1): baselines of the keys the integration does not map,
 // shapes and short SHA-256 only, mode-600 file in the OS temp folder; prints the SSN shape line (UW-3).
@@ -405,7 +407,8 @@ const freshLabels = (crId) => crGet(`/contacts/${crId}/labels?_t=${Date.now()}`,
 
 // Lookup, test-record check, reads, compare. `rows` is a function of nothing (already built) or null
 // (unmapped save only). Returns false when the record is not confirmed (nothing compared).
-async function checkRecord({ kind, hsId, externalId, workdayLookup, crIdOverride, rows, unmapped, where, showKeys = false }) {
+// 12/04 (rule 2): externalId is the HubSpot record ID (P.externalIdOf); no Workday-ID lookup any more.
+async function checkRecord({ kind, hsId, externalId, crIdOverride, rows, unmapped, where, showKeys = false }) {
   const lookup = await crGet(`/contacts/${kind}/byExternalSystemId?ExternalSystemId=${encodeURIComponent(externalId)}`, `/contacts/${kind}/byExternalSystemId`);
   const lookedUpId = /^\d+$/.test(String(lookup?.contact?.contactId ?? "")) ? String(lookup.contact.contactId) : null;
   const crId = crIdOverride || lookedUpId;
@@ -416,7 +419,7 @@ async function checkRecord({ kind, hsId, externalId, workdayLookup, crIdOverride
   }
   // S4: the lookup hit is decided BEFORE the contact GET: a --cr-id the lookup does not return is never read.
   if (lookedUpId === null || lookedUpId !== crId) {
-    report("FAIL", "test-record", `CR ${crId} is not the record the External System ID lookup returns${workdayLookup ? " (Workday ID lookup)" : ""}: not read, nothing compared, no value printed`, at);
+    report("FAIL", "test-record", `CR ${crId} is not the record the External System ID lookup returns: not read, nothing compared, no value printed`, at);
     return false;
   }
   touched.add(`cr:${crId}`);
@@ -431,7 +434,7 @@ async function checkRecord({ kind, hsId, externalId, workdayLookup, crIdOverride
   const hasMarker = String(lastName?.value ?? "").includes(TEST_MARKER);
   if (!lookupHit || !hasMarker) {
     report("FAIL", "test-record", !lookupHit
-      ? `CR ${crId} is not the record the External System ID lookup returns${workdayLookup ? " (Workday ID lookup)" : ""}: not confirmed as a test record; nothing compared, no value printed`
+      ? `CR ${crId} is not the record the External System ID lookup returns: not confirmed as a test record; nothing compared, no value printed`
       : `the External System ID lookup found a CR ${kind} without the "${TEST_MARKER}" marker: not a confirmed test record; nothing compared, no value printed`, at);
     return false;
   }
@@ -496,6 +499,7 @@ async function e2eCheck(checkId) {
   const held = readRoundJson("e2e-hubspot-state.json") ?? {};
   const hubspotStateOf = (setId) => Object.fromEntries(Object.entries(held).filter(([k]) => k.startsWith(`${setId}.`)).map(([k, v]) => [k.split(".")[1], v]));
   console.log(`\nCheck ${checkId} (step ${check.step}). Read-only GETs.`);
+  const failsBefore = counts.FAIL;
   await openSession();
   const unmappedFor = (r) => (check.unmapped && (check.unmappedRecords ?? check.records).some((u) => u.set === r.set && u.record === r.record) ? check.unmapped : null);
   for (const r of check.records) {
@@ -510,7 +514,7 @@ async function e2eCheck(checkId) {
       const externalId = P.externalIdOf(r.set, r.record, hsId, check.step);
       const rows = check.unmapped === "save" ? null : P.expected(r.set, r.record, check.step,
         { roundFile, ids: roundFile.ids, resolved: logCtx.resolved, applied: logCtx.applied, hubspotState: hubspotStateOf(r.set) });
-      await checkRecord({ kind: KIND[r.record], hsId, externalId, workdayLookup: externalId !== hsId, rows, unmapped: unmappedFor(r), where });
+      await checkRecord({ kind: KIND[r.record], hsId, externalId, rows, unmapped: unmappedFor(r), where });
       continue;
     }
     // Hand-made records: by their HubSpot ID (the External System ID of a create), expected absent or present.
@@ -521,7 +525,7 @@ async function e2eCheck(checkId) {
     if (!hsId) { report("SKIP", key, "no saved HubSpot ID", where); continue; }
     touched.add(`hs:${hsId}`);
     const kind = object === "deal" ? "client" : "employee";
-    const esid = r.cr.startsWith("workday:") ? r.cr.slice(8) : hsId;
+    const esid = hsId; // 12/04 (rule 2): the HubSpot record ID; the old `workday:` lookup is removed
     const lookup = await crGet(`/contacts/${kind}/byExternalSystemId?ExternalSystemId=${encodeURIComponent(esid)}`, `/contacts/${kind}/byExternalSystemId`);
     const crId = /^\d+$/.test(String(lookup?.contact?.contactId ?? "")) ? String(lookup.contact.contactId) : null;
     if (r.cr === "absent") report(crId ? "FAIL" : "PASS", P.HANDMADE[key]?.row ?? key, `lookup by HubSpot ID: expected none actual ${crId ? `cr:${crId} (stop rule 1)` : "none"}`, `${where} hs:${hsId}`);
@@ -531,7 +535,7 @@ async function e2eCheck(checkId) {
       const root = contact?.contact && typeof contact.contact === "object" ? contact : { contact };
       const marker = String(findField(root, "lastName")?.value ?? "").includes(TEST_MARKER);
       report(crId && marker ? "PASS" : "FAIL", P.HANDMADE[key]?.row ?? key,
-        `lookup by ${r.cr.startsWith("workday:") ? `Workday ID ${esid}` : "HubSpot ID"}: expected one test employee actual ${crId ? `cr:${crId}${marker ? "" : " (no Azure Test marker)"}` : "none"}`, `${where} hs:${hsId}`);
+        `lookup by HubSpot ID: expected one test employee actual ${crId ? `cr:${crId}${marker ? "" : " (no Azure Test marker)"}` : "none"}`, `${where} hs:${hsId}`);
       // M5 blanks: CR keeps the primary email (kept = the record's original email; record first, Zeke 2026-11-25); Meta cleared.
       if (crId && marker && r.expect) {
         const row = P.HANDMADE[key]?.row ?? key;
@@ -552,9 +556,27 @@ async function e2eCheck(checkId) {
       }
     }
   }
+  // Last-fix review (a): the CentralReach result of this check, recorded locally next to the HubSpot one (the run-order
+  // guard needs E3-NYW PASS from both). A local file only; no CentralReach write.
+  recordCheck(checkId, counts.FAIL === failsBefore);
+}
+
+function recordCheck(checkId, pass) {
+  const checks = readRoundJson(P.E2E_CHECKS_FILE) ?? {};
+  checks[checkId] = { ...(checks[checkId] ?? {}), centralReach: { pass, at: new Date().toISOString() } };
+  mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
+  writeFileSync(resolve(ROUNDS_DIR, P.E2E_CHECKS_FILE), JSON.stringify(checks, null, 2));
 }
 
 // ---- --e2e-workday-check (spec 5.3, SU-9) ----
+// 12/04 (rule 2): a Workday ID now lives in CentralReach employee field 148668; older employees still hold theirs as the
+// External System ID. SU-9 checks both places CentralReach can be read in, GET only:
+//   (a) the External System ID lookup of each value (an older employee holding it);
+//   (b) field 148668 of every CR employee this run recorded (e2e-hubspot-state.json, written by --e2e-status): FAIL when
+//       one holds a planned value that is not the one planned for that record.
+// A CR employee holding a value only in 148668 with no record of this run cannot be found: no CentralReach search by a
+// metadata field is known (NOT PROVEN); the SU-9 file records that scope.
+const WORKDAY_FIELD = 148668;
 async function workdayCheck() {
   await openSession();
   const held = {};
@@ -562,15 +584,33 @@ async function workdayCheck() {
     const lookup = await crGet(`/contacts/employee/byExternalSystemId?ExternalSystemId=${encodeURIComponent(value)}`, "/contacts/employee/byExternalSystemId");
     const crId = /^\d+$/.test(String(lookup?.contact?.contactId ?? "")) ? String(lookup.contact.contactId) : null;
     if (crId) held[value] = crId;
-    report(crId ? "FAIL" : "PASS", "SU-9", crId ? `${value}: held by cr:${crId}` : `${value}: No CR employee holds it`);
+    report(crId ? "FAIL" : "PASS", "SU-9", crId ? `${value}: held as External System ID by cr:${crId}` : `${value}: no CR employee holds it as External System ID`);
   }
-  // S3: create-test-records.mjs refuses every workday_id write unless this record shows today's PASS.
-  const record = { at: new Date().toISOString(), pass: Object.keys(held).length === 0, values: [...P.SU9_WORKDAY_VALUES], held };
+  // (b) 148668 of this run's own CR employees (IDs recorded for the run's records; never 5338681 / 5384589).
+  const planned = Object.fromEntries(P.SETS.flatMap((set) => Object.entries(set.workday).map(([record, value]) => [`${set.id}.${record}`, value])));
+  const state = readRoundJson("e2e-hubspot-state.json") ?? {};
+  let read = 0;
+  for (const [key, st] of Object.entries(state)) {
+    const crId = String(st?.crId ?? "");
+    const isEmployee = /\.(bcba|bcba2|bt1|bt2)$/.test(key) || ["bcba", "bt"].includes(P.HANDMADE[key.replace(/^HM\./, "")]?.object);
+    if (!isEmployee || !/^\d+$/.test(crId) || P.NEVER_TOUCH_CR_IDS.includes(crId)) continue;
+    read += 1;
+    const metadata = readMetadata(await crGet(`/contacts/${crId}/metadata`, "/contacts/{id}/metadata"));
+    const value = String(metadata?.get(WORKDAY_FIELD) ?? "").trim();
+    const conflict = value && P.SU9_WORKDAY_VALUES.includes(value) && planned[key] !== value;
+    if (conflict) held[value] = crId;
+    report(conflict ? "FAIL" : "PASS", "SU-9", `${key} cr:${crId} field ${WORKDAY_FIELD}: ${!metadata ? "metadata not read" : conflict ? `holds ${value}, planned for another record` : "no other record's planned value"}`);
+  }
+  console.log(`NOTE SU-9: ${read} CR employee(s) of this run read for field ${WORKDAY_FIELD}. A value held only in ${WORKDAY_FIELD} by a CR employee ` +
+    "outside this run cannot be searched (NOT PROVEN that CentralReach can search a metadata field).");
+  // S3: create-test-records.mjs refuses every workday_id write (and HM-DUPWD's create) unless this record shows today's PASS.
+  const record = { at: new Date().toISOString(), pass: Object.keys(held).length === 0, values: [...P.SU9_WORKDAY_VALUES], held,
+    scope: ["externalSystemId lookup", `field ${WORKDAY_FIELD} of this run's CR employees (${read})`] };
   mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
   writeFileSync(resolve(ROUNDS_DIR, P.SU9_FILE), JSON.stringify(record, null, 2));
   if (!record.pass) {
     console.log(`STOP (ruling d): ${Object.keys(held).join(", ")} already held in CentralReach. The client: "Just start a new test if there are any duplicate Workday IDs." ` +
-      "Give a new 7-digit value for each in scripts/sandbox/e2e-plan.mjs (SETS workday / the push values), then rerun --e2e-workday-check. No workday_id write runs until it passes.");
+      "Give a new value (7 digits starting 1 or 2) for each in scripts/sandbox/e2e-plan.mjs (SETS workday / the push values), then rerun --e2e-workday-check. No workday_id write runs until it passes.");
   }
 }
 
@@ -587,13 +627,12 @@ async function oneRecord(args, argValue) {
   const recordName = argValue("--record");
   const step = argValue("--step") || "create";
   const crIdOverride = argValue("--cr-id");
-  const workdayIdOverride = argValue("--workday-id");
   const unmapped = argValue("--unmapped");
   if (!Number.isInteger(round) || round < 1 || round > 99 || !["bt1", "bt2", "bcba", "case"].includes(recordName)) throw new Error("Give --round N (1 to 99) and --record bt1|bt2|bcba|case.");
   if (args.includes("--unmapped") && !["save", "compare"].includes(unmapped)) throw new Error("--unmapped is save or compare.");
   if (crIdOverride !== undefined && !/^\d+$/.test(crIdOverride)) throw new Error("--cr-id must be digits.");
   if (P.NEVER_TOUCH_CR_IDS.includes(crIdOverride)) throw new Error(`CR ${crIdOverride} is a test record from before today: never touched (Zeke 2026-11-25).`);
-  if (args.includes("--workday-id") && (recordName === "case" || !/^\d{7}$/.test(workdayIdOverride ?? ""))) throw new Error("--workday-id needs a 7-digit value and --record bt1, bt2 or bcba.");
+  if (args.includes("--workday-id")) throw new Error("--workday-id is removed (12/04 rule 2): the External System ID is the HubSpot record ID; the Workday ID is read from field 148668.");
   const set = P.setByRound(round);
   // S4: legacy rounds (1, 2, 4) hold records from before today: never read (fresh records only).
   if (!set) throw new Error(`Round ${round} is not an E2E set (${P.E2E_ROUNDS.join(", ")}): legacy rounds are refused (fresh records only).`);
@@ -602,16 +641,15 @@ async function oneRecord(args, argValue) {
   const record = recordName === "case" ? "deal" : recordName;
   const hsId = roundFile.ids?.[record];
   if (!hsId) throw new Error(`round-${round}.json has no HubSpot ID for ${recordName}.`);
-  const workdayId = record === "deal" ? "" : String(workdayIdOverride ?? roundFile.workdayIds?.[record] ?? "").trim();
-  const externalId = set && !workdayIdOverride ? P.externalIdOf(set.id, record, hsId, step) : workdayId || hsId;
+  const externalId = set ? P.externalIdOf(set.id, record, hsId, step) : hsId; // 12/04 (rule 2): always the HubSpot record ID
   const logCtx = P.pushLogContext(readRoundJson("e2e-pushes.json"));
   const rows = unmapped ? null : set
     ? P.expected(set.id, record, step, { roundFile, ids: roundFile.ids, resolved: logCtx.resolved, applied: logCtx.applied })
-    : P.expectedLegacy(round, record, { roundFile, workdayId });
+    : P.expectedLegacy(round, record, { roundFile });
   console.log(`Round ${round}${set ? ` (${set.id})` : " (legacy)"}, ${recordName} (HubSpot ${hsId}), step ${step}. External System ID expected: ${externalId}. Read-only GETs.`);
   touched.add(`hs:${hsId}`);
   await openSession();
-  await checkRecord({ kind: KIND[record], hsId, externalId, workdayLookup: externalId !== hsId, crIdOverride, rows, unmapped,
+  await checkRecord({ kind: KIND[record], hsId, externalId, crIdOverride, rows, unmapped,
     where: `${set?.id ?? `R${round}`}/${record}`, showKeys: args.includes("--keys") });
 }
 

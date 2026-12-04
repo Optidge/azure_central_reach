@@ -210,7 +210,7 @@ export async function readGradPermitSupervisors({
 // 131308 or 136052 when the mapper leaves it out (a Grad Permit holder with no supervisor, a
 // nameless BCBA, the mixed-holder Case of item 9 rule 7, or no supervising BCBA and a blank typed
 // supplier); 138851 when the Care Coordinator is not ready (C10: owner not read, or an owner with
-// no name or email; 12/04: no owner or a deactivated one is a clear, not left out). `deal` is the
+// no name or email, or no owner returned for the ID; a blank owner ID is a clear). `deal` is the
 // Case the mapper is given, for the typed supplier; `careCoordinator` is the owner the mapper is
 // given (readCareCoordinatorOwner).
 export function omitFieldIdsFor({ base = [], staffNames, deal, careCoordinator }) {

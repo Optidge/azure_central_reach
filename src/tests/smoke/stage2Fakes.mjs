@@ -6,6 +6,7 @@
 import axios from "axios";
 import { CENTRAL_REACH_SENDABLE_LABEL_IDS } from "../../constants/centralReach.mjs";
 import { createCentralReachClient } from "../../lib/centralReachClient.mjs";
+import { OWNER_NOT_FOUND } from "../../lib/hubspotClient.mjs";
 
 export const SANDBOX_PORTAL = "52311591";
 export const PRODUCTION_PORTAL = "50317927";
@@ -118,8 +119,9 @@ export function answersLikeHubSpot(read) {
   return async (id, type, names) => hubspotAnswer(await read(id, type, names), names);
 }
 
-// Q-054: the owners API (getOwnerById). An owner ID in `owners` answers that owner; any other ID
-// answers null, as a 404 does. A blank ID answers null with no call, as the real reader does.
+// Q-054: the owners API (getOwnerById). An owner ID in `owners` answers that owner (active or
+// archived); any other ID answers OWNER_NOT_FOUND, as a 404 on both the plain and the archived GET
+// does (12/04). A blank ID answers null with no call, as the real reader does.
 export const FAKE_OWNER_ID = "9001";
 export const FAKE_OWNER = Object.freeze({
   firstName: "Casey",
@@ -134,7 +136,7 @@ export function fakeOwners(owners = { [FAKE_OWNER_ID]: FAKE_OWNER }) {
       return null;
     }
     calls.push(id);
-    return owners[id] ?? null;
+    return owners[id] ?? OWNER_NOT_FOUND;
   };
   return { calls, getOwnerById };
 }

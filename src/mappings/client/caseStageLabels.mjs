@@ -13,13 +13,27 @@
 //      group is set to what the stage calls for: the group's other labels are removed (they are
 //      in the Case's managed list), the called-for ones are added. Moving back, skipping a stage
 //      and reactivating need no special case.
-//   2. The main label (Active Client / In-Active Client) still comes from `case_status` alone, in
-//      buildClientMetadata.mjs. This file never sends it.
+//   2. The main label (Active Client / In-Active Client) still comes from `case_status`, in
+//      buildClientMetadata.mjs, except on the two stages of rule 7. This file never sends it;
+//      it only names the `case_status` a rule-7 stage forces (mainCaseStatus).
 //   3. A stage in the table below sends its labels with the main label: the IA stages also send
 //      Active Client IA; the four Ongoing child stages also send Ongoing (the middle level).
 //   4. A stage not in the table (no workbook label yet, e.g. Restaffing-BT to be Replaced) sends
 //      no stage label, so every stage-group label is removed. Adding a stage is one line below.
 //   5. The four Cleanup stages (CASE_EXCLUDED_STAGE_IDS) are skipped before any mapping, as before.
+//   6. A blank `case_status` (missing, empty, whitespace; Zeke 12/04): neither the main labels
+//      (Active Client, In-Active Client) nor the 15-ID stage-label group are managed in that sync.
+//      None of them is sent and none is removed: a label of either the client already holds (put
+//      there by staff or an earlier sync) stays, so a stage label never loses its main label. The
+//      warning case_status_blank_stage_labels_skipped is logged. Both are managed again from the
+//      first sync with `case_status` set (buildClientMetadata.mjs builds the managed list).
+//   7. Paused and Discharged (Zeke 12/04: "do what Sara asked in the the meta data sheet"; Sara's
+//      workbook rows CL-24 and CL-22 put both under In-Active Client, and the Requirements Doc
+//      says a paused or discharged client has Active Client removed): on these two stages the
+//      main label is In-Active Client, whatever `case_status` says (Warm or Cold), so Active
+//      Client is removed. A Warm `case_status` still logs case_status_stage_mismatch, so the
+//      disagreement stays visible; it no longer changes the labels. Rule 6 comes first: with a
+//      blank `case_status`, nothing is managed on these two stages either.
 //
 // Stage IDs: Client Pipeline, production 50317927 (read 2026-12-04); the sandbox has the same IDs
 // (11/25 review).
@@ -47,8 +61,9 @@ export const CASE_STAGE_LABELS = Object.freeze({
   "1350979584": { caseStatus: WARM, labelIds: [L.ONGOING, L.RESTAFFING_BCBA_NEEDED] }, // Restaffing-BCBA Needed
   "1348616088": { caseStatus: WARM, labelIds: [L.ONGOING, L.REASSESSMENT] }, // Reassessment
   // Under In-Active Client (CL-24, CL-22)
-  "1344955718": { caseStatus: COLD, labelIds: [L.PAUSED] }, // Paused
-  "1315313037": { caseStatus: COLD, labelIds: [L.DISCHARGED] } // Discharged
+  // forcesMainLabel (rule 7): the stage, not case_status, chooses the main label.
+  "1344955718": { caseStatus: COLD, labelIds: [L.PAUSED], forcesMainLabel: true }, // Paused
+  "1315313037": { caseStatus: COLD, labelIds: [L.DISCHARGED], forcesMainLabel: true } // Discharged
 });
 
 // Every label this feature manages: the union of the table. Only these (and the other labels
@@ -58,17 +73,33 @@ export const CASE_STAGE_LABEL_GROUP_IDS = Object.freeze([
 ]);
 
 export const CASE_STATUS_STAGE_MISMATCH = "case_status_stage_mismatch";
+export const CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED = "case_status_blank_stage_labels_skipped";
 
 // The stage labels a Case in `stageId` holds, and a warning when `case_status` does not match the
 // main label the stage's labels sit under. The warning never changes the labels: `case_status`
-// keeps choosing the main label and the stage labels are still sent. It carries the expected
-// status only, never a personal value.
+// keeps choosing the main label and the stage labels are still sent, except on a rule-7 stage,
+// where mainCaseStatus names the `case_status` whose main label the caller sends instead. The
+// warning carries the expected status only, never a personal value.
+// manageGroup: false when `case_status` is blank (rule 6): the caller leaves the main labels and
+// the stage-label group out of the managed list, so none of them is added or removed in that sync.
 export function stageLabelsFor(stageId, caseStatus) {
+  const status = String(caseStatus ?? "").trim();
+  if (!status) {
+    return {
+      manageGroup: false,
+      labelIds: [],
+      warning: {
+        code: CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED,
+        property: "case_status",
+        status: "blank",
+        message: "case_status is blank; the Case main and stage labels are neither sent nor removed until it is set."
+      }
+    };
+  }
   const row = CASE_STAGE_LABELS[String(stageId ?? "").trim()];
   if (!row) {
-    return { labelIds: [], warning: null };
+    return { manageGroup: true, labelIds: [], warning: null };
   }
-  const status = String(caseStatus ?? "").trim();
   const warning =
     status === row.caseStatus
       ? null
@@ -76,7 +107,14 @@ export function stageLabelsFor(stageId, caseStatus) {
           code: CASE_STATUS_STAGE_MISMATCH,
           property: "case_status",
           status: `expected_${row.caseStatus}`,
-          message: "case_status does not match the Case stage; the main label follows case_status."
+          message: row.forcesMainLabel
+            ? "case_status does not match the Case stage; the main label follows the stage."
+            : "case_status does not match the Case stage; the main label follows case_status."
         };
-  return { labelIds: [...row.labelIds], warning };
+  return {
+    manageGroup: true,
+    labelIds: [...row.labelIds],
+    warning,
+    ...(row.forcesMainLabel ? { mainCaseStatus: row.caseStatus } : {})
+  };
 }

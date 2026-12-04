@@ -129,13 +129,25 @@ for (const side of SIDES) {
   });
 
   // 12/04 Zeke (replaces the Q-054 interim "no owner is left out, nothing is cleared").
-  test(`[${side.id}] ${side.label}: no owner or a deactivated one (null) is sent as a blank with no warning, so a value the integration wrote is cleared`, () => {
+  test(`[${side.id}] ${side.label}: no owner (null, a blank hubspot_owner_id) is sent as a blank with no warning, so a value the integration wrote is cleared`, () => {
     const mapped = side.map(null);
     assert.equal(Object.hasOwn(mapped.metadataValues, side.fieldId), true);
     assert.equal(mapped.metadataValues[side.fieldId], null);
     assert.deepEqual(
       mapped.warnings.filter((warning) => warning.code === "care_coordinator_not_ready"),
       []
+    );
+  });
+
+  // 12/04 Zeke: "only update the Care Coordinator based on what's read from hubspot".
+  test(`[${side.id}][12/04] ${side.label}: an owner ID HubSpot returns no owner for ({ notFound: true }) is left out with the warning care_coordinator_not_ready (owner_not_found), never a clear`, () => {
+    const mapped = side.map({ notFound: true });
+    assert.equal(Object.hasOwn(mapped.metadataValues, side.fieldId), false);
+    assert.deepEqual(
+      mapped.warnings
+        .filter((warning) => warning.code === "care_coordinator_not_ready")
+        .map(({ property, status }) => [property, status]),
+      [["hubspot_owner_id", "owner_not_found"]]
     );
   });
 }

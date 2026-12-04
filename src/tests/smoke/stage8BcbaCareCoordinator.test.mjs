@@ -27,7 +27,8 @@ const EMAIL = "ann.lee@example.com";
 const THREE_LINES = `Ann\nLee\n${EMAIL}`;
 
 // Q-054 (Zeke 2026-12-02): the Care Coordinator is the BCBA owner. The owners API fake answers
-// these owner IDs; any other ID answers null, as a 404 or an archived owner does.
+// these owner IDs (active or archived alike, 12/04); any other ID answers OWNER_NOT_FOUND, as a 404
+// on both the plain and the archived read does.
 const OWNERS = Object.freeze({
   101: { firstName: "Ann", lastName: "Lee", email: EMAIL },
   102: { firstName: "Riley", lastName: "Chen", email: "riley.chen@example.com" },
@@ -113,10 +114,12 @@ test("[B11] an owner change on a linked BCBA sends the new Care Coordinator to 1
   assert.deepEqual(puts[0].body, { inputValue: "Riley\nChen\nriley.chen@example.com" });
 });
 
-// 12/04 Zeke (Q-069; replaces the Q-054 interim "left out, no PUT, no DELETE"): a removed or
-// deactivated owner clears 140495; an owner with all three parts blank is still left out.
-test("[B11][3.18] 12/04: after a name was written, a blank owner, a removed owner (null key) and an owner the owners API does not find (404: deactivated or unknown) clear 140495 once; the run is success with no coordinator warning", async () => {
-  for (const ownerId of ["", null, NOT_FOUND]) {
+// 12/04 Zeke ("only update the Care Coordinator based on what's read from hubspot"; replaces "clear
+// when the owner is deactivated"): a removed owner clears 140495; a deactivated owner is read with
+// its name; an owner ID HubSpot returns no owner for, or an owner with all three parts blank, is
+// left out.
+test("[B11][3.18] 12/04: after a name was written, a blank owner and a removed owner (null key) clear 140495 once; the run is success with no coordinator warning", async () => {
+  for (const ownerId of ["", null]) {
     const { container, cr } = setup();
     const record = linkedBcba(cr, ownedBy("101"));
     assert.equal((await runBcba(record)).status, "success");
@@ -135,6 +138,23 @@ test("[B11][3.18] 12/04: after a name was written, a blank owner, a removed owne
     assert.equal(again.result.status, "noop", label);
     assert.equal(again.deletes.length, 0, label);
   }
+});
+
+test("[B11][3.18][12/04] an owner ID HubSpot returns no owner for (404 on both reads) leaves 140495 out with the warning care_coordinator_not_ready: no PUT, no DELETE, the saved hash kept", async () => {
+  const { container, cr } = setup();
+  const record = linkedBcba(cr, ownedBy("101"));
+  assert.equal((await runBcba(record)).status, "success");
+  const hashAfterWrite = savedHash(container);
+
+  Object.assign(record.properties, ownedBy(NOT_FOUND));
+  const logs = [];
+  const { result, puts, deletes } = await runCounted({ container, cr, record, logs });
+  assert.equal(result.status, "noop");
+  assert.equal(puts.length, 0);
+  assert.equal(deletes.length, 0);
+  assert.equal(savedHash(container), hashAfterWrite);
+  const warning = logs.find((entry) => entry.message === "Employee mapping warnings.");
+  assert.deepEqual(warning?.meta?.warningCodes, ["care_coordinator_not_ready"]);
 });
 
 test("[B11][3.18] an owner with all three parts blank leaves 140495 out with the warning care_coordinator_not_ready: no PUT, no DELETE, the saved hash kept, the run not failed", async () => {

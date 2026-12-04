@@ -1,4 +1,4 @@
-import { getConfig, hubspotPortalSettings } from "../lib/config.mjs";
+import { employeeBackupCreateOf, getConfig, hubspotPortalSettings } from "../lib/config.mjs";
 import { safeLog } from "../lib/safeLog.mjs";
 import { buildErrorLog } from "../lib/errors.mjs";
 import { acquireLease, createStateClient, getState, putState, releaseLease } from "../lib/cosmosState.mjs";
@@ -35,6 +35,9 @@ import {
   explicitMetadata,
   fieldHashes,
   hashMappedState,
+  BACKUP_CREATE_CLOCK_UNREADABLE,
+  BACKUP_CREATE_NOT_DUE,
+  hubspotTimeMs,
   isBackupPathSource,
   isStateClientUnavailable,
   keepOmittedFieldHashes,
@@ -560,6 +563,46 @@ export async function runEmployeeSyncWorkflow(
         status: "skipped",
         reason: eligibility.reason
       };
+    }
+    // 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what
+    // handles the creates. The pollers are for back ups only." An unlinked employee queued by the
+    // poller or the daily sweep is a backup create, allowed only once its clock, read in this run,
+    // is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES old. The clock is hs_lastmodifieddate (no
+    // stamp property exists for Send to Credentialing; config.mjs employeeBackupCreateSettings).
+    // Otherwise it is skipped: no CentralReach call and no HubSpot write (a write would move the
+    // clock). An unreadable clock is skipped with a warning, never created early.
+    if (!existingContactId && isBackupPathSource(source)) {
+      const { waitMs } = employeeBackupCreateOf(config.sync);
+      const clockMs = hubspotTimeMs(hubspotProps.hs_lastmodifieddate);
+      const reason = !Number.isFinite(clockMs)
+        ? BACKUP_CREATE_CLOCK_UNREADABLE
+        : now() - clockMs < waitMs
+          ? BACKUP_CREATE_NOT_DUE
+          : null;
+      if (reason) {
+        logger(
+          reason === BACKUP_CREATE_CLOCK_UNREADABLE ? "warn" : "info",
+          reason === BACKUP_CREATE_CLOCK_UNREADABLE
+            ? "Employee sync skipped: a backup create has no readable clock (hs_lastmodifieddate)."
+            : "Employee sync skipped: a backup create waits for the waiting time.",
+          {
+            workflow: "employeeSync",
+            recordId: normalizedRecordId,
+            employeeType: normalizedEmployeeType,
+            source,
+            reason,
+            invocationId: context?.invocationId || null
+          }
+        );
+        summary.setOutcome("skipped", reason);
+        return {
+          ok: true,
+          recordId: normalizedRecordId,
+          employeeType: normalizedEmployeeType,
+          status: "skipped",
+          reason
+        };
+      }
     }
     gatePassed = true;
 

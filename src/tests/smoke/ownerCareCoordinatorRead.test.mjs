@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   OWNERS_READ_SCOPE,
   OWNER_CACHE_TTL_MS,
+  OWNER_NOT_FOUND,
   clearOwnerCache,
   createHubSpotClient,
   getOwnerById
@@ -55,12 +56,62 @@ test("[C10][B11] Q-054 interim: a blank owner ID makes no call and is no owner (
   assert.deepEqual(requests, []);
 });
 
-test("[C10][B11] Q-054 interim: a 404 (no such active owner; a deactivated owner, whose plain GET answers 404 with an empty body) is no owner (null), not a failure", async () => {
+// 12/04 Zeke ("only update the Care Coordinator based on what's read from hubspot"): a deactivated
+// owner is read too. Its plain GET answers 404 (sandbox 12/02), so the same owner ID is read once
+// more with ?archived=true, which answers the owner with archived=true.
+const ARCHIVED_PATH = "get /crm/v3/owners/9001?archived=true";
+
+test("[C10][B11][12/04] a 404 on the plain GET is read once more with ?archived=true for that owner ID only; a deactivated owner answers its first name, last name and email", async () => {
+  const requests = ownersClient((requestConfig) => {
+    if (!requestConfig.url.endsWith("?archived=true")) {
+      throw httpError(404, { data: "" });
+    }
+    return { ...OWNER_ANSWER, archived: true };
+  });
+  assert.deepEqual(await getOwnerById("9001"), {
+    firstName: "Casey",
+    lastName: "Jordan",
+    email: "casey@example.com"
+  });
+  assert.deepEqual(requests, ["get /crm/v3/owners/9001", ARCHIVED_PATH]);
+});
+
+test("[C10][B11][12/04] an active owner makes one call only: no archived read", async () => {
+  const requests = ownersClient(() => OWNER_ANSWER);
+  await getOwnerById("9001");
+  assert.deepEqual(requests, ["get /crm/v3/owners/9001"]);
+});
+
+test("[C10][B11][12/04] a 404 on both the plain and the archived GET is OWNER_NOT_FOUND (HubSpot returns no owner for the ID): not a failure and never null (null is a clear)", async () => {
   for (const data of [{}, "", undefined]) {
-    ownersClient(() => {
+    const requests = ownersClient(() => {
       throw httpError(404, { data });
     });
-    assert.equal(await getOwnerById("9001"), null, JSON.stringify(data));
+    const answer = await getOwnerById("9001");
+    assert.equal(answer, OWNER_NOT_FOUND, JSON.stringify(data));
+    assert.deepEqual(answer, { notFound: true });
+    assert.deepEqual(requests, ["get /crm/v3/owners/9001", ARCHIVED_PATH], JSON.stringify(data));
+  }
+});
+
+test("[C10][B11][12/04] a failed archived read (403, 500, 400, a 200 with no owner) is thrown as the plain read's would be: never not found, never no owner", async () => {
+  const failures = [
+    ["403", () => httpError(403), (error) => error.requiredScope === OWNERS_READ_SCOPE],
+    ["500", () => httpError(500, { headers: { "retry-after": "0" } }), (error) => error?.response?.status === 500],
+    ["400", () => httpError(400), (error) => error?.response?.status === 400],
+    ["200 with no owner", null, (error) => error.code === "HUBSPOT_READ_FAILED"]
+  ];
+  for (const [label, makeError, check] of failures) {
+    ownersClient((requestConfig) => {
+      if (!requestConfig.url.endsWith("?archived=true")) {
+        throw httpError(404);
+      }
+      if (makeError) {
+        throw makeError();
+      }
+      return {};
+    });
+    await assert.rejects(getOwnerById("9001"), check, label);
   }
 });
 
@@ -90,9 +141,13 @@ test("[C10][B11] a 400 (an owner ID HubSpot cannot parse) is thrown as it is: pe
   });
 });
 
-test("[C10][B11] Q-054 interim: an answer marked archived is no owner (null)", async () => {
+test("[C10][B11][12/04] an answer marked archived keeps its name: a deactivated owner is never read as no owner", async () => {
   ownersClient(() => ({ ...OWNER_ANSWER, archived: true }));
-  assert.equal(await getOwnerById("9001"), null);
+  assert.deepEqual(await getOwnerById("9001"), {
+    firstName: "Casey",
+    lastName: "Jordan",
+    email: "casey@example.com"
+  });
 });
 
 test("[C10][B11] a 403 or 401 is a failed read that names the scope crm.objects.owners.read: HUBSPOT_READ_FAILED, temporary like every other refused HubSpot read, never no owner", async () => {

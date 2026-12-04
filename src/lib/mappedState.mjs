@@ -20,6 +20,20 @@ export function isBackupPathSource(source) {
   return BACKUP_PATH_SOURCES.has(String(source || ""));
 }
 
+// 12/02 Zeke (Case), 12/04 Zeke (BT/RBT, BCBA): the skip reason of a backup create (poller or
+// sweep) whose waiting time is not over, and of one whose clock cannot be read (never created).
+export const BACKUP_CREATE_NOT_DUE = "backup_create_not_due";
+export const BACKUP_CREATE_CLOCK_UNREADABLE = "backup_create_clock_unreadable";
+
+// A HubSpot datetime: an ISO string or epoch milliseconds. NaN when blank or unreadable.
+export function hubspotTimeMs(value) {
+  const text = String(value ?? "").trim();
+  if (!text) {
+    return NaN;
+  }
+  return /^\d+$/.test(text) ? Number(text) : Date.parse(text);
+}
+
 const NULL_TOKEN = "null";
 
 export function normalizeBlank(value) {

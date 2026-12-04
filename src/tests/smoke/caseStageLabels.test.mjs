@@ -11,6 +11,7 @@ import { updateClientMetadata } from "../../lib/centralReachClient.mjs";
 import { buildClientMetadata } from "../../mappings/client/buildClientMetadata.mjs";
 import {
   CASE_STAGE_LABEL_GROUP_IDS,
+  CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED,
   CASE_STATUS_STAGE_MISMATCH,
   stageLabelsFor
 } from "../../mappings/client/caseStageLabels.mjs";
@@ -97,6 +98,10 @@ const PIPELINE = [
 ];
 const STAGE = Object.fromEntries(PIPELINE.map(([id, name]) => [name, id]));
 const MAIN = { Warm: ACTIVE_CLIENT, Cold: IN_ACTIVE_CLIENT };
+// 12/04 Zeke (rule 7, "do what Sara asked in the the meta data sheet"): on these two stages the main
+// label is In-Active Client whatever case_status says.
+const FORCED_IN_ACTIVE = new Set(["1344955718", "1315313037"]);
+const mainFor = (stageId, caseStatus) => (FORCED_IN_ACTIVE.has(stageId) ? IN_ACTIVE_CLIENT : MAIN[caseStatus]);
 
 const sorted = (ids) => [...ids].sort((left, right) => left - right);
 
@@ -115,9 +120,10 @@ const stageWarnings = (mapped) =>
 
 for (const [stageId, name, expectedStatus, stageLabels] of PIPELINE) {
   for (const caseStatus of ["Warm", "Cold"]) {
-    test(`[12/04 stage labels] ${name} (${stageId}) with case_status ${caseStatus}: main label from case_status plus exactly [${stageLabels.join(", ")}]`, () => {
+    const mainSource = FORCED_IN_ACTIVE.has(stageId) ? "In-Active Client (rule 7)" : "main label from case_status";
+    test(`[12/04 stage labels] ${name} (${stageId}) with case_status ${caseStatus}: ${mainSource} plus exactly [${stageLabels.join(", ")}]`, () => {
       const mapped = mapCase({ dealstage: stageId, case_status: caseStatus });
-      assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, MAIN[caseStatus], ...stageLabels]);
+      assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, mainFor(stageId, caseStatus), ...stageLabels]);
       assert.deepEqual(stageLabelsFor(stageId, caseStatus).labelIds, stageLabels);
       const mismatch = expectedStatus !== null && expectedStatus !== caseStatus;
       const codes = stageWarnings(mapped).map((warning) => warning.code);
@@ -153,7 +159,7 @@ test("[12/04 stage labels] a stage ID with spaces around it is read as the stage
 
 test("[12/04 stage labels] the stage-label group is exactly the 15 workbook stage labels, all managed and sendable", () => {
   assert.deepEqual(sorted(CASE_STAGE_LABEL_GROUP_IDS), sorted(STAGE_GROUP));
-  const managed = mapCase({}).managedLabelIds;
+  const managed = mapCase({ case_status: "Warm" }).managedLabelIds;
   for (const id of STAGE_GROUP) {
     assert.equal(managed.includes(id), true, `${id} is managed`);
     assert.equal(CENTRAL_REACH_SENDABLE_LABEL_IDS.includes(id), true, `${id} is sendable`);
@@ -191,17 +197,66 @@ test("[12/04 stage labels] state, Home and staffing labels are unchanged by the 
 
 // --- case_status and the stage disagree: case_status wins, a warning is logged ---
 
-test("[12/04 stage labels] Paused with case_status Warm: Active Client (not overridden) plus Paused, and a warning with no value", () => {
-  const mapped = mapCase({ dealstage: STAGE.Paused, case_status: "Warm" });
-  assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, ACTIVE_CLIENT, PAUSED]);
-  assert.deepEqual(stageWarnings(mapped), [
-    {
-      code: CASE_STATUS_STAGE_MISMATCH,
-      property: "case_status",
-      status: "expected_Cold",
-      message: "case_status does not match the Case stage; the main label follows case_status."
+// 12/04 Zeke (rule 7): Paused and Discharged take In-Active Client whatever case_status says; a
+// Warm case_status keeps its warning so the disagreement stays visible.
+for (const [stageName, stageLabel] of [["Paused", PAUSED], ["Discharged", DISCHARGED]]) {
+  test(`[12/04 stage labels] ${stageName} with case_status Warm: In-Active Client plus ${stageName}, Active Client managed (so removed), and a warning with no value`, () => {
+    const mapped = mapCase({ dealstage: STAGE[stageName], case_status: "Warm" });
+    assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, IN_ACTIVE_CLIENT, stageLabel]);
+    assert.equal(mapped.managedLabelIds.includes(ACTIVE_CLIENT), true);
+    assert.deepEqual(stageWarnings(mapped), [
+      {
+        code: CASE_STATUS_STAGE_MISMATCH,
+        property: "case_status",
+        status: "expected_Cold",
+        message: "case_status does not match the Case stage; the main label follows the stage."
+      }
+    ]);
+  });
+
+  test(`[12/04 stage labels][BR19] ${stageName} with case_status Warm on a client holding Active Client and Ongoing: Active Client and Ongoing are removed, In-Active Client and ${stageName} added, unmapped labels kept`, async () => {
+    const cr = fakeCentralReach();
+    cr.labels.set("2001", [...UNMAPPED, ACTIVE_CLIENT, ONGOING]);
+    const mapped = mapCase({ dealstage: STAGE[stageName], case_status: "Warm" });
+    await updateClientMetadata("2001", {}, {
+      requiredLabelIds: mapped.requiredLabelIds,
+      managedLabelIds: mapped.managedLabelIds,
+      labelReadBackDelayMs: 0
+    });
+    assert.deepEqual(sorted(cr.labels.get("2001")), sorted([...UNMAPPED, IN_ACTIVE_CLIENT, stageLabel]));
+  });
+
+  test(`[12/04 stage labels] ${stageName} with case_status Cold: unchanged, In-Active Client plus ${stageName} and no warning`, () => {
+    const mapped = mapCase({ dealstage: STAGE[stageName], case_status: "Cold" });
+    assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, IN_ACTIVE_CLIENT, stageLabel]);
+    assert.deepEqual(stageWarnings(mapped), []);
+  });
+
+  test(`[12/04 stage labels] ${stageName} with a blank case_status: rule 6 comes first, so neither the main labels nor the stage group are managed, and a held Active Client stays`, async () => {
+    const mapped = mapCase({ dealstage: STAGE[stageName], case_status: " " });
+    assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS]);
+    for (const id of [ACTIVE_CLIENT, IN_ACTIVE_CLIENT, ...STAGE_GROUP]) {
+      assert.equal(mapped.managedLabelIds.includes(id), false, String(id));
     }
+    const cr = fakeCentralReach();
+    cr.labels.set("2001", [...UNMAPPED, ACTIVE_CLIENT, ONGOING]);
+    await updateClientMetadata("2001", {}, {
+      requiredLabelIds: mapped.requiredLabelIds,
+      managedLabelIds: mapped.managedLabelIds,
+      labelReadBackDelayMs: 0
+    });
+    assert.deepEqual(sorted(cr.labels.get("2001")), sorted([...UNMAPPED, ACTIVE_CLIENT, ONGOING]));
+  });
+}
+
+test("[12/04 stage labels] rule 7 is for Paused and Discharged only: Ongoing with case_status Cold still takes In-Active Client from case_status, with the mismatch warning that the main label follows case_status", () => {
+  const mapped = mapCase({ dealstage: STAGE.Ongoing, case_status: "Cold" });
+  assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, IN_ACTIVE_CLIENT, ONGOING]);
+  assert.deepEqual(stageWarnings(mapped).map(({ status, message }) => [status, message]), [
+    ["expected_Warm", "case_status does not match the Case stage; the main label follows case_status."]
   ]);
+  const warm = mapCase({ dealstage: STAGE.Ongoing, case_status: "Warm" });
+  assert.deepEqual(warm.requiredLabelIds, [ALL_CLIENTS, ACTIVE_CLIENT, ONGOING]);
 });
 
 test("[12/04 stage labels] an IA stage with case_status Cold: In-Active Client plus Active Client IA and the IA label, and a warning", () => {
@@ -210,10 +265,96 @@ test("[12/04 stage labels] an IA stage with case_status Cold: In-Active Client p
   assert.deepEqual(stageWarnings(mapped).map((warning) => warning.status), ["expected_Warm"]);
 });
 
-test("[12/04 stage labels] a blank case_status: no main label (as before), the stage labels are still sent, and a warning", () => {
-  const mapped = mapCase({ dealstage: STAGE.Ongoing, case_status: "" });
-  assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, ONGOING]);
-  assert.equal(stageWarnings(mapped).length, 1);
+// --- A blank case_status (Zeke 12/04): the stage-label group is not managed in that sync ---
+
+const BLANK_STATUSES = [undefined, null, "", "   "];
+const MAIN_PAIR = [ACTIVE_CLIENT, IN_ACTIVE_CLIENT];
+const blankWarnings = (mapped) =>
+  mapped.warnings.filter((warning) => warning.code === CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED);
+
+test("[12/04 stage labels] a blank case_status (missing, empty, whitespace): no main label, no stage-group label, Active / In-Active Client and the 15 stage-group IDs left out of the managed list, and the warning case_status_blank_stage_labels_skipped with no value", () => {
+  const managedWhenSet = mapCase({ dealstage: STAGE.Ongoing, case_status: "Warm" }).managedLabelIds;
+  for (const dealstage of PIPELINE.map(([id]) => id).concat(["", undefined])) {
+    for (const case_status of BLANK_STATUSES) {
+      const label = `${dealstage} / ${JSON.stringify(case_status)}`;
+      const mapped = mapCase({ dealstage, case_status });
+      assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS], label);
+      for (const id of [...MAIN_PAIR, ...STAGE_GROUP]) {
+        assert.equal(mapped.managedLabelIds.includes(id), false, `${label}: ${id} not managed`);
+      }
+      // Everything else stays managed: state, Home, staffing and the remove-only IDs.
+      assert.deepEqual(
+        sorted(mapped.managedLabelIds),
+        sorted(managedWhenSet.filter((id) => !MAIN_PAIR.includes(id) && !STAGE_GROUP.includes(id))),
+        label
+      );
+      assert.deepEqual(stageWarnings(mapped), [], label);
+      assert.deepEqual(blankWarnings(mapped), [
+        {
+          code: CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED,
+          property: "case_status",
+          status: "blank",
+          message: "case_status is blank; the Case main and stage labels are neither sent nor removed until it is set."
+        }
+      ], label);
+      assert.equal(stageLabelsFor(dealstage, case_status).manageGroup, false, label);
+    }
+  }
+});
+
+test("[12/04 stage labels] a set case_status (Warm or Cold) manages the whole group and never gives the blank warning", () => {
+  for (const dealstage of PIPELINE.map(([id]) => id)) {
+    for (const case_status of ["Warm", "Cold", " Warm "]) {
+      const mapped = mapCase({ dealstage, case_status });
+      assert.deepEqual(blankWarnings(mapped), []);
+      for (const id of [...MAIN_PAIR, ...STAGE_GROUP]) {
+        assert.equal(mapped.managedLabelIds.includes(id), true, `${dealstage} ${case_status}: ${id}`);
+      }
+    }
+  }
+});
+
+test("[12/04 stage labels] a blank case_status leaves the other labels as with a set one: state, Home and staffing are sent", () => {
+  const mapped = mapCase({
+    dealstage: STAGE["First Three Days"],
+    case_status: "",
+    location: "New York",
+    specific_home_location: "Child's House",
+    staffing_status: "Staffed 97153"
+  });
+  assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, NY_CLIENT, HOME, STAFFED_97153]);
+});
+
+test("[12/04 stage labels][BR19] a blank case_status: a held Active Client and Ongoing both stay; every held main or stage-group label stays and none is added; unmapped labels stay", async () => {
+  const cr = fakeCentralReach();
+  const held = [...UNMAPPED, ACTIVE_CLIENT, ONGOING, FIRST_THREE_DAYS, PAUSED];
+  cr.labels.set("2001", held);
+  const mapped = mapCase({ dealstage: STAGE.Reassessment, case_status: " ", location: "New York" });
+  await updateClientMetadata("2001", {}, {
+    requiredLabelIds: mapped.requiredLabelIds,
+    managedLabelIds: mapped.managedLabelIds,
+    labelReadBackDelayMs: 0
+  });
+  // Only NY Client (a state label, managed as always) is added; nothing of the main pair or the
+  // group is added or removed.
+  assert.deepEqual(
+    sorted(cr.labels.get("2001")),
+    sorted([...UNMAPPED, ACTIVE_CLIENT, ONGOING, FIRST_THREE_DAYS, PAUSED, NY_CLIENT])
+  );
+});
+
+test("[12/04 stage labels][BR19] a blank case_status: a client holding In-Active Client and Paused keeps both; a client holding no main or stage label gets none", async () => {
+  for (const held of [[...UNMAPPED, IN_ACTIVE_CLIENT, PAUSED], [...UNMAPPED]]) {
+    const cr = fakeCentralReach();
+    cr.labels.set("2001", held);
+    const mapped = mapCase({ dealstage: STAGE.Ongoing, case_status: "" });
+    await updateClientMetadata("2001", {}, {
+      requiredLabelIds: mapped.requiredLabelIds,
+      managedLabelIds: mapped.managedLabelIds,
+      labelReadBackDelayMs: 0
+    });
+    assert.deepEqual(sorted(cr.labels.get("2001")), sorted(held));
+  }
 });
 
 // --- The label sender: stale stage labels are removed, unmapped labels are kept ---
@@ -392,6 +533,32 @@ test("[12/04 stage labels][3.7] a stage change that changes the labels is an upd
   assert.equal(context.cr.count("POST /contacts/{id}/labels"), posts + 1);
 });
 
+test("[12/04 stage labels] through the worker: Ongoing (Warm), then case_status blanked and the stage moved: the main and stage labels held stay and the warning is logged; once case_status is set again both are managed again", async () => {
+  const context = linkedContext("Ongoing", "Warm");
+  await moveTo(context, "Ongoing-2nd BT Needed", "Warm");
+  assert.deepEqual(heldStageLabels(context.cr), sorted([ACTIVE_CLIENT, ONGOING, ONGOING_2ND_BT]));
+
+  const logs = [];
+  context.runCase = (record) =>
+    runClientSyncWorkflow({ dealId: "deal-1", source: "hubspotWorkflow" }, clientWorkflowDeps({ record, logs }));
+  const result = await moveTo(context, "Paused", "");
+  assert.equal(result.status, "success");
+  // Active Client, Ongoing and its child stay; In-Active Client and Paused are not added.
+  assert.deepEqual(heldStageLabels(context.cr), sorted([ACTIVE_CLIENT, ONGOING, ONGOING_2ND_BT]));
+  const warned = logs.filter((entry) => entry.meta?.code === CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED);
+  assert.equal(warned.length > 0, true);
+  for (const entry of warned) {
+    assert.equal(entry.level, "warn");
+    assert.equal(entry.meta.property, "case_status");
+    assert.equal(entry.meta.status, "blank");
+    assert.equal(JSON.stringify(entry.meta).includes("Rivera"), false);
+  }
+
+  context.runCase = runCase;
+  await moveTo(context, "Paused", "Cold");
+  assert.deepEqual(heldStageLabels(context.cr), sorted([IN_ACTIVE_CLIENT, PAUSED]));
+});
+
 test("[12/04 stage labels][BR21] a case_status / stage mismatch is logged as a warning with the code, property and expected status only; the run still succeeds", async () => {
   const { cr } = setup();
   const record = linkedCase(cr, { dealstage: STAGE.Paused, case_status: "Warm" });
@@ -409,5 +576,6 @@ test("[12/04 stage labels][BR21] a case_status / stage mismatch is logged as a w
     assert.equal(entry.meta.status, "expected_Cold");
     assert.equal(JSON.stringify(entry.meta).includes("Rivera"), false);
   }
-  assert.deepEqual(heldStageLabels(cr), sorted([ACTIVE_CLIENT, PAUSED]));
+  // 12/04 Zeke (rule 7): Paused takes In-Active Client even with case_status Warm.
+  assert.deepEqual(heldStageLabels(cr), sorted([IN_ACTIVE_CLIENT, PAUSED]));
 });
