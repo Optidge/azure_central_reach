@@ -494,9 +494,10 @@ export function medicaidIdWithState(medicaidId, stateCode) {
 
 // C10 (item 6, O-17, Q-054): Care Coordinator 138851. The rule is shared with the BCBA field
 // 140495 (B11) and lives in src/mappings/shared/careCoordinator.mjs: the record owner's first
-// name, last name and email, one per line, a blank part skipped; no owner or a deactivated one
-// (12/04) is blank, which clears a value the integration wrote; an owner not read is left out
-// with the warning care_coordinator_not_ready. Re-exported for clientSyncInputs.mjs.
+// name, last name and email, one per line, a blank part skipped; a deactivated owner sends its
+// name too (12/04); no owner (blank owner ID) is blank, which clears a value the integration
+// wrote; an owner not read, or not returned by HubSpot for the ID, is left out with the warning
+// care_coordinator_not_ready. Re-exported for clientSyncInputs.mjs.
 export { careCoordinatorValue };
 
 // CL1, row 4.19. The Case `location` stores the state name.
@@ -519,7 +520,9 @@ function ownLabel(labelsByStoredValue, storedValue) {
 
 // Rows 4.19 to 4.21. All Clients is the base label: always required, never managed (CL6).
 // 12/04: the stage labels of the current dealstage (caseStageLabels.mjs) follow the main label.
-function requiredClientLabelIds(dealProps, stageLabelIds) {
+// caseStatus: the case_status whose main label is sent (caseStageLabels.mjs rule 7: Paused and
+// Discharged force In-Active Client; otherwise the Case's own case_status).
+function requiredClientLabelIds(dealProps, stageLabelIds, caseStatus) {
   const home = HOME_SERVICE_LOCATIONS.includes(toTrimmedOrNull(dealProps.specific_home_location))
     ? CENTRAL_REACH_CLIENT_LABELS.HOME
     : null;
@@ -527,7 +530,7 @@ function requiredClientLabelIds(dealProps, stageLabelIds) {
     CENTRAL_REACH_CLIENT_LABELS.ALL_CLIENTS,
     ownLabel(STATE_LABELS, dealProps.location),
     home,
-    ownLabel(CASE_STATUS_LABELS, dealProps.case_status),
+    ownLabel(CASE_STATUS_LABELS, caseStatus),
     ...stageLabelIds,
     // CL4: a staffing_status equal to one of the three label names; any other value: no label.
     ownLabel(CENTRAL_REACH_CLIENT_STAFFING_LABELS, dealProps.staffing_status)
@@ -549,6 +552,18 @@ const CLIENT_MANAGED_LABEL_IDS = Object.freeze([
   ...CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS
 ]);
 
+// 12/04 (caseStageLabels.mjs rule 6): a blank case_status leaves the main labels (Active Client,
+// In-Active Client) and the stage-label group unmanaged, so a label of either the client holds is
+// neither removed nor added in that sync, and a stage label never loses its main label.
+const CASE_STATUS_LABEL_IDS = Object.freeze([
+  CENTRAL_REACH_CLIENT_LABELS.ACTIVE_CLIENT,
+  CENTRAL_REACH_CLIENT_LABELS.IN_ACTIVE_CLIENT,
+  ...CASE_STAGE_LABEL_GROUP_IDS
+]);
+const CLIENT_MANAGED_LABEL_IDS_WHEN_CASE_STATUS_BLANK = Object.freeze(
+  CLIENT_MANAGED_LABEL_IDS.filter((id) => !CASE_STATUS_LABEL_IDS.includes(id))
+);
+
 // portalId is the worker's configured portal, passed in by the workflow.
 function buildHubspotDealUrl(hsObjectId, portalId) {
   const dealId = String(hsObjectId || "").trim();
@@ -563,7 +578,8 @@ function buildHubspotDealUrl(hsObjectId, portalId) {
 //   managedLabelIds   every label the integration maps for a Case, required now or not: the
 //                     state, Home, Active / Inactive and staffing labels (rows 4.19 to 4.21), the
 //                     stage label group (12/04, caseStageLabels.mjs), and the remove-only IDs,
-//                     which are never in requiredLabelIds.
+//                     which are never in requiredLabelIds. A blank case_status (rule 6) leaves
+//                     Active / In-Active Client and the stage label group out of the list.
 //   labelIds          the old name of requiredLabelIds, the same list. Old tests still read it.
 // The worker reads requiredLabelIds and managedLabelIds and passes both to the label sender
 // (contract (e) in src/lib/centralReachClient.mjs). Every ID in requiredLabelIds must be in
@@ -587,13 +603,13 @@ function buildHubspotDealUrl(hsObjectId, portalId) {
 //               a value. A Grad Permit holder with no supervisor leaves 131308 out with the
 //               warning grad_permit_supervisor_missing.
 //   careCoordinator  the Case owner (hubspot_owner_id) as the worker read it from the owners API
-//               (Q-054): { firstName, lastName, email }, or null when the Case has no owner, the
-//               owner is not found or is archived. C10 sends 138851 as first name, last name and
-//               email, one per line ("\n"), a blank part skipped. null sends a blank, which
-//               clears a value the integration wrote (12/04 Zeke). undefined (not read) or an
-//               owner with all three blank leaves 138851 out with the warning
-//               care_coordinator_not_ready ({ code, property, status, message }), which names
-//               the reason, never a name or email.
+//               (Q-054): { firstName, lastName, email } (an active or archived owner), null when
+//               the Case has no owner, or { notFound: true } when HubSpot returns no owner for
+//               the ID. C10 sends 138851 as first name, last name and email, one per line ("\n"),
+//               a blank part skipped. null sends a blank, which clears a value the integration
+//               wrote. undefined (not read), { notFound: true } or an owner with all three blank
+//               leaves 138851 out with the warning care_coordinator_not_ready ({ code, property,
+//               status, message }), which names the reason, never a name or email.
 //
 // CONTRACT P.5 (c): an input that could not be read (rule 5.8) never becomes a blank.
 //   omitFieldIds  CentralReach metadata field IDs whose input could not be read in this run, for
@@ -747,14 +763,21 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
   }
 
   // 12/04 stage labels: a case_status that does not match the stage is logged, never overridden.
+  // A blank case_status: the main labels and the stage-label group are neither sent nor managed.
   const stageLabels = stageLabelsFor(dealProps.dealstage, dealProps.case_status);
   if (stageLabels.warning) {
     warnings.push(stageLabels.warning);
   }
-  const requiredLabelIds = requiredClientLabelIds(dealProps, stageLabels.labelIds);
+  const requiredLabelIds = requiredClientLabelIds(
+    dealProps,
+    stageLabels.labelIds,
+    stageLabels.mainCaseStatus ?? dealProps.case_status
+  );
   return {
     requiredLabelIds,
-    managedLabelIds: [...CLIENT_MANAGED_LABEL_IDS],
+    managedLabelIds: [
+      ...(stageLabels.manageGroup ? CLIENT_MANAGED_LABEL_IDS : CLIENT_MANAGED_LABEL_IDS_WHEN_CASE_STATUS_BLANK)
+    ],
     labelIds: requiredLabelIds,
     metadataValues,
     unreadableDateProperties,

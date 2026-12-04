@@ -47,14 +47,14 @@ const supervising = (recordId, firstName, lastName, gradPermitHolder = false, su
   supervisors
 });
 
-// C10 (Q-054): the Case owner is read, so the Care Coordinator is sent and these tests see only
-// the staff fields' warnings and omit list.
+// C10 (Q-054): the Case owner is read, so the Care Coordinator is sent, and case_status is set
+// (12/04 stage labels rule 6), so these tests see only the staff fields' warnings and omit list.
 const CASE_OWNER = Object.freeze({ firstName: "Casey", lastName: "Jordan", email: "casey@example.com" });
 function mapped(staff, properties = {}) {
   return buildClientMetadata({
     deal: {
       id: "9001",
-      properties: { hs_object_id: "9001", ...properties }
+      properties: { hs_object_id: "9001", case_status: "Warm", ...properties }
     },
     portalId: "52311591",
     staffNames: { ...NO_STAFF, ...staff },
@@ -404,7 +404,8 @@ test("[C13] a \"Grad Permit\" licence on a BCBA outside Supervising BCBA (SUB) i
 
 test("[C12][C13] rule 7, mixed Case through the worker: no Grad Permit Supervisor read is made, 131308 and 136052 are neither sent nor cleared, their saved hashes are kept, and the warning is logged", async () => {
   const { container, cr } = setup();
-  const record = linkedCase(cr, { ongoing_central_reach_provider_supplier: " Jane Doe " });
+  // case_status is set, so only the Grad Permit warning is logged (12/04 stage labels rule 6).
+  const record = linkedCase(cr, { ongoing_central_reach_provider_supplier: " Jane Doe ", case_status: "Warm" });
   const savedHash = (fieldId) =>
     container.get(CASE_LINK.pk, CASE_LINK.id).data.fieldHashes[`metadata.${fieldId}`];
 
@@ -484,7 +485,8 @@ test("[C13] a refused Grad Permit Supervisor read (403) stops the run with no Ce
 
 test("[C12][C13] a holder with no Grad Permit Supervisor link leaves 131308 untouched and keeps its saved hash; a later Case with no BCBA and a blank supplier still sends no clear", async () => {
   const { container, cr } = setup();
-  const record = linkedCase(cr);
+  // case_status is set, so only the Grad Permit warning is logged (12/04 stage labels rule 6).
+  const record = linkedCase(cr, { case_status: "Warm" });
   const logs = [];
   const hashOf = () => container.get(CASE_LINK.pk, CASE_LINK.id).data.fieldHashes[`metadata.${FIELD.supervising}`];
 

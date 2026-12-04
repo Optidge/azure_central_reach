@@ -3,7 +3,7 @@
 // = Yes only once it has waited at least the waiting time (CASE_BACKUP_CREATE_WAIT_MINUTES, 60
 // for now; final duration to be determined). The clock is `entered_in_centralreach_at` (a HubSpot
 // workflow stamps it when Entered becomes Yes) when it is filled, else hs_lastmodifieddate.
-// Employees (BCBA, BT/RBT) are unchanged.
+// Employees (BCBA, BT/RBT) follow the same rule from 12/04 (employeeCreateWebhookOnly.test.mjs).
 // HubSpot is faked, Cosmos is the in-memory container and CentralReach the fake HTTP adapter.
 // No live call.
 import test from "node:test";
@@ -378,7 +378,7 @@ test(`[BR10][3.5] ${REQ}: the daily sweep queues an unlinked Case with Entered =
   ]);
 });
 
-test(`[BR1][3.2] ${REQ}: employees are unchanged: their searches keep the linked and Entered = Yes groups, they get no backup search and are queued as before`, async () => {
+test(`[BR1][3.2] ${REQ}: from 12/04 the employees follow the same rule: their changed-since search has the linked group only, each has its own backup search, and none uses the Case's stamp property`, async () => {
   const poller = setupPoller({ now: "2026-12-02T06:00:00.000Z" });
   const recent = poller.minutesAgo(30);
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
@@ -386,16 +386,18 @@ test(`[BR1][3.2] ${REQ}: employees are unchanged: their searches keep the linked
 
   await poller.run();
 
-  assert.deepEqual(recordIds(poller.queues.employee), ["11", "21"]);
+  // Changed 30 minutes ago: inside the 60-minute employee wait.
+  assert.deepEqual(recordIds(poller.queues.employee), []);
   for (const objectTypeId of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
     const [request] = poller.hubspot.requestsFor(objectTypeId);
-    assert.equal(request.body.filterGroups.length, 2);
+    assert.equal(request.body.filterGroups.length, 1);
     assert.equal(JSON.stringify(request.body).includes(STAMP), false);
   }
-  assert.deepEqual(
-    poller.hubspot.backupCreateRequests.map((request) => request.objectTypeId),
-    [CASE_TYPE]
-  );
+  const backup = poller.hubspot.backupCreateRequests;
+  assert.deepEqual(backup.map((request) => request.objectTypeId), [CASE_TYPE, SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]);
+  for (const request of backup.filter((item) => item.objectTypeId !== CASE_TYPE)) {
+    assert.equal(JSON.stringify(request.body).includes(STAMP), false);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------

@@ -1,8 +1,18 @@
 // Creates the phase one "creates" workflows in HubSpot SANDBOX 52311591, one per object (Case,
 // BCBA, BT/RBT), each turned OFF. Package D18 c (BUILD-PACKAGE-DRAFT-2026-11-23.md:815, :820-822):
 // the workflow ticks `centralreach_creates_only` only on a record created after the cutover date
-// with Entered = Yes and no CR ID. Re-enrolment off. Spec and sources:
-// docs/workstreams/architecture-update/creates-workflow-script-note-2026-11-25.md.
+// with the create signal = Yes, no CR ID and (12/04) membership of the object's test segment.
+// Re-enrolment off. Spec and sources: docs/workstreams/architecture-update/creates-workflow-script-note-2026-11-25.md.
+//
+// 12/04 create rule (Zeke; NOTES HANDOFF-CURRENT-STATE-2026-12-04 "Integration workflows changed 12/04"): BCBA and
+// BT/RBT enrol on `send_to_credentialing` = Yes (single select / radio, options Yes / No), no longer on
+// `entered_in_centralreach`; the Case still enrols on `enter_in_central_reach` containing Yes. Each branch carries
+// the test segment (Case 1463, BCBA 1464, BT/RBT 1465), as the sandbox flows 1936103707 / 1936137336 / 1936103012
+// do since 12/04. Those three flows already exist, so the duplicate-name check stops a --write: this file is the
+// reference definition of them.
+//
+// RUN ONLY ON ZEKE'S WORD. Creating a workflow is a structural sandbox change: --preflight and --write need his
+// go-ahead at that step; the dry run (no credentials, no network) may be run at any time.
 //
 // SANDBOX ONLY. Before any other call it checks that the token belongs to portal 52311591 and that
 // the account is a SANDBOX; otherwise it stops. HubSpot production 50317927 is never written.
@@ -41,8 +51,8 @@ const CUTOVER_TIME_ZONE = "America/New_York";
 const CREATES_GATE_PROPERTY = "centralreach_creates_only";
 const UPDATES_GATE_PROPERTY = "centralreach_updates_only";
 const GATE_TICKED_VALUE = "true";
-// Entered = Yes (src/constants/hubspot.mjs:34-38): the Case multi-checkbox contains Yes; BCBA and
-// BT/RBT store exactly Yes.
+// The create signal = Yes (src/constants/hubspot.mjs: the Case `enter_in_central_reach` multi-checkbox contains
+// Yes; 12/04 the BCBA and BT/RBT `send_to_credentialing` (EMPLOYEE_ENTRY_PROPERTY) is exactly Yes).
 const ENTRY_YES_VALUE = "Yes";
 const NAME_PREFIX = "CR creates after cutover - ";
 const SET_PROPERTY_ACTION_TYPE_ID = "0-5";
@@ -59,6 +69,7 @@ const OBJECTS = Object.freeze([
     // Multi-checkbox: "contains all of [Yes]" = contains Yes (guide: use "contains", not "equals").
     entryOperator: "CONTAINS_ALL",
     crIdProperty: "client_id_number",
+    testListId: "1463",
     promoteFlowId: "1935391552"
   },
   {
@@ -66,11 +77,13 @@ const OBJECTS = Object.freeze([
     label: "BCBA",
     objectTypeId: "2-72890322",
     createDateProperty: "hs_createdate",
-    entryProperty: "entered_in_centralreach",
+    // 12/04: Send to Credentialing (dropdown with radio options Yes / No; Zeke 12/04 Q-068).
+    entryProperty: "send_to_credentialing",
     entryFieldTypes: ["select", "radio"],
     // Single select: "is any of [Yes]" = exactly Yes.
     entryOperator: "IS_ANY_OF",
     crIdProperty: "employee_id",
+    testListId: "1464",
     promoteFlowId: "1935383679"
   },
   {
@@ -78,10 +91,11 @@ const OBJECTS = Object.freeze([
     label: "BT/RBT",
     objectTypeId: "2-72890325",
     createDateProperty: "hs_createdate",
-    entryProperty: "entered_in_centralreach",
+    entryProperty: "send_to_credentialing",
     entryFieldTypes: ["select", "radio"],
     entryOperator: "IS_ANY_OF",
     crIdProperty: "employee_id",
+    testListId: "1465",
     promoteFlowId: "1935391616"
   }
 ]);
@@ -178,6 +192,11 @@ function crIdUnknownFilter(property) {
   };
 }
 
+// 12/04: only the object's test segment enrols (the shape the sandbox flows store, sandbox-workflows-applied-2026-12-04).
+function inTestListFilter(listId) {
+  return { filterType: "IN_LIST", listId, operator: "IN_LIST" };
+}
+
 function setCreatesGateAction() {
   return {
     type: "SINGLE_CONNECTION",
@@ -208,7 +227,8 @@ function buildFlow(object, cutoverDate) {
             filters: [
               createdAfterFilter(object.createDateProperty, cutoverDate),
               entryYesFilter(object),
-              crIdUnknownFilter(object.crIdProperty)
+              crIdUnknownFilter(object.crIdProperty),
+              inTestListFilter(object.testListId)
             ],
             filterBranchType: "AND",
             filterBranchOperator: "AND"
@@ -333,6 +353,13 @@ async function checkProperties(hs, object) {
   await expect(object.crIdProperty, () => true, "exists");
   for (const gate of [CREATES_GATE_PROPERTY, UPDATES_GATE_PROPERTY]) {
     await expect(gate, (p) => (p.type === "bool" && p.fieldType === "booleancheckbox") || `${p.type}/${p.fieldType}`, "single checkbox");
+  }
+  // 12/04: the test segment the branch names must exist (GET only).
+  try {
+    const list = await hs.send("GET", `/crm/v3/lists/${object.testListId}`);
+    console.log(`  ok  test segment ${object.testListId} "${(list.list ?? list).name ?? "?"}"`);
+  } catch (error) {
+    problems.push(`test segment ${object.testListId}: ${/HTTP 404/.test(error.message) ? "missing" : "not readable"}`);
   }
   return problems;
 }

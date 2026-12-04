@@ -244,7 +244,8 @@ test("[BR16][4.14] a staff record whose name keys are missing from the batch ans
 
 test("[BR16][4.14] a staff name that is null in HubSpot (a blank, not a missing key) is a nameless record: the field is left out, not cleared", async () => {
   const { container, cr } = setup();
-  const record = linkedCase(cr);
+  // case_status is set, so only the staff warning is logged (12/04 stage labels rule 6).
+  const record = linkedCase(cr, { case_status: "Warm" });
   const named = caseStaff({
     bcbaRows: [roleRow("301", ROLE_TYPE.ia)],
     names: { 301: { first_name: "Pat", last_name: "Morgan" } }
@@ -522,7 +523,8 @@ function answerWithout(record, name) {
 }
 
 // O-17 (11.a, 11.b): 138851 holds first name, last name and email, one per line. The owners API
-// fake answers these owner IDs; any other ID answers null, as a 404 or an archived owner does.
+// fake answers these owner IDs; any other ID answers OWNER_NOT_FOUND, as a 404 on both the plain
+// and the archived read does (12/04). An archived owner is answered with its name, like an active one.
 const COORDINATOR_EMAIL = "coordinator@example.com";
 const owner = (firstName, lastName, email = COORDINATOR_EMAIL) => ({ firstName, lastName, email });
 const OWNERS = {
@@ -537,7 +539,8 @@ const OWNERS = {
   32: owner("Y", "Two")
 };
 const NOT_FOUND = "199";
-const ownedBy = (ownerId) => ({ hubspot_owner_id: ownerId });
+// case_status is set, so the stage-label warning of a blank one (12/04 rule 6) is not logged.
+const ownedBy = (ownerId) => ({ hubspot_owner_id: ownerId, case_status: "Warm" });
 // The worker's dependencies with the owners fake above. `owners` may be passed to count its calls.
 const ownerDeps = ({ owners = fakeOwners(OWNERS), ...args }) =>
   caseDeps({ getOwnerById: owners.getOwnerById, ...args });
@@ -620,10 +623,11 @@ test("[C10][4.16] a saved hash of the old one-line value \"Ann Lee\": the next r
   assert.equal(cr.writes().length, writesBefore);
 });
 
-// 12/04 Zeke (Q-069; replaces the Q-054 interim "no write, no clear"): "the care coordinator needs
-// to reflect what is in HubSpot"; a removed or deactivated owner clears the field.
-test("[C10][3.18] 12/04: after a name was written, a blank owner, a removed owner (null key) and an owner the owners API does not find (404: deactivated or unknown) clear 138851 once; the run is success with no warning", async () => {
-  for (const ownerId of ["", null, NOT_FOUND]) {
+// 12/04 Zeke (replaces "clear when the owner is deactivated"): "only update the Care Coordinator
+// based on what's read from hubspot". A removed owner clears the field; a deactivated owner is read
+// with its name (getOwnerById, ?archived=true); an owner ID HubSpot returns no owner for is left out.
+test("[C10][3.18] 12/04: after a name was written, a blank owner and a removed owner (null key) clear 138851 once; the run is success with no warning", async () => {
+  for (const ownerId of ["", null]) {
     const { cr } = setup();
     const record = linkedCase(cr, ownedBy("11"));
     await run(record, ownerDeps({ record }));
@@ -644,6 +648,30 @@ test("[C10][3.18] 12/04: after a name was written, a blank owner, a removed owne
     assert.equal(next.operation, "noop", label);
     assert.equal(cr.writes().length, writesBefore, label);
   }
+});
+
+test("[C10][3.18][12/04] an owner ID HubSpot returns no owner for (404 on both reads) is left out: no write, no clear, the saved hash stays, the warning names owner_not_found only", async () => {
+  const { container, cr } = setup();
+  const record = linkedCase(cr, ownedBy("11"));
+  await run(record, ownerDeps({ record }));
+  const savedHash = savedCoordinatorHash(container);
+  assert.ok(savedHash);
+
+  Object.assign(record.properties, ownedBy(NOT_FOUND));
+  const logs = [];
+  const writesBefore = cr.writes().length;
+  const result = await run(record, ownerDeps({ record, logs }));
+
+  assert.equal(result.operation, "noop");
+  assert.equal(cr.writes().length, writesBefore);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(savedCoordinatorHash(container), savedHash);
+  const warnings = logged(logs, "Client metadata mapper warning.");
+  assert.deepEqual(
+    warnings.map(({ meta }) => [meta.code, meta.property, meta.status]),
+    [["care_coordinator_not_ready", "hubspot_owner_id", "owner_not_found"]]
+  );
+  assert.equal(/Casey|Jordan|coordinator@/.test(JSON.stringify(warnings)), false);
 });
 
 test("[C10][3.18] an owner with all parts blank is still left out: no write, no clear, the saved hash stays, the warning names the reason only", async () => {
@@ -1110,7 +1138,7 @@ test("[C10][12/04] a Case create with no owner sends nothing to field 138851: no
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
 });
 
-test("[C10][12/04] a 404 is cached as no owner for OWNER_CACHE_TTL_MS, then the owner is read again; a run with the owner back sends the name again (the next sync repairs)", async () => {
+test("[C10][12/04] a 404 on both reads is cached as not found for OWNER_CACHE_TTL_MS, then the owner is read again; while not found the field is left as it is (no clear), and the name is still there once the owner resolves", async () => {
   let status = 404;
   const hubspotRequests = realOwnersClient((requestConfig) => {
     if (status === 404) {
@@ -1125,30 +1153,41 @@ test("[C10][12/04] a 404 is cached as no owner for OWNER_CACHE_TTL_MS, then the 
   });
   let nowMs = Date.parse("2026-12-04T12:00:00.000Z");
   const now = () => nowMs;
-  assert.equal(await hubspotClient.getOwnerById("9001", { now }), null);
+  assert.equal(await hubspotClient.getOwnerById("9001", { now }), hubspotClient.OWNER_NOT_FOUND);
   status = 200;
-  assert.equal(await hubspotClient.getOwnerById("9001", { now }), null, "inside the TTL the 404 is kept");
+  assert.equal(
+    await hubspotClient.getOwnerById("9001", { now }),
+    hubspotClient.OWNER_NOT_FOUND,
+    "inside the TTL the not-found answer is kept"
+  );
   nowMs += hubspotClient.OWNER_CACHE_TTL_MS + 1;
   assert.deepEqual(await hubspotClient.getOwnerById("9001", { now }), {
     firstName: "Casey",
     lastName: "Jordan",
     email: COORDINATOR_EMAIL
   });
-  assert.equal(hubspotRequests.filter((request) => request.includes("/crm/v3/owners/")).length, 2);
+  // The not-found read is the plain GET and the archived GET; then one plain GET after the TTL.
+  assert.deepEqual(
+    hubspotRequests.filter((request) => request.includes("/crm/v3/owners/")),
+    ["get /crm/v3/owners/9001", "get /crm/v3/owners/9001?archived=true", "get /crm/v3/owners/9001"]
+  );
   clearOwnerCache();
 
-  // Run level: cleared while the owner reads as not found, sent again once it resolves.
+  // Run level: while the owner reads as not found the field is neither sent nor cleared; once it
+  // resolves to the same name nothing has changed, so nothing is sent and the name is still there.
   const { cr } = setup();
   const record = linkedCase(cr, ownedBy("11"));
   const directory = { 11: owner("Casey", "Jordan") };
   await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
+  const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
   delete directory[11];
   await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
   directory[11] = owner("Casey", "Jordan");
-  const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
-  assert.equal((await run(record, ownerDeps({ record, owners: fakeOwners(directory) }))).status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore + 1);
+  const back = await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
+  assert.equal(["success", "noop"].includes(back.status), true, back.status);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
 });
 
@@ -1203,7 +1242,7 @@ test("[C10][3.18][12/04] a clear that failed before it was sent, then an owner w
   await run(record, ownerDeps({ record }));
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
 
-  Object.assign(record.properties, ownedBy(NOT_FOUND));
+  Object.assign(record.properties, ownedBy(""));
   assert.equal((await run(record, ownerDeps({ record }))).status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
 });

@@ -619,7 +619,7 @@ for (const worker of HAND_OFF_WORKERS) {
 const twoGatePollerConfig = () => ({ ...pollerConfig(), sync: { ...TWO_GATES } });
 const gateFilter = (name) => ({ propertyName: name, operator: "EQ", value: "true" });
 
-test("[BR4][3.4] with two gates, the poller's linked group carries only the update gate and its Entered = Yes group only the create gate; 11/26 Zeke: the Case has the linked group only", async () => {
+test("[BR4][3.4] with two gates, the poller's linked group carries only the update gate and the backup create search only the create gate; 11/26 Zeke (Case) and 12/04 Zeke (employees): the changed-since search has the linked group only", async () => {
   const poller = setupPoller({ config: twoGatePollerConfig(), now: "2026-11-20T07:00:00.000Z" });
   const recent = poller.minutesAgo(30);
   // Linked: queued only with the updates box.
@@ -637,26 +637,32 @@ test("[BR4][3.4] with two gates, the poller's linked group carries only the upda
   await poller.run();
 
   assert.equal(poller.hubspot.requests.length, 3);
-  const [caseRequest] = poller.hubspot.requestsFor(CASE_TYPE);
-  assert.deepEqual(filtersOf(caseRequest, UPDATES), [gateFilter(UPDATES)]);
-  assert.deepEqual(filtersOf(caseRequest, CREATES), [undefined]);
-  for (const request of poller.hubspot.requests.filter((request) => request !== caseRequest)) {
-    assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES), undefined]);
-    assert.deepEqual(filtersOf(request, CREATES), [undefined, gateFilter(CREATES)]);
-    assert.deepEqual(filtersOf(request, GATE), [undefined, undefined]);
+  for (const request of poller.hubspot.requests) {
+    assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES)]);
+    assert.deepEqual(filtersOf(request, CREATES), [undefined]);
+    assert.deepEqual(filtersOf(request, GATE), [undefined]);
   }
+  // The backup create search of every object carries the create gate only.
+  assert.equal(poller.hubspot.backupCreateRequests.length > 0, true);
+  for (const request of poller.hubspot.backupCreateRequests) {
+    for (const group of request.body.filterGroups) {
+      assert.deepEqual(filtersOf({ body: { filterGroups: [group] } }, CREATES), [gateFilter(CREATES)]);
+      assert.deepEqual(filtersOf({ body: { filterGroups: [group] } }, UPDATES), [undefined]);
+    }
+  }
+  // 12/04 Zeke: the unlinked BCBA 21 changed 30 minutes ago, inside the 60-minute wait.
   assert.deepEqual(dealIds(poller.queues.client).sort(), ["1"]);
-  assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11", "21"]);
+  assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11"]);
 });
 
-test("[BR4][3.5] with two gates, the sweep's linked branch carries the update gate and its waiting branch the create gate; 12/02 Zeke: the Case's backup create branch carries the create gate", async () => {
+test("[BR4][3.5] with two gates, the sweep's linked branch carries the update gate and its backup create branch the create gate (Case 12/02 Zeke, employees 12/04 Zeke)", async () => {
   const eight = "2026-11-20T08:00:00.000Z";
   const old = "2026-11-10T12:00:00.000Z";
   const poller = setupPoller({ config: twoGatePollerConfig(), now: eight });
   poller.hubspot.add(CASE_TYPE, "1", { client_id_number: "5001", [UPDATES]: "true", hs_lastmodifieddate: old });
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", [CREATES]: "true", hs_lastmodifieddate: old });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { last_sync_status: "waiting", [CREATES]: "true", hs_lastmodifieddate: old });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { last_sync_status: "waiting", [UPDATES]: "true", hs_lastmodifieddate: old });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { send_to_credentialing: "Yes", [CREATES]: "true", hs_lastmodifieddate: old });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", [UPDATES]: "true", hs_lastmodifieddate: old });
 
   await poller.run();
 
@@ -683,7 +689,7 @@ test("[BR4][3.5] with two gates, the sweep's linked branch carries the update ga
 // not true is never queued.
 const combinedPollerConfig = () => ({ ...pollerConfig(), sync: { ...COMBINED } });
 
-test("[BR4][3.4] with the record gate and two path settings, the poller's linked group carries the record gate and the update gate, and its Entered = Yes group the record gate and the create gate; 11/26 Zeke: the Case has the linked group only", async () => {
+test("[BR4][3.4] with the record gate and two path settings, the poller's linked group carries the record gate and the update gate, and the backup create search the record gate and the create gate; 11/26 Zeke (Case) and 12/04 Zeke (employees): the changed-since search has the linked group only", async () => {
   const poller = setupPoller({ config: combinedPollerConfig(), now: "2026-11-20T07:00:00.000Z" });
   const recent = poller.minutesAgo(30);
   const add = (type, id, props) => poller.hubspot.add(type, id, { ...props, hs_lastmodifieddate: recent });
@@ -708,20 +714,25 @@ test("[BR4][3.4] with the record gate and two path settings, the poller's linked
   await poller.run();
 
   assert.equal(poller.hubspot.requests.length, 3);
-  const [caseRequest] = poller.hubspot.requestsFor(CASE_TYPE);
-  assert.deepEqual(filtersOf(caseRequest, GATE), [gateFilter(GATE)]);
-  assert.deepEqual(filtersOf(caseRequest, UPDATES), [gateFilter(UPDATES)]);
-  assert.deepEqual(filtersOf(caseRequest, CREATES), [undefined]);
-  for (const request of poller.hubspot.requests.filter((request) => request !== caseRequest)) {
-    assert.deepEqual(filtersOf(request, GATE), [gateFilter(GATE), gateFilter(GATE)]);
-    assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES), undefined]);
-    assert.deepEqual(filtersOf(request, CREATES), [undefined, gateFilter(CREATES)]);
+  for (const request of poller.hubspot.requests) {
+    assert.deepEqual(filtersOf(request, GATE), [gateFilter(GATE)]);
+    assert.deepEqual(filtersOf(request, UPDATES), [gateFilter(UPDATES)]);
+    assert.deepEqual(filtersOf(request, CREATES), [undefined]);
   }
+  for (const request of poller.hubspot.backupCreateRequests) {
+    for (const group of request.body.filterGroups) {
+      const one = { body: { filterGroups: [group] } };
+      assert.deepEqual(filtersOf(one, GATE), [gateFilter(GATE)]);
+      assert.deepEqual(filtersOf(one, CREATES), [gateFilter(CREATES)]);
+      assert.ok(group.filters.length <= 6, JSON.stringify(group.filters));
+    }
+  }
+  // 12/04 Zeke: the unlinked BCBA 21 changed 30 minutes ago, inside the 60-minute wait.
   assert.deepEqual(dealIds(poller.queues.client).sort(), ["1"]);
-  assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11", "21"]);
+  assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11"]);
 });
 
-test("[BR4][3.5] with the record gate and two path settings, the sweep's linked branch carries the record gate and the update gate, and its waiting branch the record gate and the create gate; 12/02 Zeke: the Case's backup create branch the record gate and the create gate", async () => {
+test("[BR4][3.5] with the record gate and two path settings, the sweep's linked branch carries the record gate and the update gate, and its backup create branch the record gate and the create gate (Case 12/02 Zeke, employees 12/04 Zeke)", async () => {
   const eight = "2026-11-20T08:00:00.000Z";
   const old = "2026-11-10T12:00:00.000Z";
   const poller = setupPoller({ config: combinedPollerConfig(), now: eight });
@@ -729,9 +740,9 @@ test("[BR4][3.5] with the record gate and two path settings, the sweep's linked 
   add(CASE_TYPE, "1", { client_id_number: "5001", [GATE]: "true", [UPDATES]: "true" });
   add(CASE_TYPE, "2", { client_id_number: "5002", [GATE]: "false", [UPDATES]: "true" });
   add(CASE_TYPE, "3", { client_id_number: "5003", [GATE]: "true", [CREATES]: "true" });
-  add(SANDBOX_BT_TYPE, "11", { last_sync_status: "waiting", [GATE]: "true", [CREATES]: "true" });
-  add(SANDBOX_BT_TYPE, "12", { last_sync_status: "waiting", [CREATES]: "true" });
-  add(SANDBOX_BT_TYPE, "13", { last_sync_status: "waiting", [GATE]: "true", [UPDATES]: "true" });
+  add(SANDBOX_BT_TYPE, "11", { send_to_credentialing: "Yes", [GATE]: "true", [CREATES]: "true" });
+  add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", [CREATES]: "true" });
+  add(SANDBOX_BT_TYPE, "13", { send_to_credentialing: "Yes", [GATE]: "true", [UPDATES]: "true" });
 
   await poller.run();
 

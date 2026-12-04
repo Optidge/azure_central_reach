@@ -191,7 +191,7 @@ test("[BR14][3.5] a failed sweep search for one entity still sweeps the others, 
   assert.equal(again.summary.sweep.done, true);
 });
 
-test("[BR10][3.5] the sweep also queues an unlinked employee whose status is waiting, and no other unlinked employee; 12/02 Zeke: every unlinked Case with Entered = Yes past the waiting time", async () => {
+test("[BR10][3.5] 12/02 / 12/04 Zeke: the sweep queues every unlinked Case with Entered = Yes and every unlinked employee with Send to Credentialing = Yes past the waiting time, whatever its status; the waiting branch is gone", async () => {
   const poller = setupPoller({ now: EIGHT });
   poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", last_sync_status: "waiting" }));
   poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", last_sync_status: "error" }));
@@ -202,13 +202,18 @@ test("[BR10][3.5] the sweep also queues an unlinked employee whose status is wai
   // Linked and waiting (the temporary External System ID): queued once, not twice.
   poller.hubspot.add(SANDBOX_BT_TYPE, "15", gated({ employee_id: "7001", last_sync_status: "waiting" }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ send_to_credentialing: "Yes", last_sync_status: "waiting" }));
+  // 12/04: changed 30 minutes ago (inside the 60-minute wait), and a No: not queued.
+  poller.hubspot.add(SANDBOX_BT_TYPE, "16", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: "2026-11-20T07:30:00.000Z" }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", gated({ send_to_credentialing: "No", last_sync_status: "waiting" }));
 
   const sweep = await runAt(poller, EIGHT);
 
   // 12/02 Zeke: both unlinked Cases have Entered = Yes and were last modified more than the
-  // waiting time ago, so both are queued as backup creates, whatever their status.
+  // waiting time ago, so both are queued as backup creates, whatever their status. 12/04 Zeke:
+  // the same for the unlinked employees with Send to Credentialing = Yes (the worker checks the
+  // clock again); the linked 15 is queued once.
   assert.deepEqual(sweep.cases, ["1", "2"]);
-  assert.deepEqual(sweep.employees, ["11", "15", "21"]);
+  assert.deepEqual(sweep.employees, ["11", "12", "13", "14", "15", "21"]);
 });
 
 test("[BR18][3.5] a linked record whose value changed with no edit is not found by the hourly search but is queued by the sweep", async () => {
@@ -229,7 +234,7 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
   addOneLinkedOfEach(poller);
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", hs_lastmodifieddate: OLD });
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", { [GATE]: "false", employee_id: "7003", hs_lastmodifieddate: OLD });
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { last_sync_status: "waiting", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { send_to_credentialing: "Yes", hs_lastmodifieddate: OLD });
 
   const sweep = await runAt(poller, EIGHT);
 
@@ -251,14 +256,21 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
     { propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }
   ]);
   for (const request of employeeRequests) {
-    // Linked, or waiting.
+    // 12/04 Zeke: linked, or the backup create group (Send to Credentialing = Yes, last modified
+    // at least the employee waiting time ago); no waiting group.
     assert.equal(request.body.filterGroups.length, 2);
     assert.deepEqual(
       filtersOf(request, GATE),
       [0, 1].map(() => ({ propertyName: GATE, operator: "EQ", value: "true" }))
     );
-    assert.deepEqual(filtersOf(request, "last_sync_status").filter(Boolean), [
-      { propertyName: "last_sync_status", operator: "EQ", value: "waiting" }
+    assert.deepEqual(filtersOf(request, "last_sync_status").filter(Boolean), []);
+    assert.deepEqual(filtersOf(request, "send_to_credentialing"), [
+      undefined,
+      { propertyName: "send_to_credentialing", operator: "EQ", value: "Yes" }
+    ]);
+    assert.deepEqual(filtersOf(request, "hs_lastmodifieddate"), [
+      undefined,
+      { propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }
     ]);
   }
 });

@@ -445,9 +445,10 @@ function buildBcbaPayload({ record, config, careCoordinator }) {
   }
 
   // B11 (O-17, Q-054): Care Coordinator 140495, the same rule as the Case 138851: the BCBA owner
-  // the worker read (careCoordinator). No owner, or a deactivated one (null): blank, which clears a
-  // value the integration wrote (12/04 Zeke). Not ready (not read, or no name or email): the key is
-  // left out and the worker's omit list names 140495, so it is not sent and not cleared.
+  // the worker read (careCoordinator). No owner (null, a blank owner ID): blank, which clears a
+  // value the integration wrote. A deactivated owner sends its name (12/04 Zeke). Not ready (not
+  // read, no owner returned for the ID, or no name or email): the key is left out and the worker's
+  // omit list names 140495, so it is not sent and not cleared.
   const coordinator = careCoordinatorValue(careCoordinator);
   if (coordinator.warning) {
     warnings.push(coordinator.warning);
@@ -505,7 +506,8 @@ function buildBcbaPayload({ record, config, careCoordinator }) {
 // in the link record and leaves the field out of the changed fields, so a later blank in HubSpot
 // still sends the clear.
 // careCoordinator (BCBA only, B11, Q-054): the record owner as the worker read it from the owners
-// API, { firstName, lastName, email }, or null (no owner, not found, archived: 140495 is cleared).
+// API, { firstName, lastName, email } (active or archived owner), null (blank owner ID: 140495 is
+// cleared) or { notFound: true } (no owner returned for the ID: 140495 is left out with a warning).
 // The mapper calls no API. A BT/RBT has no Care Coordinator field.
 export function buildEmployeePayload({ record, employeeType, config, careCoordinator }) {
   if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BT_RBT) {

@@ -1,12 +1,17 @@
 // The hourly poller and the daily sweep. Both are safety checks behind the webhooks: they find
 // records and queue their IDs; the workers decide what, if anything, is written.
 //
-// - Hourly poll, per object (Case, BT/RBT, BCBA): records that are linked, or (employees only)
-//   whose Send to Credentialing is Yes (12/04 Zeke; it was Entered in CentralReach), changed at
-//   or after that object's saved checkpoint, oldest first. The checkpoint moves forward only
-//   after a whole page was queued.
-// - Daily sweep, in the first run at or after 08:00 UTC: every linked record, and every unlinked
-//   employee record whose status is waiting. It catches values that change with no edit.
+// - Hourly poll, per object (Case, BT/RBT, BCBA): records that are linked, changed at or after
+//   that object's saved checkpoint, oldest first. The checkpoint moves forward only after a whole
+//   page was queued.
+// - Daily sweep, in the first run at or after 08:00 UTC: every linked record. It catches values
+//   that change with no edit.
+// - 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what handles
+//   the creates. The pollers are for back ups only." The BT/RBT and BCBA have no create branch in
+//   the changed-since search any more (it queued an employee with Send to Credentialing = Yes
+//   within one poll). They are backup creates like the Case below: an unlinked employee with Send
+//   to Credentialing = Yes whose hs_lastmodifieddate is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES
+//   old (config.mjs employeeBackupCreateSettings). The worker checks the clock again.
 // - 11/26 Zeke: the Case's changed-since search and its sweep branch find linked Cases.
 // - 12/02 Zeke: the webhook creates a Case first; the poller and the sweep are a backup. They
 //   queue an unlinked Case with Entered in CentralReach = Yes once its clock is at least the
@@ -16,7 +21,7 @@
 // - With gates set, every search is limited to records where every gate property of the branch's
 //   path is true (src/lib/syncEligibility.mjs gateProperties).
 //   The Case searches leave out the four excluded stages. The worker checks each record again.
-import { caseBackupCreateOf, getIntakePollerConfig } from "../lib/config.mjs";
+import { caseBackupCreateOf, employeeBackupCreateOf, getIntakePollerConfig } from "../lib/config.mjs";
 import { safeLog } from "../lib/safeLog.mjs";
 import { buildErrorLog } from "../lib/errors.mjs";
 import { createHubSpotClient, searchObjectPage } from "../lib/hubspotClient.mjs";
@@ -85,18 +90,23 @@ export function portalSenders(
 
 // The three synced objects. `entryFilter` is only the search filter that finds records asking
 // for a create; the create signal itself is decided in src/lib/syncEligibility.mjs. An object
-// with `entryFilter: null` has no create branch: the Case (11/26 Zeke, only the webhook creates).
+// with `entryFilter: null` has no create branch in the changed-since search: since 12/04 none has
+// (only the webhook creates). `backupCreateFilter` finds the backup creates, and `backupCreate`
+// holds that object's waiting time and clock property (pollBackupCreates, the daily sweep).
 function pollerEntities(config, { sendClient, sendEmployee }) {
   const employee = (employeeType, objectTypeId) => ({
     key: employeeType,
     objectTypeId,
     idProperty: config.hubspot.employeeIdProperty,
     stageFilters: [],
-    entryFilter: {
+    // 12/04 Zeke: no create branch; the creates are backup creates (hs_lastmodifieddate clock).
+    entryFilter: null,
+    backupCreateFilter: {
       propertyName: EMPLOYEE_ENTRY_PROPERTY,
       operator: "EQ",
       value: EMPLOYEE_ENTRY_YES_VALUE
     },
+    backupCreate: employeeBackupCreateOf(config.sync),
     pollSource: "employeePoller",
     send: (recordId, message) =>
       sendEmployee({ workflow: "employeeSync", employeeType, recordId, ...message })
@@ -117,6 +127,7 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
         operator: "CONTAINS_TOKEN",
         value: ENTRY_YES_VALUE
       },
+      backupCreate: caseBackupCreateOf(config.sync),
       pollSource: "intakePoller",
       send: (recordId, message) => sendClient({ workflow: "clientSync", dealId: recordId, ...message })
     },
@@ -339,8 +350,10 @@ async function pollEntity({
   }
 }
 
-// 12/02 Zeke: the hourly backup create of the Case. Queues every unlinked Case with Entered in
-// CentralReach = Yes whose clock passed the waiting time since the last run: the clock property
+// 12/02 Zeke: the hourly backup create of the Case; from 12/04 also of the BT/RBT and BCBA (Send
+// to Credentialing = Yes, its own waiting time, hs_lastmodifieddate as the only clock). Queues
+// every unlinked Case with Entered in CentralReach = Yes whose clock passed the waiting time since
+// the last run: the clock property
 // (stamped when Entered became Yes) in the window, or hs_lastmodifieddate in the window (a Case
 // that was never stamped; hs_lastmodifieddate is never earlier than the stamp, so every Case it
 // finds is due too). The window runs from the end of the last window queued in full to now minus
@@ -352,12 +365,12 @@ async function pollBackupCreates({
   portalId,
   gates,
   nowMs,
-  backupCreate,
   searchPage,
   readState,
   saveState,
   onQueued
 }) {
+  const { backupCreate } = entity;
   const key = { pk: CHECKPOINT_PK, id: `${portalId}:${entity.key}-backup-create` };
   const saveCheckpoint = (checkpointMs) =>
     saveState({
@@ -447,7 +460,6 @@ async function runDailySweep({
   portalId,
   gates,
   nowMs,
-  backupCreate,
   searchPage,
   readState,
   saveState,
@@ -485,9 +497,10 @@ async function runDailySweep({
       while (!progress.finished && result.queued < SWEEP_MAX_MESSAGES_PER_RUN) {
         // Paged by record ID, not by HubSpot's cursor, so the place survives until the next hour.
         // The waiting branch is on the create gate; with no create gate, linked records only.
-        // The Case (12/02 Zeke) has a backup create branch instead: Entered = Yes and
-        // hs_lastmodifieddate at least the waiting time old. Linked Cases are in the first branch
-        // already, so the branch needs no "unlinked" filter.
+        // The Case (12/02 Zeke) and, from 12/04, the BT/RBT and BCBA have a backup create branch
+        // instead: Entered / Send to Credentialing = Yes and hs_lastmodifieddate at least that
+        // object's waiting time old. Linked records are in the first branch already, so the
+        // branch needs no "unlinked" filter.
         const page = await searchPage({
           objectTypeId: entity.objectTypeId,
           filterGroups: buildFilterGroups({
@@ -511,7 +524,7 @@ async function runDailySweep({
                         {
                           propertyName: "hs_lastmodifieddate",
                           operator: "LTE",
-                          value: new Date(nowMs - backupCreate.waitMs).toISOString()
+                          value: new Date(nowMs - entity.backupCreate.waitMs).toISOString()
                         }
                       ]
                     }
@@ -601,8 +614,7 @@ export async function runIntakePollerWorkflow(context, dependencies = {}) {
       buildErrorLog({ workflow: "intakePoller", stage: `${stage}:${entity.key}`, error })
     );
   };
-  const backupCreate = caseBackupCreateOf(config.sync);
-  const shared = { portalId, gates, nowMs, backupCreate, searchPage, readState, saveState };
+  const shared = { portalId, gates, nowMs, searchPage, readState, saveState };
 
   try {
     for (const entity of entities) {

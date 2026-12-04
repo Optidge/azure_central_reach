@@ -60,6 +60,7 @@ const CASE_DEAL = {
   properties: {
     hs_object_id: "deal-1",
     location: "New York",
+    case_status: "Warm",
     allergies: "Denial",
     current_primary_bt: "Pat Doe",
     initial_assessment_bcba: "Lee Roe"
@@ -118,7 +119,7 @@ test("[P.5a] the employee mapper returns requiredLabelIds and the filled managed
 
 test("[P.5a] the Case metadata mapper returns requiredLabelIds and the filled managedLabelIds; labelIds stays the same list", () => {
   const mapped = buildClientMetadata({ deal: CASE_DEAL, portalId: SANDBOX_PORTAL });
-  assert.deepEqual(mapped.requiredLabelIds, [1052619, 1082499]);
+  assert.deepEqual(mapped.requiredLabelIds, [1052619, 1082499, 1125427]);
   assert.deepEqual(mapped.labelIds, mapped.requiredLabelIds);
   assert.deepEqual(sorted(mapped.managedLabelIds), CASE_MANAGED_LABELS);
 });

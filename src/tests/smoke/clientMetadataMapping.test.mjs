@@ -100,8 +100,12 @@ test("[C28] Severity Level sends the digit of severity_level_clinical, nothing w
 // owner, which the worker reads from the owners API and passes in as careCoordinator. The full
 // rule table, shared with the BCBA 140495, is in careCoordinatorMapping.test.mjs.
 const COORDINATOR = CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR;
+// case_status is set (12/04 rule 6: a blank one adds its own stage-label warning).
 const coordinatorOf = (careCoordinator, properties = {}) =>
-  buildClientMetadata({ deal: { properties: { hs_object_id: "777", ...properties } }, careCoordinator });
+  buildClientMetadata({
+    deal: { properties: { hs_object_id: "777", case_status: "Warm", ...properties } },
+    careCoordinator
+  });
 const hasCoordinator = (mapped) => Object.hasOwn(mapped.metadataValues, COORDINATOR);
 
 test("[C10] Care Coordinator: the owner sends first name, last name and email, one per line, each trimmed; a blank part is skipped", () => {
@@ -115,16 +119,18 @@ test("[C10] Care Coordinator: the owner sends first name, last name and email, o
   assert.deepEqual(owner("Ann", "Lee", email).warnings, []);
 });
 
-// 12/04 Zeke (replaces the Q-054 interim, where no owner was left out too): no owner, or a
-// deactivated one (null), is a blank that clears; only an owner not read or an owner with all three
-// parts blank is left out.
-test("[C10][3.18] Care Coordinator: no owner or a deactivated one is a blank with no warning; an owner not read, or one with all three parts blank, leaves the field out with the warning care_coordinator_not_ready, which names the reason and never a name", () => {
+// 12/04 Zeke (replaces the Q-054 interim, where no owner was left out too, and the earlier 12/04
+// "clear when deactivated"): no owner (null, a blank owner ID) is a blank that clears; a deactivated
+// owner arrives with its name like an active one; an owner not read, an owner ID HubSpot returns no
+// owner for, or an owner with all three parts blank is left out.
+test("[C10][3.18] Care Coordinator: no owner is a blank with no warning; an owner not read, not found, or with all three parts blank leaves the field out with the warning care_coordinator_not_ready, which names the reason and never a name", () => {
   const cleared = coordinatorOf(null);
   assert.equal(hasCoordinator(cleared), true);
   assert.equal(cleared.metadataValues[COORDINATOR], null);
   assert.deepEqual(cleared.warnings, []);
   const cases = [
     [undefined, "owner_not_read"],
+    [{ notFound: true }, "owner_not_found"],
     [{ firstName: " ", lastName: "", email: null }, "owner_incomplete"]
   ];
   for (const [careCoordinator, reason] of cases) {

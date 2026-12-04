@@ -103,12 +103,17 @@ test("[CL3][4.21] case_status Cold requires In-Active Client 1121488 and not Act
   assert.equal(labels.includes(ACTIVE_CLIENT), false);
 });
 
-test("[CL3][4.21] a blank case_status requires neither label, and both are managed", () => {
+// 12/04 (caseStageLabels.mjs rule 6): a blank case_status leaves the main labels unmanaged, so a
+// label the client holds is neither added nor removed; a set one manages both.
+test("[CL3][4.21] a blank case_status requires neither label and manages neither (12/04 rule 6); a set one manages both", () => {
   const mapped = mapCase({});
   assert.equal(mapped.requiredLabelIds.includes(ACTIVE_CLIENT), false);
   assert.equal(mapped.requiredLabelIds.includes(IN_ACTIVE_CLIENT), false);
-  assert.equal(mapped.managedLabelIds.includes(ACTIVE_CLIENT), true);
-  assert.equal(mapped.managedLabelIds.includes(IN_ACTIVE_CLIENT), true);
+  assert.equal(mapped.managedLabelIds.includes(ACTIVE_CLIENT), false);
+  assert.equal(mapped.managedLabelIds.includes(IN_ACTIVE_CLIENT), false);
+  const set = mapCase({ case_status: "Warm" });
+  assert.equal(set.managedLabelIds.includes(ACTIVE_CLIENT), true);
+  assert.equal(set.managedLabelIds.includes(IN_ACTIVE_CLIENT), true);
 });
 
 test("[CL3][4.21] a blank staffing_status does not take away the Active / Inactive label", () => {
@@ -176,7 +181,7 @@ test("[CL4][4.21] the three retired staffing IDs are managed, so they are remove
 // case_status alone, the state, Home and staffing labels never depend on the stage, the managed
 // list is the same in every stage, and the stage adds only its own stage labels.
 // Client Pipeline stage IDs from the production read of 2026-11-24.
-test("[CL3][CL4][4.21][12/04] a dealstage change with case_status and staffing_status unchanged keeps the main, state, Home and staffing labels and manages the same labels; only the stage labels change", () => {
+test("[CL3][CL4][4.21][12/04] a dealstage change with case_status and staffing_status unchanged keeps the main, state, Home and staffing labels and manages the same labels; only the stage labels change (Paused and Discharged also force In-Active Client, rule 7)", () => {
   const base = {
     location: "New York",
     specific_home_location: "Child's House",
@@ -189,16 +194,19 @@ test("[CL3][CL4][4.21][12/04] a dealstage change with case_status and staffing_s
   const ongoing = mapCase({ ...base, dealstage: "1310034488" });
   const common = [ALL_CLIENTS, HOME, NY_CLIENT, ACTIVE_CLIENT, STAFFED_97153];
   assert.deepEqual(byNumber(ongoing.requiredLabelIds), byNumber([...common, ONGOING]));
-  // Paused, Discharged (stage label), Disqualified, Closed Lost, Contact Client (no stage label).
-  for (const [dealstage, stageLabels] of [
-    ["1344955718", [PAUSED]],
-    ["1315313037", [DISCHARGED]],
-    ["1136629070", []],
-    ["closedlost", []],
-    ["1136629064", []]
+  // Paused, Discharged (stage label; 12/04 Zeke, caseStageLabels.mjs rule 7: In-Active Client in
+  // place of Active Client even with case_status Warm), Disqualified, Closed Lost, Contact Client
+  // (no stage label).
+  const inactive = common.map((id) => (id === ACTIVE_CLIENT ? IN_ACTIVE_CLIENT : id));
+  for (const [dealstage, stageLabels, main] of [
+    ["1344955718", [PAUSED], inactive],
+    ["1315313037", [DISCHARGED], inactive],
+    ["1136629070", [], common],
+    ["closedlost", [], common],
+    ["1136629064", [], common]
   ]) {
     const moved = mapCase({ ...base, dealstage });
-    assert.deepEqual(byNumber(moved.requiredLabelIds), byNumber([...common, ...stageLabels]), dealstage);
+    assert.deepEqual(byNumber(moved.requiredLabelIds), byNumber([...main, ...stageLabels]), dealstage);
     assert.deepEqual(moved.managedLabelIds, ongoing.managedLabelIds, dealstage);
   }
 });

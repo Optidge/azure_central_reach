@@ -562,11 +562,18 @@ export async function readObjectsBatch({ objectTypeId, ids, properties }) {
 // Q-054 (Zeke 2026-12-02): the Care Coordinator is the record owner. GET /crm/v3/owners/{ownerId}
 // (active owners only: archived=false is HubSpot's default). Needs the private app scope
 // crm.objects.owners.read.
-// Returns { firstName, lastName, email }, or null when there is no owner to send: a blank owner
-// ID, a 404 (no such active owner; a deactivated owner is archived and answers 404), or an
-// answer marked archived. A 401 or 403 is a failed read that names the scope (temporary, like
-// every other HubSpot 401/403 read: retried on the schedule, then dead-lettered); 429 and 5xx go
-// through withRetry and are then thrown as they are.
+// 12/04 Zeke ("only update the Care Coordinator based on what's read from hubspot"): the field
+// follows the owner HubSpot returns, active or deactivated. A 404 on the plain GET (a deactivated
+// owner is archived and answers 404) is read once more for that owner ID only, with
+// GET /crm/v3/owners/{ownerId}?archived=true (sandbox 12/02: 200, archived=true, same keys).
+// Returns:
+//   null                       a blank owner ID (no call): the mapper clears the field.
+//   { firstName, lastName, email }  the owner, active or archived.
+//   OWNER_NOT_FOUND            both GETs answer 404: HubSpot returns no owner for the ID. The
+//                              mapper leaves the field out with a warning; it is never a clear.
+// A 401 or 403 is a failed read that names the scope (temporary, like every other HubSpot 401/403
+// read: retried on the schedule, then dead-lettered); 429 and 5xx go through withRetry and are
+// then thrown as they are. The same holds for the archived GET.
 // Each owner is read once per OWNER_CACHE_TTL_MS in this process, so a poller sweep does not call
 // the API for every record with the same owner. Failed reads are not kept.
 export const OWNERS_READ_SCOPE = "crm.objects.owners.read";
@@ -580,10 +587,11 @@ export function ownersReadRefusedError(status) {
   return error;
 }
 
+// The owner ID is set and HubSpot returns no owner for it, active or archived.
+export const OWNER_NOT_FOUND = Object.freeze({ notFound: true });
+
+// An archived owner keeps its name (12/04): no longer read as "no owner".
 function ownerOf(answer) {
-  if (!answer || answer.archived === true) {
-    return null;
-  }
   return {
     firstName: answer.firstName ?? null,
     lastName: answer.lastName ?? null,
@@ -591,14 +599,14 @@ function ownerOf(answer) {
   };
 }
 
-// A 404 (empty body or not) is no owner. A 400 (an owner ID HubSpot cannot parse) is thrown as it
-// is: permanent, like every HubSpot 400 (src/lib/retry.mjs), so the run ends as `error`.
-async function readOwner(ownerId) {
-  await readyHubSpotClient();
+// One owners GET. A 404 (empty body or not) answers null. A 400 (an owner ID HubSpot cannot parse)
+// is thrown as it is: permanent, like every HubSpot 400 (src/lib/retry.mjs), so the run ends as
+// `error`.
+async function readOwnerAnswer(path) {
   let response;
   try {
     response = await withRetry(
-      () => hubSpotHttpClient.get(`/crm/v3/owners/${encodeURIComponent(ownerId)}`),
+      () => hubSpotHttpClient.get(path),
       { maxAttempts: 3, baseDelayMs: 400, maxDelayMs: 5000 }
     );
   } catch (error) {
@@ -616,7 +624,16 @@ async function readOwner(ownerId) {
   if (!answer || typeof answer !== "object" || !String(answer.id ?? "").trim()) {
     throw new HubSpotReadError("owners", response?.status);
   }
-  return ownerOf(answer);
+  return answer;
+}
+
+// The active owner first; on a 404, the archived owner (one extra GET, this owner ID only).
+async function readOwner(ownerId) {
+  await readyHubSpotClient();
+  const path = `/crm/v3/owners/${encodeURIComponent(ownerId)}`;
+  const answer =
+    (await readOwnerAnswer(path)) ?? (await readOwnerAnswer(`${path}?archived=true`));
+  return answer ? ownerOf(answer) : OWNER_NOT_FOUND;
 }
 
 export async function getOwnerById(ownerId, { now = Date.now } = {}) {

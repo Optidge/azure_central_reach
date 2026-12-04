@@ -1,5 +1,7 @@
-// 12/04 Zeke (Q-069): a removed or deactivated owner clears the Care Coordinator (Case 138851,
-// BCBA 140495). SAFETY: a failed owner read (401/403 refused, 429 or 5xx after the client's own
+// 12/04 Zeke: the Care Coordinator (Case 138851, BCBA 140495) follows hubspot_owner_id as HubSpot
+// returns it ("only update the Care Coordinator based on what's read from hubspot"): a removed
+// owner clears it; a deactivated owner sends its name; an owner ID HubSpot returns no owner for
+// leaves it untouched with a warning. SAFETY: a failed owner read (401/403 refused, 429 or 5xx after the client's own
 // retries, a 200 with no usable owner) is never read as "no owner": the run fails before any
 // CentralReach write of the field, so a Care Coordinator the integration wrote is never cleared by
 // it. Nothing changes for the BT/RBT, which has no Care Coordinator field. No live call.
@@ -13,6 +15,7 @@ import { ownersReadRefusedError } from "../../lib/hubspotClient.mjs";
 import { HubSpotReadError } from "../../lib/mappedState.mjs";
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
+import { OWNER_NOT_FOUND } from "../../lib/hubspotClient.mjs";
 import {
   FAKE_OWNER_ID,
   clientWorkflowDeps,
@@ -38,10 +41,15 @@ const SIDES = [
     fieldId: CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR,
     link: CASE_LINK,
     record: (cr) => linkedCase(cr, { hubspot_owner_id: FAKE_OWNER_ID }),
-    run: (record, getOwnerById) =>
+    // The Case worker logs each mapper warning with its code and reason.
+    warnedNotFound: (logs) =>
+      logs.some(
+        (entry) => entry.meta?.code === "care_coordinator_not_ready" && entry.meta.status === "owner_not_found"
+      ),
+    run: (record, getOwnerById, logs) =>
       runClientSyncWorkflow(
         { dealId: "deal-1" },
-        { ...clientWorkflowDeps({ record }), ...(getOwnerById ? { getOwnerById } : {}) }
+        { ...clientWorkflowDeps({ record, logs }), ...(getOwnerById ? { getOwnerById } : {}) }
       )
   },
   {
@@ -50,10 +58,13 @@ const SIDES = [
     fieldId: CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_CARE_COORDINATOR,
     link: BCBA_LINK,
     record: (cr) => linkedBcba(cr, { hubspot_owner_id: FAKE_OWNER_ID }),
-    run: (record, getOwnerById) =>
+    // The employee worker logs the mapper's warning codes only (warningCodes), never a reason.
+    warnedNotFound: (logs) =>
+      logs.some((entry) => (entry.meta?.warningCodes || []).includes("care_coordinator_not_ready")),
+    run: (record, getOwnerById, logs) =>
       runEmployeeSyncWorkflow(
         { recordId: "HS2", employeeType: "bcba" },
-        { ...employeeWorkflowDeps({ record }), ...(getOwnerById ? { getOwnerById } : {}) }
+        { ...employeeWorkflowDeps({ record, logs }), ...(getOwnerById ? { getOwnerById } : {}) }
       )
   }
 ];
@@ -97,19 +108,42 @@ for (const side of SIDES) {
     }
   });
 
-  test(`[${side.id}][12/04] ${side.name}: once the owner is deactivated (the owners API answers 404, read as null) the field is cleared`, async () => {
+  test(`[${side.id}][12/04] ${side.name}: a deactivated owner is no clear: its name, as HubSpot returns it (archived), is sent`, async () => {
     const { cr } = setup();
     const record = side.record(cr);
-    const directory = { [FAKE_OWNER_ID]: { firstName: "Casey", lastName: "Jordan", email: "c@example.com" } };
+    // The archived read answers the deactivated owner's name (getOwnerById, ?archived=true).
+    const directory = {
+      [FAKE_OWNER_ID]: { firstName: "Casey", lastName: "Jordan", email: "c@example.com" },
+      9002: { firstName: "Dana", lastName: "Former", email: "d@example.com" }
+    };
     await side.run(record, fakeOwners(directory).getOwnerById);
-    delete directory[FAKE_OWNER_ID];
+    record.properties.hubspot_owner_id = "9002";
     cr.calls.length = 0;
     const result = await side.run(record, fakeOwners(directory).getOwnerById);
     assert.equal(result.status, "success");
-    assert.deepEqual(
-      fieldWrites(cr, side.fieldId).map((call) => call.method),
-      ["DELETE"]
+    const writes = fieldWrites(cr, side.fieldId);
+    assert.deepEqual(writes.map((call) => call.method), ["PUT"]);
+    assert.equal(JSON.stringify(writes[0].body).includes("Dana"), true);
+  });
+
+  test(`[${side.id}][12/04] ${side.name}: an owner ID HubSpot returns no owner for (404 on both reads) leaves the field untouched: no PUT, no DELETE, the saved hash stays, the warning names owner_not_found`, async () => {
+    const { container, cr } = setup();
+    const record = side.record(cr);
+    await side.run(record);
+    const savedHash = container.get(side.link.pk, side.link.id).data.fieldHashes[`metadata.${side.fieldId}`];
+    record.properties.hubspot_owner_id = "9003";
+    cr.calls.length = 0;
+    const logs = [];
+    const notFound = async () => OWNER_NOT_FOUND;
+    const result = await side.run(record, notFound, logs);
+    // Nothing else changed and the field is left out, so the run is a noop.
+    assert.equal(result.status, "noop");
+    assert.deepEqual(fieldWrites(cr, side.fieldId), []);
+    assert.equal(
+      container.get(side.link.pk, side.link.id).data.fieldHashes[`metadata.${side.fieldId}`],
+      savedHash
     );
+    assert.equal(side.warnedNotFound(logs), true);
   });
 }
 

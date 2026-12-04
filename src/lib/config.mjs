@@ -346,12 +346,22 @@ function invalidGateEnvNames(env) {
 export const DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES = 60;
 export const DEFAULT_CASE_BACKUP_CREATE_CLOCK_PROPERTY = "entered_in_centralreach_at";
 
-export function caseBackupCreateSettings(env = process.env) {
-  const rawWait = settingValue(env.CASE_BACKUP_CREATE_WAIT_MINUTES);
-  const waitMinutes = rawWait === "" ? DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES : Number(rawWait);
+// A whole number of minutes above 0; `fallback` when not set; anything else is invalid.
+function backupCreateWaitMinutes(env, name, fallback) {
+  const rawWait = settingValue(env[name]);
+  const waitMinutes = rawWait === "" ? fallback : Number(rawWait);
   if (!Number.isInteger(waitMinutes) || waitMinutes <= 0) {
-    throw invalidConfiguration("CASE_BACKUP_CREATE_WAIT_MINUTES");
+    throw invalidConfiguration(name);
   }
+  return waitMinutes;
+}
+
+export function caseBackupCreateSettings(env = process.env) {
+  const waitMinutes = backupCreateWaitMinutes(
+    env,
+    "CASE_BACKUP_CREATE_WAIT_MINUTES",
+    DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES
+  );
   const rawClock = settingValue(env.CASE_BACKUP_CREATE_CLOCK_PROPERTY);
   const clockProperty = isNoneSetting(rawClock)
     ? null
@@ -366,6 +376,37 @@ export function caseBackupCreateOf(sync) {
     waitMs: (given.waitMinutes ?? DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES) * 60 * 1000,
     clockProperty:
       given.clockProperty === undefined ? DEFAULT_CASE_BACKUP_CREATE_CLOCK_PROPERTY : given.clockProperty
+  };
+}
+
+// The backup create of a BT/RBT or BCBA (Zeke 12/04: "The workflow in hubspot that contains a
+// webhook sending the event is what handles the creates. The pollers are for back ups only."). The
+// poller and the daily sweep may create an unlinked employee with Send to Credentialing = Yes only
+// once its clock is at least the waiting time old. There is no stamp property for "Send to
+// Credentialing became Yes", so the clock is hs_lastmodifieddate: setting the property moves it,
+// so it is never earlier than that moment, and a record is never created early (an edit after it
+// only makes the wait longer).
+// Optional app setting:
+//   EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES  a whole number of minutes above 0; 60 when not set.
+export const DEFAULT_EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES = 60;
+
+export function employeeBackupCreateSettings(env = process.env) {
+  return {
+    waitMinutes: backupCreateWaitMinutes(
+      env,
+      "EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES",
+      DEFAULT_EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES
+    )
+  };
+}
+
+// The settings a worker or the poller was given, with the default when left out. No clock
+// property: hs_lastmodifieddate only.
+export function employeeBackupCreateOf(sync) {
+  const given = sync?.employeeBackupCreate || {};
+  return {
+    waitMs: (given.waitMinutes ?? DEFAULT_EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) * 60 * 1000,
+    clockProperty: null
   };
 }
 
@@ -488,7 +529,11 @@ export function getIntakePollerConfig() {
     },
     // The poller and the daily sweep search inside the record gate (BUILD-PLAN row 3.4), one
     // gate per path (item 24).
-    sync: { ...gateSettings(), caseBackupCreate: caseBackupCreateSettings() },
+    sync: {
+      ...gateSettings(),
+      caseBackupCreate: caseBackupCreateSettings(),
+      employeeBackupCreate: employeeBackupCreateSettings()
+    },
     ttl: {
       leaseTtlSeconds: Number(getRequiredEnv("LEASE_TTL_SECONDS"))
     },
@@ -530,7 +575,8 @@ export function getConfig() {
     sync: {
       includeTestRecords: includeTestRecords(),
       ...gateSettings(),
-      caseBackupCreate: caseBackupCreateSettings()
+      caseBackupCreate: caseBackupCreateSettings(),
+      employeeBackupCreate: employeeBackupCreateSettings()
     },
     ttl: {
       leaseTtlSeconds: Number(getRequiredEnv("LEASE_TTL_SECONDS")),

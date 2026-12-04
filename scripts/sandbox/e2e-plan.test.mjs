@@ -63,8 +63,10 @@ test("[E2E spec 10] SETS are NYW, COW, NJW, NJB; BT/RBT 2 is a pushed RBT on the
   for (const id of ["NYP", "COP", "NJP"]) assert.throws(() => P.setById(id));
 });
 
-test("[Zeke 2026-11-25] no employee create carries workday_id; employees record first with their email, no employee Contact; Guardian first", async () => {
-  for (const w of PLANNED.filter((x) => x.atCreate && ["bcba", "bt"].includes(x.object))) assert.ok(!("workday_id" in w.props), `${w.where} creates with workday_id`);
+test("[Zeke 2026-11-25][12/04] no employee create carries workday_id (except the rows about one); employees record first with their email, no employee Contact; Guardian first", async () => {
+  const aboutWorkday = (w) => P.HANDMADE[w.where.match(/^HM (\S+)$/)?.[1]]?.workdayAtCreate;
+  for (const w of PLANNED.filter((x) => x.atCreate && ["bcba", "bt"].includes(x.object) && !aboutWorkday(x))) assert.ok(!("workday_id" in w.props), `${w.where} creates with workday_id`);
+  assert.deepEqual(Object.keys(P.HANDMADE).filter((k) => P.HANDMADE[k].workdayAtCreate).sort(), ["HM-DUPWD-B", "HM-DUPWD-T"], "12/04 rule 9: only the duplicate-Workday rows");
   const { SET_CREATE_ORDER } = await import("./create-test-records.mjs");
   assert.deepEqual([...SET_CREATE_ORDER], ["guardianContact", "bcba", "bcba2", "bt1", "bt2", "deal"], "no employee Contact; the Guardian before the Case");
   for (const s of P.SET_IDS) {
@@ -85,12 +87,13 @@ test("[Zeke 2026-11-25] no employee create carries workday_id; employees record 
   const createSet = src.slice(src.indexOf("async function createSet"), src.indexOf("async function readBackSet"));
   assert.doesNotMatch(createSet, /associate\(OBJECT_TYPE\[object\]/, "no employee Contact association");
   assert.match(createSet, /associate\(TYPES\.deal, out\.ids\.deal, TYPES\.contact, out\.ids\.guardianContact/, "the Guardian is still associated to the Case");
-  // Every employee create ends waiting WAITING_FOR_WORKDAY_ID with External System ID = HubSpot ID.
-  assert.deepEqual(P.EMPLOYEE_CREATE_OUTCOME, { status: "waiting", reason: "WAITING_FOR_WORKDAY_ID", reasonText: "Waiting for the Workday ID", externalSystemId: "the HubSpot record ID" });
+  // 12/04: every employee create ends success with a blank last_sync_error and External System ID = HubSpot ID.
+  assert.deepEqual(P.EMPLOYEE_CREATE_OUTCOME, { status: "success", reasonText: "", externalSystemId: "the HubSpot record ID (hs_object_id)" });
   for (const s of P.SET_IDS) for (const r of ["bcba", "bt1"]) assert.equal(P.externalIdOf(s, r, "123"), "123");
-  // The Workday IDs are set by update pushes.
+  // The Workday IDs are set by update pushes, in the 12/04 format (7 digits starting 1 or 2).
   const wd = P.flatEdits("E4-WD").filter((e) => e.props?.workday_id).map((e) => `${e.set}.${e.record}=${e.props.workday_id}`);
-  assert.deepEqual(wd.sort(), ["COW.bcba=3916582", "COW.bt1=5729364", "NYW.bcba=7741953", "NYW.bt1=6029417"]);
+  assert.deepEqual(wd.sort(), ["COW.bcba=1391658", "COW.bt1=2572936", "NYW.bcba=1774195", "NYW.bt1=2602941"]);
+  for (const x of wd) assert.match(x.split("=")[1], P.WORKDAY_ID_FORMAT);
 });
 
 test("[Zeke 2026-11-25] Contact-fed fields are never written on the object (except spec-listed edits)", () => {
@@ -180,14 +183,14 @@ test("[E2E spec 3.5, 9.3] every push edit names a row; one failure cause per rec
     for (const e of P.PUSHES[id].edits) if (!e.manual) assert.ok(e.row, `${id}: an edit without a row`);
     assert.deepEqual(P.validatePush(id), [], id); // ruling a: U-28 left E11-ERR-A, so no push mixes a failure cause on one record
   }
-  for (const id of ["E3-ENTER-W", "E3-ENTER-HM", "E3-CR400", "E3-LV30", "E4-META", "E4-U1W", "E4-WD", "E4-LV07", "E5-BACKUP", "E5-UNTICK",
+  for (const id of ["E3-ENTER-W", "E3-ENTER-HM", "E3-CR400", "E3-LV30", "E3-REENROL", "E4-META", "E4-U1W", "E4-WD", "E4-DUPWD", "E4-LV07", "E5-BACKUP", "E5-UNTICK",
     "E6-G4", "E6-G3", "E6-ENY", "E6-G5", "E6-X042", "E6-U45", "E6-U45U", "E6-G7", "E6-LV28", "E6-LV26", "E7-RULES-a", "E7-RULES-b",
-    "E7-RULES-c", "E7-RULES-d", "E7-STAGE", "E7-RELABEL", "E7-RACE", "E7-B11", "E8-SETUP", "E8-AT", "E9-RESTORE", "E10-FAIL",
-    "E11-ERR-A", "E11-RESTORE-A", "E11-TERM", "E4-WD-ESID", "E4-WD-U24", "E11-FORCED-LV18-MAL", "E13-BLANK-SRC", "E11-ERR-B", "E11-RESTORE-B", "E11-FORCED-LV08", "E11-FORCED-LV16", "E11-FORCED-LV18",
+    "E7-RULES-c", "E7-RULES-d", "E7-STAGE", "E7-RELABEL", "E7-RACE", "E7-OWNER", "E8-SETUP", "E8-AT", "E9-RESTORE", "E10-FAIL",
+    "E11-ERR-A", "E11-RESTORE-A", "E11-TERM", "E11-FORCED-LV18-MAL", "E13-BLANK-SRC", "E11-ERR-B", "E11-RESTORE-B", "E11-FORCED-LV08", "E11-FORCED-LV16", "E11-FORCED-LV18",
     "E11-FORCED-LV19", "E11-FORCED-LV25", "E11-FORCED-LV35", "E12-RESTORE", "E12-LINKED", "E12-UNLINK", "E13-BLANK-a",
     "E13-BLANK-b", "E13-BLANK-c", "E13-BLANK-d", "E13-BLANK-e", "E15-P2"]) assert.ok(P.PUSHES[id], `push ${id} is missing`);
-  for (const id of ["E7-RELABEL", "E11-FORCED-LV19", "E11-FORCED-LV25", "E11-FORCED-LV18-MAL", "E12-UNLINK", "HELD-RECORD-FIRST"]) assert.ok(P.pushHolds(id).length, `${id} is held`);
-  for (const id of ["E5-BACKUP-WD", "E11-ERR-A-U32"]) assert.ok(!P.PUSHES[id], `${id} dropped (ruling d)`);
+  for (const id of ["E7-RELABEL", "E11-FORCED-LV19", "E11-FORCED-LV25", "E11-FORCED-LV18-MAL", "E12-UNLINK", "HELD-RECORD-FIRST", "HELD-WORKDAY-ESID"]) assert.ok(P.pushHolds(id).length, `${id} is held`);
+  for (const id of ["E5-BACKUP-WD", "E11-ERR-A-U32", "E4-WD-ESID", "E4-WD-U24", "E7-B11"]) assert.ok(!P.PUSHES[id], `${id} dropped (ruling d; 12/04)`);
   // GATE-driven holds on fixtures: with every GATE entry unread, these pushes are held; with all filled, not.
   for (const id of ["E4-U1W", "E5-BACKUP", "E11-FORCED-LV18"]) {
     assert.ok(P.pushHolds(id, NULL_GATE).length, `${id} held while its GATE entries are unread`);
@@ -196,8 +199,10 @@ test("[E2E spec 3.5, 9.3] every push edit names a row; one failure cause per rec
   // The first create push is held only by G0-6 while unread; nothing else holds it.
   assert.ok(P.pushHolds("E3-ENTER-W", NULL_GATE).length && P.pushHolds("E3-ENTER-W", NULL_GATE).every((h) => /^promote segment: G0-6 not read/.test(h.hold)), "E3-ENTER-W: G0-6 holds only");
   assert.deepEqual(P.pushHolds("E3-ENTER-W", FILLED_GATE), []);
-  assert.deepEqual(P.pushHolds("E4-WD-ESID"), [], "ruling b: the replace step is live");
-  assert.deepEqual(P.flatEdits("E3-ENTER-W").map((e) => `${e.set}.${e.record}`).slice(0, 4), ["NYW.bt1", "NYW.bt2", "NYW.bcba", "NYW.deal"]);
+  // Zeke 12/04: the W-set employees carry Send to Credentialing = Yes in their create body; E3-ENTER-W enters the Cases only.
+  // Zeke 12/04 (BT/RBT date editable; switch false): the employees carry Yes at create, NY-W's BT/RBT 2 is entered in part 2.
+  assert.equal(P.BTRBT_DOB_VIA_CONTACT, false);
+  assert.deepEqual(P.flatEdits("E3-ENTER-W").filter((e) => !e.manual).map((e) => `${e.set}.${e.record}`), ["NYW.deal", "NYW.bt2", "COW.deal", "NJW.deal"]);
 });
 
 test("[Required fields] every planned create passes; a missing field is refused by name; expectsMissing allows exactly that field", () => {
@@ -211,11 +216,17 @@ test("[Required fields] every planned create passes; a missing field is refused 
   for (const [k, h] of Object.entries(P.HANDMADE)) {
     if (h.copiesFrom) continue;
     const stageId = h.stage ? P.STAGES[h.stage] : undefined;
-    const problems = P.createRequirementProblems(h.object, P.handmadeProps(k), { stageId, expectsMissing: h.expectsMissing?.fields });
+    const problems = P.createRequirementProblems(h.object, P.handmadeProps(k), { stageId, expectsMissing: h.expectsMissing?.fields, workdayAtCreate: h.workdayAtCreate });
     assert.deepEqual(problems, [], k);
     if (h.expectsMissing) {
       assert.ok(h.expectsMissing.outcome, `${k} names its expected outcome`);
-      assert.ok(P.createRequirementProblems(h.object, P.handmadeProps(k), { stageId }).length, `${k} is refused without expectsMissing`);
+      // 12/04: the BT/RBT date of birth is read on the record before Entered (it comes from the Contact), not at create.
+      const atEntry = h.object === "bt" && h.expectsMissing.fields.includes("date_of_birth");
+      if (atEntry) {
+        const read = { [P.RECORD_GATE]: "true", first_name: "J", last_name: "S", email: "j@s.co", date_of_birth: "" };
+        assert.match(P.entryRequirementProblems("bt", read).join(), /date_of_birth missing/, `${k} is refused at Entered without expectsMissing`);
+        assert.deepEqual(P.entryRequirementProblems("bt", read, { expectsMissing: h.expectsMissing.fields }), [], k);
+      } else assert.ok(P.createRequirementProblems(h.object, P.handmadeProps(k), { stageId, workdayAtCreate: h.workdayAtCreate }).length, `${k} is refused without expectsMissing`);
     }
   }
   const v = P.createValues("NYW");
@@ -224,7 +235,11 @@ test("[Required fields] every planned create passes; a missing field is refused 
   assert.match(P.createRequirementProblems("bt", { ...v.bt1, email: "not-an-email" }).join(), /email missing or wrong \(T-7/);
   assert.match(P.createRequirementProblems("bt", { ...v.bt1, first_name: "" }).join(), /first_name missing/);
   assert.match(P.createRequirementProblems("bcba", { ...v.bcba, address: "1 St" }).join(), /Contact-fed/);
-  assert.match(P.createRequirementProblems("bt", { ...v.bt1, workday_id: "6029417" }).join(), /workday_id at create/);
+  assert.match(P.createRequirementProblems("bt", { ...v.bt1, workday_id: "2602941" }).join(), /workday_id at create/);
+  assert.deepEqual(P.createRequirementProblems("bt", { ...v.bt1, workday_id: "2602941" }, { workdayAtCreate: true }), [], "12/04 rule 9 rows may hold one");
+  // 12/04 (rule 4): a BCBA create needs a real date of birth; a Case create a stage.
+  assert.match(P.createRequirementProblems("bcba", { ...v.bcba, date_of_birth: "" }).join(), /date_of_birth missing or wrong \(B5/);
+  assert.match(P.createRequirementProblems("deal", { ...v.deal, dealstage: "" }).join(), /dealstage missing or wrong \(C-5: 12\/04/);
   assert.deepEqual(P.createRequirementProblems("deal", { ...v.deal, phi_last_name: "" }, { expectsMissing: ["phi_last_name"] }), []);
   assert.match(P.createRequirementProblems("deal", { ...v.deal, phi_last_name: "", phi_first_name__cloned_: "" }, { expectsMissing: ["phi_last_name"] }).join(), /phi_first_name__cloned_ missing/, "only the named field is allowed");
   // Update conditions (section (b)) and the entry read.
@@ -232,7 +247,8 @@ test("[Required fields] every planned create passes; a missing field is refused 
   assert.deepEqual(P.updateRequirementProblems("deal", linked), []);
   assert.match(P.updateRequirementProblems("deal", { ...linked, [P.UPDATES_BOX]: "" }).join(), /centralreach_updates_only missing/);
   assert.match(P.updateRequirementProblems("deal", { ...linked, client_id_number: "12a" }).join(), /client_id_number missing or wrong \(CU-3/);
-  assert.match(P.updateRequirementProblems("bcba", { [P.RECORD_GATE]: "true", [P.UPDATES_BOX]: "true", employee_id: "5", first_name: "a", last_name: "b", workday_id: "1" }, { esid: "7741953" }).join(), /workday_id/);
+  // 12/04 (rule 2): no update needs workday_id to equal the External System ID (EU-8 is gone).
+  assert.deepEqual(P.updateRequirementProblems("bcba", { [P.RECORD_GATE]: "true", [P.UPDATES_BOX]: "true", employee_id: "5", first_name: "a", last_name: "b", workday_id: "1" }), []);
   assert.match(P.entryRequirementProblems("bcba", { [P.RECORD_GATE]: "true", first_name: "a", last_name: "b", email: "" }).join(), /email missing.*B-8: the BCBA email written at create/);
   // Every push edit that expects a gap names its outcome.
   for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) if (e.expectsMissing) assert.ok(e.expectsMissing.fields.length && e.expectsMissing.outcome, `${id} ${e.row}`);
@@ -252,12 +268,18 @@ test("[E2E spec 2] create values and expected(set, record, 'create') agree for e
     assert.equal(want(b, "B2"), IDS.bcba, `${s.id} BCBA External System ID = HubSpot ID`);
     assert.equal(want(b, "B4"), v.bcba.email, "B4 = the BCBA email written at create (record first)");
     assert.match(want(b, "B7"), /^SKIP: record first/, "B7: Contact-synced, compared by hand");
-    assert.equal(want(b, "B5"), P.textDateToIso(v.bcba.date_of_birth) ?? "2000-01-01");
+    // 12/04 (rule 4): a real date on every create; no 2000-01-01 placeholder.
+    assert.equal(want(b, "B5"), P.textDateToIso(v.bcba.date_of_birth));
+    assert.ok(want(b, "B5"), `${s.id} BCBA date of birth planned`);
+    assert.equal(want(b, "B2 (Workday ID 148668)"), "", `${s.id}: 148668 not sent at create (no Workday ID)`);
     for (const r of s.bt2Pushed ? ["bt1", "bt2"] : ["bt1"]) {
       const t = rowsOf(s.id, r, "create");
       assert.equal(want(t, "T2", 0), IDS[r]);
       assert.equal(want(t, "T2", 3), v[r].email, `${s.id} ${r} email written at create (record first)`);
-      for (const id of ["T2 dateOfBirth", "T3", "T4"]) assert.match(want(t, id), /^SKIP: record first/, `${s.id} ${r} ${id}: Contact-synced`);
+      assert.equal(want(t, "T2", 4), P.textDateToIso(v.employeeContactDob[r]), `${s.id} ${r} date of birth from its Contact (BTRBT_DOB_VIA_CONTACT)`);
+      assert.ok(want(t, "T2", 4), `${s.id} ${r} date of birth planned`);
+      assert.equal(want(t, "T2 (Workday ID 148668)"), "");
+      for (const id of ["T3", "T4"]) assert.match(want(t, id), /^SKIP: record first/, `${s.id} ${r} ${id}: Contact-synced`);
       assert.equal(want(t, "T5"), v[r].home_apt);
     }
   }
@@ -299,11 +321,12 @@ const MIRRORS = {
 };
 // Mapped properties U1 leaves alone, with the spec's reason.
 const NOT_IN_U1 = new Set(["workday_id" /* E4-WD */, "active_cases_count", "staffing_status" /* 10.2 */, "case_status" /* conditional, $caseStatus */,
-  ...P.COORDINATOR_PROPERTIES, ...P.CREDENTIAL_PROPERTIES /* payor workflow */]);
+  ...P.CREDENTIAL_PROPERTIES /* payor workflow */]);
 // Q-054 (2026-12-02): hubspot_owner_id is now a mapped property (the Care Coordinator source); the
 // plan moves the owner on NYW only (10.4 items 1 and 2).
 const U1_EXCEPTIONS = { "deal.location": "10.2: the Guardian state is not moved (NYW only: U-48)", "deal.service__stateregion_2": "10.2: not moved (NYW only: C24-F)",
-  "deal.hubspot_owner_id": "10.4: the owner is moved on NYW only (U-49)", "bcba.hubspot_owner_id": "10.4: the owner is moved on NYW only (B11-4)" };
+  "deal.hubspot_owner_id": "10.4: the owner is moved on NYW only (U-49)", "bcba.hubspot_owner_id": "10.4: the owner is moved on NYW only (B11-4)",
+  "deal.dealstage": "12/04: every Case is created in a stage; U1 moves it on NYW only (U-19), the others move in E5-BACKUP and E7" };
 
 test("[E2E spec 4, 10.2, 10.4] U1 changes every mapped property exactly once on the W sets", () => {
   for (const s of P.W_SETS) {
@@ -362,7 +385,7 @@ test("[E2E spec 10.2 to 10.4] the U1 value rule, worked values per state", () =>
   // 10.4 NYW additions.
   assert.deepEqual([ny.deal.hubspot_owner_id, ny.bcba.hubspot_owner_id], ["167266469", "167266469"]);
   assert.equal(ny.bcba.date_of_birth, "", "U2-4");
-  assert.ok(P.flatEdits("HELD-RECORD-FIRST").some((e) => e.set === "NYW" && e.record === "bt1" && /U2-5/.test(e.row) && e.hold), "U2-5 (BT/RBT 1 Contact date of birth) is held");
+  assert.equal(ny.bt1.date_of_birth, "", "U2-5: the BT/RBT 1 date of birth blanked on the record (Zeke 12/04: editable)");
   assert.deepEqual([ny.guardianContact.location, ny.deal.service__stateregion_2, ny.deal.ongoing_auth_period_start_date], ["New Jersey", "", ""]);
   assert.equal(ny.deal.specific_home_location, "Other Location");
   // 10.3 credential lists.
@@ -392,9 +415,17 @@ test("[E2E rule 7] record links: format, and every create goes through the one l
   for (const mode of ["createSet", "e2eHandmade", "e2ePush"]) assert.match(src.slice(src.indexOf(`async function ${mode}`)), /createTracked\(/, `${mode} creates through createTracked`);
 });
 
-test("[E2E M5] every 138851 / 140495 row is compared as a coordinator value (hashed)", () => {
-  const rows = rowsOf("NYW", "deal", "create", { roundFile: { report: { deal: { coordinator: { status: "blank" } } } } });
+test("[E2E M5][12/04 C10 B11] every 138851 / 140495 row is a coordinator value (hashed), from the owner read-back", () => {
+  const owners = { [P.OWNER_ID]: { status: "owner", testNames: true, emailHash: "abc" }, [P.OWNER_U1]: { status: "owner", testNames: false, emailHash: null } };
+  const rows = rowsOf("NYW", "deal", "create", { roundFile: { owners } });
   assert.equal(rows.C10[0].kind, "coordinator");
+  assert.equal(rows.C10[0].want, "Test\nCoordinator\nsha256:abc");
+  assert.equal(rowsOf("NYW", "bcba", "create", { roundFile: { owners } }).B11[0].want, "Test\nCoordinator\nsha256:abc");
+  assert.match(want(rowsOf("NYW", "deal", "create", { roundFile: {} }), "C10"), /^SKIP: owner 161391908 is not in the round file/);
+  // Owner removed (NJ-16, B11-3): cleared. U1 owner not the test names: compared by hand.
+  assert.equal(want(rowsOf("NJW", "deal", "E7-RULES-a", { roundFile: { owners } }), "C10"), "");
+  assert.equal(want(rowsOf("NJW", "bcba", "E7-RULES-a", { roundFile: { owners } }), "B11"), "");
+  assert.match(want(rowsOf("NYW", "bcba", "E4-U1W", { roundFile: { owners } }), "B11"), /^SKIP: owner 167266469 is not the test owner/);
   assert.equal(rowsOf("NYW", "bt1", "create")["B11-5 (no 140495 on a BT/RBT)"][0].kind, "coordinator");
   const src = readFileSync(new URL("./check-cr-record.mjs", import.meta.url), "utf8");
   assert.match(src, /COORDINATOR_FIELDS = new Set\(\[138851, 140495\]\)/);
@@ -427,76 +458,85 @@ test("[E2E spec 9.5] plan modes print the plan with a fetch that refuses every c
   for (const id of ["NYW", "COW", "NJW", "NJB"]) assert.match(text, new RegExp(`\\n${id}: round`));
   assert.match(text, /E2E sets NYW \(spec 3.2\)/);
   if (P.GATE.payorStatusPlan === null) assert.match(text, /HOLD G0-12 not read: .*GATE\.payorStatusPlan\.NYW\.create/);
-  assert.match(text, /waiting WAITING_FOR_WORKDAY_ID/);
+  assert.match(text, /every employee create ends success with a blank last_sync_error/);
   assert.match(text, /Push E3-ENTER-W \(run sheet E3.1\), part 1 of 2, only set NYW/);
   assert.match(text, /MANUAL: CHECK \(NY-W smoke, N3\)/);
-  assert.match(text, /row NYW-T2 NYW\/bt2/);
+  assert.match(text, /row NYW-C NYW\/deal/);
   assert.match(text, /CREATE contact X02-5-G2/);
   assert.match(text, /SUMMARY e2e-sets offline/);
   assert.doesNotMatch(text, /centralreach_(creates|updates)_only=/, "no gate box in any plan line");
-  assert.doesNotMatch(text, /workday_id=/, "no Workday ID at create in any create plan");
+  assert.doesNotMatch(text.split("\n").filter((l) => !/^HM-DUPWD-/.test(l)).join("\n"), /workday_id=/, "no Workday ID at create in any create plan but the 12/04 rule 9 rows");
 });
 
 // ---- Second build (Revision 3 + rulings + independent check 2), 2026-11-25 ----
 
-test("[Zeke 2026-11-25][N8] employee creates expect waiting under the HubSpot ID; Case creates success", () => {
-  assert.deepEqual(P.CREATE_STATUS, { deal: ["success"], bcba: ["waiting"], bt: ["waiting"] });
+test("[12/04] employee creates expect success under the HubSpot record ID; Case creates success", () => {
+  assert.deepEqual(P.CREATE_STATUS, { deal: ["success"], bcba: ["success"], bt: ["success"] });
   for (const id of ["E3-W", "E3-NYW"]) assert.ok(P.CHECKS[id].hubspot.some((h) => h.kind === "status" && h.byObject === P.CREATE_STATUS), `${id} judges the create status per object`);
-  assert.deepEqual(P.CHECKS["E6-LV26"].hubspot.find((h) => h.kind === "status").values, ["waiting"], "LV-26: no Workday ID at create");
+  assert.deepEqual(P.CHECKS["E6-LV26"].hubspot.find((h) => h.kind === "status").values, ["success"], "LV-26: no Workday ID at create, success");
   assert.deepEqual(P.CHECKS["E6-LV26"].records, [{ handmade: "HM-LV26", cr: "exists" }], "ruling e: LV-26 on a hand-made BT/RBT");
   assert.deepEqual(P.CHECKS["E4-WD"].records.map((r) => `${r.set}.${r.record}`), ["NYW.bcba", "NYW.bt1", "COW.bcba", "COW.bt1"]);
-  assert.deepEqual(P.CHECKS["E4-WD"].hubspot.find((h) => h.kind === "status").values, ["waiting"], "a Workday ID set by update first ends waiting");
+  assert.deepEqual(P.CHECKS["E4-WD"].hubspot.find((h) => h.kind === "status").values, ["success"], "a Workday ID set by update is a success (148668)");
+  // No check accepts "waiting" but LV-28 (Employee create is turned off).
+  for (const [id, c] of Object.entries(P.CHECKS)) for (const h of c.hubspot.filter((x) => x.kind === "status" && x.values)) {
+    if (id !== "E6-LV28") assert.ok(!h.values.includes("waiting"), `${id} accepts waiting`);
+  }
   assert.deepEqual(P.setById("NJB").workday, {});
   assert.ok(!P.SU9_WORKDAY_VALUES.includes("8146275"), "8146275 is set by no step");
-  assert.doesNotMatch(JSON.stringify(P.PUSHES["E6-LV26"]), /8146275/);
-  // Every create value set (sets and hand-made) carries no workday_id; the Workday IDs are update edits only.
   for (const s of P.SET_IDS) for (const r of ["bcba", "bcba2", "bt1", "bt2"]) assert.ok(!("workday_id" in P.createValues(s)[r]), `${s}/${r}`);
-  for (const k of Object.keys(P.HANDMADE)) assert.ok(!("workday_id" in P.handmadeProps(k)), k);
+  for (const k of Object.keys(P.HANDMADE).filter((x) => !P.HANDMADE[x].workdayAtCreate)) assert.ok(!("workday_id" in P.handmadeProps(k)), k);
 });
 
-test("[Rulings b, c] E4-WD-ESID is live; the three-step Workday chain; U-24 on the CO-W BCBA in its own push", () => {
-  assert.deepEqual(P.pushHolds("E4-WD-ESID"), []);
-  const esid = P.pushParts("E4-WD-ESID");
-  assert.deepEqual(esid[0][0].perRecord, P.ESID_SWAP, "the manual step names each record");
-  for (const { set, record } of P.ESID_SWAP) assert.match(esid[0][0].manual, new RegExp(`${set} .*External System ID -> ${P.setById(set).workday[record]}`));
-  assert.match(esid[0][0].manual, /tick \\?"External System ID\\?"/);
-  for (const e of esid[1]) {
-    assert.equal(e.requiresChecklist, P.CHECKLIST_WORKDAY, "the tick is checked before the write");
-    assert.equal(e.esid, P.setById(e.set).workday[e.record]);
-    assert.match(e.note, /^success/);
+test("[12/04 rules 2, 5.4, 7] no replace step: External System ID = HubSpot ID at every step; 148668 rows; the checklist tick and off-format IDs are successes; mismatch rows held", () => {
+  for (const id of ["E4-WD-ESID", "E4-WD-U24"]) assert.ok(!P.PUSHES[id] && !P.CHECKS[id], `${id} removed`);
+  assert.equal(P.ESID_SWAP, undefined);
+  for (const s of P.W_SETS) for (const r of ["bcba", "bt1"]) for (const step of ["create", "E4-WD", "E12-UNLINK", "E15-P2"]) assert.equal(P.externalIdOf(s, r, "777", step), "777", `${s}.${r} at ${step}`);
+  for (const e of P.flatEdits("E4-WD").filter((x) => x.props?.workday_id)) assert.equal(e.note, P.WD_UPDATE);
+  // 148668 after E4-WD = the value; a later blank (U-37) keeps it.
+  assert.equal(want(rowsOf("NYW", "bcba", "E4-WD"), "B2 (Workday ID 148668)"), P.setById("NYW").workday.bcba);
+  assert.equal(want(rowsOf("NYW", "bt1", "E4-WD"), "T2 (Workday ID 148668)"), P.setById("NYW").workday.bt1);
+  assert.equal(want(rowsOf("NYW", "bt1", "E12-LINKED"), "T2 (Workday ID 148668)"), P.setById("NYW").workday.bt1, "U-37: a blank is not sent, CR keeps it");
+  // U-25 / U-31 (checklist tick) and U-34 (off-format Workday ID): no error flag any more.
+  const errB = P.flatEdits("E11-ERR-B");
+  for (const row of ["U-25", "U-31", "U-34"]) {
+    const e = errB.find((x) => x.row === row);
+    assert.ok(e && !e.error, `${row} is a success row`);
   }
-  assert.deepEqual(P.ESID_SWAP.map((x) => `${x.set}.${x.record}`), ["NYW.bt1", "COW.bcba"]);
-  for (const { set, record } of P.ESID_SWAP) {
-    for (const step of ["create", "E4-WD"]) assert.equal(P.externalIdOf(set, record, "777", step), "777", `${set}.${record} at ${step}: temporary`);
-    for (const step of ["E4-WD-ESID", "E12-UNLINK", "E15-P2"]) assert.equal(P.externalIdOf(set, record, "777", step), P.setById(set).workday[record], `${set}.${record} at ${step}: the Workday ID`);
-  }
-  assert.equal(P.externalIdOf("NYW", "bcba", "777", "E15-P2"), "777", "the NY-W BCBA keeps its temporary ID (WD-1/2/3, NY-WD)");
-  for (const e of P.flatEdits("E4-WD").filter((x) => x.props?.workday_id)) assert.equal(e.note, P.WD_STEP2);
-  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) assert.doesNotMatch(e.note ?? "", /pending/, `${id} ${e.row}`);
-  const u24 = P.flatEdits("E4-WD-U24");
-  assert.deepEqual(u24.filter((e) => !e.manual).map((e) => `${e.set}.${e.record}`), ["COW.bcba", "COW.bcba"]);
-  assert.match(u24[0].note, /WORKDAY_ID_MISMATCH/);
-  assert.ok(P.RUN_ORDER.indexOf("E4-WD-U24") === P.RUN_ORDER.indexOf("E4-WD-ESID") + 1);
-  assert.ok(!P.flatEdits("E11-ERR-A").some((e) => /U-24/.test(e.row ?? "")), "U-24 is not in a push with U-29");
-  assert.match(P.flatEdits("E11-ERR-A").find((e) => /U-30/.test(e.row)).note, /WORKDAY_ID_MISMATCH: CentralReach holds 6029417/);
+  assert.match(errB.find((x) => x.row === "U-25").note, /Q-070/);
+  assert.match(errB.find((x) => x.row === "U-34").note, /workday_id_unexpected_format/);
+  assert.doesNotMatch("651237", P.WORKDAY_ID_FORMAT, "U-34 is off-format on purpose");
+  // The WORKDAY_ID_MISMATCH rows need a CR employee holding a Workday ID: held, with what unblocks them.
+  const held = P.flatEdits("HELD-WORKDAY-ESID");
+  assert.deepEqual(held.filter((e) => !e.manual).map((e) => e.row), ["U-24, K2", "U-30, WD-4", "LV-11", "LV-10 (b)"]);
+  for (const e of held.filter((x) => !x.manual)) assert.equal(e.hold, P.WORKDAY_ESID_HOLD);
+  assert.match(P.WORKDAY_ESID_HOLD, /^TO BE TESTED \(Zeke 12\/04: "Mark this as a note for sandbox matrix testing and we will test this"\)/);
+  assert.match(P.WORKDAY_ESID_HOLD, /MISMATCH_TEST_CR_EMPLOYEE_ID/);
+  assert.equal(P.MISMATCH_TEST_CR_EMPLOYEE_ID, null, "the one fill-in, until Zeke names the employee");
+  // They block no other row: only HELD-WORKDAY-ESID carries the hold.
+  for (const id of P.RUN_ORDER.filter((x) => x !== "HELD-WORKDAY-ESID")) assert.ok(!P.pushHolds(id).some((h) => h.hold === P.WORKDAY_ESID_HOLD), id);
+  assert.ok(!P.flatEdits("E11-ERR-A").some((e) => /U-30/.test(e.row ?? "")) && !P.flatEdits("E11-RESTORE-A").some((e) => /U-30/.test(e.row ?? "")));
+  assert.ok(!P.flatEdits("E12-UNLINK").some((x) => ["LV-11", "LV-10 (b)"].includes(x.row)), "moved out of E12-UNLINK");
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) assert.doesNotMatch(`${e.note ?? ""} ${e.manual ?? ""}`, /REPLACE_TEMPORARY_ID|WAITING_FOR_WORKDAY_ID|temporary External System ID/, `${id} ${e.row}`);
 });
 
 test("[N3] NY-W smoke: create and Enter NY-W only, stop for Zeke's word, then CO-W and NJ-W with no double Entered", async () => {
   const parts = P.pushParts("E3-ENTER-W");
   assert.equal(parts.length, 2);
-  assert.deepEqual(parts[0].filter((e) => !e.manual).map((e) => `${e.set}.${e.record}`), ["NYW.bt1", "NYW.bt2", "NYW.bcba", "NYW.deal"]);
+  assert.deepEqual(parts[0].filter((e) => !e.manual).map((e) => `${e.set}.${e.record}`), ["NYW.deal"], "one record per entity: BCBA and BT/RBT 1 at create, the Case here");
+  assert.equal(P.createValues("NYW").bt1.send_to_credentialing, "Yes");
+  assert.ok(!("send_to_credentialing" in P.createValues("NYW").bt2), "NY-W BT/RBT 2 waits for part 2");
   assert.match(parts[0].at(-1).manual, /CHECK \(NY-W smoke, N3\).*E3-NYW.*no wait.*part 2.*only client stop is before poller-on at E5\.1/);
-  assert.deepEqual([...new Set(parts[1].map((e) => e.set))], ["COW", "NJW"]);
+  assert.deepEqual([...new Set(parts[1].map((e) => e.set))], ["NYW", "COW", "NJW"]);
   assert.deepEqual(P.CHECKS["E3-NYW"].records.map((r) => `${r.set}.${r.record}`), ["NYW.deal", "NYW.bcba", "NYW.bt1", "NYW.bt2"]);
   // --only NYW on part 1, then the push log holds those Entered edits: a re-run writes nothing again.
   const first = P.editsToWrite("E3-ENTER-W", 1, { only: "NYW" });
-  assert.equal(first.edits.length, 4);
+  assert.equal(first.edits.length, 1);
   const log = { entries: [{ push: "E3-ENTER-W", part: 1, edits: first.edits.map((e) => ({ idx: e.idx })) }] };
   assert.deepEqual(P.editsToWrite("E3-ENTER-W", 1, { log }).edits, [], "no Entered value written twice");
-  assert.equal(P.editsToWrite("E3-ENTER-W", 1, { log }).alreadyEntered.length, 4);
-  // Part 2: CO-W at once, NJ-W 3 minutes after CO-W; with --only NJW the spacing wait is dropped.
+  assert.equal(P.editsToWrite("E3-ENTER-W", 1, { log }).alreadyEntered.length, 1);
+  // Part 2: NY-W BT/RBT 2 and CO-W at once, NJ-W 3 minutes after CO-W; with --only NJW the spacing wait is dropped.
   const second = P.editsToWrite("E3-ENTER-W", 2, { log });
-  assert.equal(second.edits[0].set, "COW");
+  assert.equal(second.edits[0].set, "NYW");
   assert.ok(!second.edits[0].waitSeconds);
   assert.equal(second.edits.find((e) => e.set === "NJW").waitSeconds, 180);
   assert.ok(!P.editsToWrite("E3-ENTER-W", 2, { only: "NJW" }).edits[0].waitSeconds);
@@ -644,15 +684,13 @@ test("[Review 2a must-fix 1] pre-flight: a planned write the door would refuse s
   assert.match(src, /const problems = writeDoorProblems\(method, path, body, opts\);/, "hs() applies the same door rules");
 });
 
-test("[Review 2a finding 3] E3-W / E3-NYW: Case success; employees waiting with the WAITING_FOR_WORKDAY_ID text, exactly", async () => {
-  const { WAITING_FOR_WORKDAY_ID } = await import("../../src/constants/syncReasons.mjs");
-  assert.equal(P.EMPLOYEE_CREATE_OUTCOME.reasonText, WAITING_FOR_WORKDAY_ID, "the text HubSpot last_sync_error holds");
-  const waiting = { last_sync_status: "waiting", last_sync_error: WAITING_FOR_WORKDAY_ID };
+test("[Review 2a finding 3][12/04] E3-W / E3-NYW: Case success; employees success with a blank last_sync_error, exactly", async () => {
   assert.deepEqual(P.createOutcomeProblems("deal", { last_sync_status: "success" }), []);
-  assert.equal(P.createOutcomeProblems("deal", waiting).length, 1, "a waiting Case fails");
+  assert.equal(P.createOutcomeProblems("deal", { last_sync_status: "waiting" }).length, 1, "a waiting Case fails");
   for (const object of ["bcba", "bt"]) {
-    assert.deepEqual(P.createOutcomeProblems(object, waiting), [], object);
-    assert.ok(P.createOutcomeProblems(object, { last_sync_status: "success" }).length, `${object}: success fails`);
+    assert.deepEqual(P.createOutcomeProblems(object, { last_sync_status: "success", last_sync_error: "" }), [], object);
+    assert.match(P.createOutcomeProblems(object, { last_sync_status: "success", last_sync_error: "Waiting for the Workday ID" }).join(), /last_sync_error is not blank/, `${object}: a reason text fails`);
+    assert.ok(P.createOutcomeProblems(object, { last_sync_status: "waiting", last_sync_error: "" }).length, `${object}: waiting fails (12/04)`);
     assert.ok(P.createOutcomeProblems(object, { last_sync_status: "waiting", last_sync_error: "Employee create is turned off" }).length, `${object}: create turned off fails`);
   }
   const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
@@ -696,9 +734,9 @@ test("[Review 2b F1] E12-UNLINK part 7 is HELD: no --part or --only gets past it
   const { pushPartPlan } = await import("./create-test-records.mjs");
   assert.ok(P.pushHolds("E12-UNLINK").some((h) => h.row === "LV-12" && /^F1 \(review 2b\).*re-linking the CO-W BCBA/.test(h.hold)));
   const parts = P.pushParts("E12-UNLINK");
-  assert.equal(parts.length, 7);
-  assert.ok(parts[6].some((e) => e.hold && e.props?.workday_id === "5284617"), "the hold sits on the part 7 Workday ID edit");
-  for (const [part, only] of [[7, null], [7, "COW"], [7, "NJW"], [1, null], [3, "COW"]]) {
+  assert.equal(parts.length, 5, "12/04: LV-11 and LV-10 (b) moved to HELD-WORKDAY-ESID");
+  assert.ok(parts[4].some((e) => e.hold && e.props?.workday_id === "5284617"), "the hold sits on the last part's Workday ID edit");
+  for (const [part, only] of [[5, null], [5, "COW"], [5, "NJW"], [1, null], [2, "COW"]]) {
     const plan = pushPartPlan("E12-UNLINK", part, { allowed: new Set(), only, log: { entries: [] } });
     assert.ok(plan.problems.some((p) => /^HOLD LV-12: F1/.test(p)), `part ${part} only ${only}: --write refused`);
   }
@@ -826,7 +864,7 @@ test("[M3] --cr-id is accepted only when recorded for one of this run's records;
   const state = { "NYW.bt1": { hsId: "900004", crId: "6100001", readAt: "2026-11-25T16:00:00Z" } };
   const ok = P.crIdBinding({ crId: "6100001", runFile, setFiles, hubspotState: state, now });
   assert.deepEqual(ok.problems, []);
-  assert.deepEqual(ok.match, { key: "NYW.bt1", hsId: "900004", esids: ["900004", "6029417"] }, "after the swap the Workday ID is also accepted");
+  assert.deepEqual(ok.match, { key: "NYW.bt1", hsId: "900004", esids: ["900004"] }, "12/04: CentralReach holds the record ID only (no swap)");
   assert.match(P.crIdBinding({ crId: "6100002", runFile, setFiles, hubspotState: state, now }).problems.join(), /not recorded as the CR ID/, "an Azure Test employee of another run");
   assert.match(P.crIdBinding({ crId: "6100001", runFile, setFiles, hubspotState: { "NYW.bt1": { ...state["NYW.bt1"], readAt: "2026-11-25T10:00:00Z" } }, now }).problems.join(), /not recorded/, "read before this run's start");
   assert.match(P.crIdBinding({ crId: "6100001", runFile, setFiles: { NYW: { set: "NYW", ids: { bt1: "111" } } }, hubspotState: state, now }).problems.join(), /not recorded/, "a different HubSpot record");
@@ -872,8 +910,8 @@ test("[S2] the push-log intent is on disk before the PATCH: a lost answer never 
 
 test("[S1] a creates-box or run FAIL after an Entered write stops the next Entered write", async () => {
   const { runPushEdits } = await import("./create-test-records.mjs");
-  const edits = P.editsToWrite("E3-ENTER-W", 1, { log: { entries: [] } }).edits;
-  assert.equal(edits.length, 4);
+  const edits = P.editsToWrite("E3-ENTER-W", 2, { log: { entries: [] } }).edits;
+  assert.equal(edits.length, 3);
   const runWith = async (outcome) => {
     const applied = [];
     const r = await runPushEdits(edits, { apply: async (e) => { applied.push(e.idx); return { wrote: true, object: "bt", id: "1" }; },
@@ -883,12 +921,12 @@ test("[S1] a creates-box or run FAIL after an Entered write stops the next Enter
   const tickFail = await runWith({ tick: { ok: false, detail: "not ticked" }, run: { ok: false } });
   assert.deepEqual(tickFail.applied, [edits[0].idx], "only the first Entered was written");
   assert.match(tickFail.r.stopped, /did not tick centralreach_creates_only/);
-  assert.equal(tickFail.r.notWritten.length, 3);
+  assert.equal(tickFail.r.notWritten.length, 2);
   const noRun = await runWith({ tick: { ok: true }, run: { ok: false, detail: "no last_sync_at" } });
   assert.deepEqual(noRun.applied, [edits[0].idx]);
   assert.match(noRun.r.stopped, /no integration run seen/);
   const fine = await runWith({ tick: { ok: true }, run: { ok: true } });
-  assert.equal(fine.applied.length, 4);
+  assert.equal(fine.applied.length, 3);
   assert.equal(fine.r.stopped, null);
 });
 
@@ -896,11 +934,12 @@ test("[S3] no workday_id write without today's SU-9 PASS; a held test Workday ID
   const now = Date.parse("2026-11-25T18:00:00Z");
   const pass = { at: "2026-11-25T15:00:00Z", pass: true, values: [...P.SU9_WORKDAY_VALUES], held: {} };
   assert.deepEqual(P.workdayWriteProblems({ home_apt: "x" }, null, now), []);
-  assert.match(P.workdayWriteProblems({ workday_id: "7741953" }, null, now).join(), /no SU-9 PASS recorded today/);
-  assert.match(P.workdayWriteProblems({ workday_id: "7741953" }, { ...pass, at: "2026-11-24T15:00:00Z" }, now).join(), /no SU-9 PASS recorded today/);
-  assert.match(P.workdayWriteProblems({ workday_id: "7741953" }, { ...pass, pass: false, held: { "7741953": "1" } }, now).join(), /Just start a new test/);
+  const wd = P.setById("NYW").workday.bcba;
+  assert.match(P.workdayWriteProblems({ workday_id: wd }, null, now).join(), /no SU-9 PASS recorded today/);
+  assert.match(P.workdayWriteProblems({ workday_id: wd }, { ...pass, at: "2026-11-24T15:00:00Z" }, now).join(), /no SU-9 PASS recorded today/);
+  assert.match(P.workdayWriteProblems({ workday_id: wd }, { ...pass, pass: false, held: { [wd]: "1" } }, now).join(), /Just start a new test/);
   assert.match(P.workdayWriteProblems({ workday_id: "1234567" }, pass, now).join(), /not in today's SU-9 check/);
-  assert.deepEqual(P.workdayWriteProblems({ workday_id: "7741953" }, pass, now), []);
+  assert.deepEqual(P.workdayWriteProblems({ workday_id: wd }, pass, now), []);
   assert.deepEqual(P.workdayWriteProblems({ workday_id: "" }, pass, now), []);
   const { pushPartPlan } = await import("./create-test-records.mjs");
   assert.ok(pushPartPlan("E4-WD", 1, { allowed: new Set(), log: { entries: [] }, su9: null }).problems.some((p) => /SU-9/.test(p)), "E4-WD refused without SU-9");
@@ -926,29 +965,37 @@ test("[Ruling e] NJ-B BT/RBT 1 is created by the poller inside WH-503; the windo
   assert.deepEqual(parseArgs(["--e2e-push", "E5-BACKUP"]).windowsOpen, []);
 });
 
-test("[12/02 Zeke] the NJ-B Case is a backup create only after the wait; one constant, the stamp read-back, WH-503 kept open", () => {
-  // 12/02 Zeke: backup create wait, 60 minutes for now; the window is the wait plus one poll cycle.
-  assert.equal(P.CASE_BACKUP_CREATE_WAIT_MINUTES, 60);
-  assert.equal(P.BACKUP_WINDOW_MINUTES, P.CASE_BACKUP_CREATE_WAIT_MINUTES + P.POLL_CYCLE_MINUTES);
+test("[12/02, 12/04 Zeke] the NJ-B Case is a backup create only after the wait; one constant, the stamp read-back, WH-503 kept open", () => {
+  // 12/04 Zeke: the sandbox test waits 10 minutes (app setting CASE_BACKUP_CREATE_WAIT_MINUTES=10); the window is the wait plus one poll cycle.
+  assert.equal(P.CASE_BACKUP_CREATE_WAIT_MINUTES, 10);
+  assert.equal(P.BACKUP_WINDOW_MINUTES, 15);
+  assert.doesNotMatch(P.E5_BACKUP_WAIT_TEXT, /\b60 min/, "no 60-minute wait left in the backup text");
+  // 12/04 Zeke (employees: "The pollers are for back ups only"): one employee wait constant, one clock; the window covers the longer wait.
+  assert.equal(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES, 10);
+  assert.equal(P.EMPLOYEE_BACKUP_CLOCK_PROPERTY, "hs_lastmodifieddate");
+  assert.equal(P.BACKUP_WINDOW_MINUTES, Math.max(P.CASE_BACKUP_CREATE_WAIT_MINUTES, P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) + P.POLL_CYCLE_MINUTES);
   assert.equal(P.CASE_BACKUP_CLOCK_PROPERTY, "entered_in_centralreach_at");
   assert.deepEqual(P.CASE_BACKUP_SOURCES, ["intakePoller", "dailySweep"]);
   // 12/02 Zeke: the NJB set's Case is created by the backup create (intakePoller or dailySweep), not at once by the poller.
   const njb = P.setById("NJB").createdBy;
-  assert.doesNotMatch(njb, /poller \(Case/);
-  assert.match(njb, /Case by the backup create \(intakePoller or dailySweep\)/);
-  assert.match(njb, new RegExp(`entered_in_centralreach_at is ${P.CASE_BACKUP_CREATE_WAIT_MINUTES} min old`));
+  assert.doesNotMatch(njb, /poller \((BCBA|Case)/);
+  assert.match(njb, /backup creates inside WH-503: the Case \(intakePoller or dailySweep\)/);
+  assert.match(njb, /\(employeePoller or dailySweep\)/, "re-review (a): the employee backup source");
+  assert.match(njb, new RegExp(`the Case \\(intakePoller or dailySweep\\) only once entered_in_centralreach_at is ${P.CASE_BACKUP_CREATE_WAIT_MINUTES} min old`));
+  assert.match(njb, new RegExp(`the BCBA and BT/RBT 1 only once hs_lastmodifieddate is ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min old`));
   // 12/02 Zeke: the NJ-B Case Entered edit names the expected gap (no run during the wait), so S1 does not stop part 2.
   const part2 = P.pushParts("E5-BACKUP")[1].filter((e) => !e.manual);
   const njbCase = part2.find((e) => e.set === "NJB" && e.record === "deal" && e.entry);
   assert.ok(njbCase && njbCase.window === "WH-503");
   assert.deepEqual(njbCase.expectsMissing.fields, ["client_id_number"]);
   assert.match(njbCase.expectsMissing.outcome, /skipped backup_create_not_due/);
-  // 12/02 Zeke: the NJ-B BCBA and BT/RBT 1 Entered edits skip S1 too (the poller creates them inside WH-503).
+  // 12/04 Zeke: the NJ-B BCBA and BT/RBT 1 are employee backup creates: S1 skipped, nothing before the employee wait.
   for (const record of ["bcba", "bt1"]) {
     const emp = part2.find((e) => e.set === "NJB" && e.record === record && e.entry);
     assert.ok(emp && emp.window === "WH-503", `NJB ${record} Entered inside the window`);
     assert.deepEqual(emp.expectsMissing.fields, ["employee_id"]);
-    assert.match(emp.expectsMissing.outcome, /poller within one or two poll cycles.*E5-BACKUP check/);
+    assert.match(emp.expectsMissing.outcome, new RegExp(`no run that writes anything for ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min from hs_lastmodifieddate .*skipped backup_create_not_due.*one backup create by the poller or the sweep`));
+    assert.doesNotMatch(emp.expectsMissing.outcome, /one or two poll cycles/);
   }
   assert.ok(["bcba", "bt1"].every((record) => P.CHECKS["E5-BACKUP"].records.some((r) => r.set === "NJB" && r.record === record)), "E5-BACKUP verifies both employees");
   // 12/02 Zeke: no "two poll cycles"; stamp read-back with STOP, a check before and after the wait, the window kept open.
@@ -957,12 +1004,14 @@ test("[12/02 Zeke] the NJ-B Case is a backup create only after the wait; one con
   assert.doesNotMatch(text, /two poll cycles/);
   assert.match(text, /read entered_in_centralreach_at on the NJ-B Case/);
   assert.match(text, /STOP if it is blank .* or date-only \/ exactly 00:00:00 UTC/);
-  assert.match(text, new RegExp(`BEFORE THE WAIT .*before T \\+ ${P.CASE_BACKUP_CREATE_WAIT_MINUTES} min\\): \`e2e-check.sh E5-BACKUP-EARLY\``));
-  assert.match(text, /reasonCode backup_create_not_due is acceptable evidence/);
-  assert.match(text, new RegExp(`Keep WH-503 open until at least T \\+ ${P.BACKUP_WINDOW_MINUTES} min`));
-  assert.match(text, new RegExp(`AFTER T \\+ ${P.BACKUP_WINDOW_MINUTES} min: \`e2e-check.sh E5-BACKUP\``));
-  assert.match(text, /exactly one run from intakePoller or dailySweep .* operation create, outcome success/);
-  assert.match(text, /client_id_number written/);
+  assert.match(text, new RegExp(`BEFORE THE WAITS .*before T \\+ ${P.CASE_BACKUP_CREATE_WAIT_MINUTES} min and TE \\+ ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min\\): \`e2e-check.sh E5-BACKUP-EARLY\``));
+  assert.match(text, /read hs_lastmodifieddate on the NJ-B BCBA and BT\/RBT 1 after the creates box tick/);
+  assert.match(text, /reasonCode backup_create_not_due are acceptable evidence \(backup_create_clock_unreadable: FAIL/);
+  assert.match(text, new RegExp(`Keep WH-503 open until at least the later of T and TE \\+ ${P.BACKUP_WINDOW_MINUTES} min`));
+  assert.match(text, /\(d\) AFTER that: `e2e-check.sh E5-BACKUP`/);
+  assert.match(text, /exactly one run per NJ-B record with operation create, outcome success.*the Case from intakePoller or dailySweep, the BCBA and BT\/RBT 1 from employeePoller or dailySweep/);
+  assert.match(text, /JUST BEFORE CLOSING \(re-review d\): `e2e-check.sh E5-BACKUP-CLOCK` re-reads hs_lastmodifieddate/);
+  assert.doesNotMatch(text, /by the poller\./, "no 'created by the poller at once'");
   assert.ok(text.indexOf("(d) AFTER") < text.indexOf("restores the secret at E5.4"), "the secret is restored only after the after-wait check");
 });
 
@@ -981,11 +1030,15 @@ test("[12/02 Zeke] S1 does not stop E5-BACKUP part 2 while the NJ-B Case waits f
   assert.ok(["deal", "bcba", "bt1"].every((rec) => edits.some((e) => e.set === "NJB" && e.record === rec && e.entry)), "all three NJ-B Entered edits are in part 2");
 });
 
-test("[12/02 Zeke] checks before and after the wait; KQL windows cover the wait; the NJ-B Case steps come after E5-BACKUP", () => {
+test("[12/02, 12/04 Zeke] checks before and after the wait (Case and employees); KQL windows cover the wait; the NJ-B steps come after E5-BACKUP", () => {
   const minutes = (since) => Number(/^(\d+)h$/.exec(since)[1]) * 60;
-  // 12/02 Zeke: the negative check: a Case younger than the wait is not created (creates box ticked, no CR ID).
-  assert.deepEqual(P.CHECKS["E5-BACKUP-EARLY"].records, [{ set: "NJB", record: "deal" }]);
-  assert.deepEqual(P.CHECKS["E5-BACKUP-EARLY"].hubspot, [{ kind: "createsTickedNoCrId" }]);
+  // The negative check: a Case or employee younger than its wait is not created (creates box ticked, no CR ID); the
+  // employees show nothing written by the integration (12/04 "employee backup create not due" row).
+  assert.deepEqual(P.CHECKS["E5-BACKUP-EARLY"].records, [{ set: "NJB", record: "deal" }, { set: "NJB", record: "bcba" }, { set: "NJB", record: "bt1" }]);
+  assert.deepEqual(P.CHECKS["E5-BACKUP-EARLY"].hubspot, [{ kind: "createsTickedNoCrId" }, { kind: "nothingWritten", only: ["bcba", "bt1"] }]);
+  // The "backup create due" row: E5-BACKUP judges the NJ-B employees' create came at least the employee wait after the tick.
+  assert.ok(P.CHECKS["E5-BACKUP"].hubspot.some((h) => h.kind === "backupCreateAfterWait" && h.set === "NJB" && h.only.join() === "bcba,bt1"));
+  assert.ok(minutes(P.CHECKS["E5-BACKUP-EARLY"].kql.since) >= P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES);
   assert.equal(P.CHECKS["E5-BACKUP-EARLY"].step, "E5-BACKUP");
   assert.deepEqual(P.checkIds("E5-BACKUP-EARLY"), ["E5-BACKUP-EARLY"]);
   // 12/02 Zeke: the after-wait and retry windows cover the wait (unchanged 2h / 6h at 60 minutes).
@@ -1038,10 +1091,11 @@ test("[Zeke 2026-11-25] record first: no planned write sets a Contact-synced emp
   }
   const held = P.flatEdits("HELD-RECORD-FIRST");
   assert.deepEqual(held.map((e) => `${e.set}.${e.record} ${e.row}`), [
-    "NYW.bcba NYW-U1 (BCBA Contact fields)", "NYW.bt1 NYW-U1, U2-5 (BT/RBT 1 Contact fields)", "NYW.bt2 NYW-T2-U1 (BT/RBT 2 Contact fields)",
-    "COW.bcba COW-U1 (BCBA Contact fields)", "COW.bt1 COW-U1, U-33 (BT/RBT 1 Contact fields)", "COW.bt2 COW-T2-U1 (BT/RBT 2 Contact fields)",
-    "NJW.bcba NJW-U1 (BCBA Contact fields)", "NJW.bt1 NJW-U1, U-33 (BT/RBT 1 Contact fields)", "NJW.bt2 NJW-T2-U1 (BT/RBT 2 Contact fields)",
-    "NJB.bcba NJ-19", "NJB.bt1 NJ-9", "NJW.bt1 U-39, restore U-39", "NJW.bt1 BT-084, restore BT-084", "COW.bt2 BT-088, restore BT-088", "NYW.bcba U2-7b"]);
+    "NYW.bcba NYW-U1 (BCBA Contact fields)", "NYW.bt1 NYW-U1 (BT/RBT 1 Contact fields)", "NYW.bt2 NYW-T2-U1 (BT/RBT 2 Contact fields)",
+    "COW.bcba COW-U1 (BCBA Contact fields)", "COW.bt1 COW-U1 (BT/RBT 1 Contact fields)", "COW.bt2 COW-T2-U1 (BT/RBT 2 Contact fields)",
+    "NJW.bcba NJW-U1 (BCBA Contact fields)", "NJW.bt1 NJW-U1 (BT/RBT 1 Contact fields)", "NJW.bt2 NJW-T2-U1 (BT/RBT 2 Contact fields)",
+    "NJB.bcba NJ-19", "NJB.bt1 NJ-9", "NJW.bt1 U-39, restore U-39", "COW.bt2 BT-088, restore BT-088", "NYW.bcba U2-7b"],
+    "switch false (BT/RBT date editable): U2-5, U-33 and BT-084 are record edits");
   for (const e of held) {
     assert.ok(!e.props, `${e.row}: a held leg writes nothing`);
     assert.match(e.hold, /^HELD \(record first, Zeke 2026-11-25\).*UNBLOCKED BY: Zeke's ruling/, e.row);
@@ -1124,4 +1178,515 @@ test("[12/02 Zeke] B4 reads ucaba_email_address (Q-058); blank BCBA personal_ema
   const u2 = P.flatEdits("E13-BLANK-b").find((e) => e.row === "U2-7a");
   assert.equal(u2.props.personal_email, "");
   assert.equal(want(rowsOf("NYW", "bcba", "E13-BLANK-b"), "B9"), P.U1("NYW").bcba.personal_email, "U2-7a: 138069 kept (the U1 value), not cleared");
+});
+
+// ---- 12/04 rules (Zeke; NOTES HANDOFF-CURRENT-STATE-2026-12-04 "Rules decided 12/04" and the later 12/04 updates) ----
+
+const section9 = async () => {
+  const { readRequirements } = await import("../check-requirements.mjs");
+  return new Set(readRequirements(readFileSync(new URL("../../docs/workstreams/architecture-update/BUILD-PLAN.md", import.meta.url), "utf8")).map((r) => r.id));
+};
+
+test("[12/04 rule 1] the employee create signal is send_to_credentialing = Yes; the old entered_in_centralreach neither creates nor stops updates", async () => {
+  const { EMPLOYEE_ENTRY_PROPERTY, EMPLOYEE_ENTRY_YES_VALUE } = await import("../../src/constants/hubspot.mjs");
+  assert.deepEqual([P.ENTRY.bcba, P.ENTRY.bt, P.EMPLOYEE_ENTRY_YES], [EMPLOYEE_ENTRY_PROPERTY, EMPLOYEE_ENTRY_PROPERTY, EMPLOYEE_ENTRY_YES_VALUE]);
+  assert.equal(P.ENTRY.deal, "enter_in_central_reach", "the Case is unchanged");
+  for (const e of P.flatEdits("E3-ENTER-W").filter((x) => x.entry && x.record !== "deal")) assert.deepEqual(e.props, { send_to_credentialing: "Yes" }, `${e.set}.${e.record}`);
+  // Only Yes / No / blank are written to send_to_credentialing (its options are Yes / No).
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) {
+    if (e.props && "send_to_credentialing" in e.props) assert.ok(["Yes", "No", ""].includes(e.props.send_to_credentialing), `${id} ${e.row}`);
+  }
+  const x042 = P.flatEdits("E6-X042").filter((e) => e.props);
+  assert.deepEqual(x042.map((e) => e.props), [{ [P.OLD_EMPLOYEE_ENTRY]: "Yes" }, { send_to_credentialing: "No" }, { send_to_credentialing: "", [P.OLD_EMPLOYEE_ENTRY]: "" }]);
+  assert.ok(x042.every((e) => e.crUnchanged), "no create from the old signal or from No");
+  const br12 = P.flatEdits("E7-RULES-c").filter((e) => e.row === "BR12");
+  assert.deepEqual(br12.map((e) => e.props[P.OLD_EMPLOYEE_ENTRY] ?? e.props.send_to_credentialing), ["Yes - Generic", "No- Made Inactive", ""]);
+  assert.equal(br12.at(-1).props.send_to_credentialing, "Yes", "BR12 restores Send to Credentialing");
+});
+
+test("[12/04 Zeke] one test record per state (NY, CO, NJ) for each entity; update rows reuse the create-round records", () => {
+  const cover = P.stateCoverage();
+  assert.deepEqual(Object.keys(cover), ["NY", "CO", "NJ"]);
+  for (const [code, c] of Object.entries(cover)) {
+    assert.ok(c && c.deal && c.bcba && c.bt, code);
+    const [setId] = c.deal.split(".");
+    const v = P.createValues(setId);
+    assert.equal(P.stateCodeOf(v.deal.service__stateregion_2), code, `${code} Case`);
+    assert.ok(String(v.bcba.location).split(";").map(P.stateCodeOf).includes(code), `${code} BCBA`);
+    assert.equal(P.stateCodeOf(v.bt1.location), code, `${code} BT/RBT`);
+    for (const r of ["deal", "bcba", "bt1"]) assert.ok(P.pushedRecords(setId).includes(r), `${code} ${r} is created and pushed`);
+  }
+  // A hand-made record exists only when a set record cannot carry its row: a create-time difference, or a stated reason.
+  const ownReason = (h) => h.extra || h.stage || h.expectsMissing || h.copiesFrom || h.guardian || h.exception || h.workdayAtCreate || h.entryAtCreate || h.ownRecord;
+  for (const [k, h] of Object.entries(P.HANDMADE)) assert.ok(ownReason(h), `${k}: why can no set record carry ${h.row}?`);
+  // Every update push edit on a set targets a set record (no new record for an update row).
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id).filter((x) => x.set)) assert.ok(P.SET_IDS.includes(e.set), `${id} ${e.row}`);
+});
+
+test("[12/04] every test record names the requirement it proves (BUILD-PLAN section 9 IDs, as requirement-tests.json)", async () => {
+  const ids = await section9();
+  assert.ok(ids.size > 50, "section 9 read");
+  for (const s of P.SETS) for (const id of s.proves) assert.ok(ids.has(id), `${s.id} proves ${id}`);
+  for (const [k, h] of Object.entries(P.HANDMADE)) {
+    assert.ok(Array.isArray(h.proves) && h.proves.length, `${k} names what it proves`);
+    for (const id of h.proves) assert.ok(ids.has(id), `${k} proves ${id}: not a section 9 ID`);
+  }
+  // The set records' expectation rows are keyed by requirement ID (the leading token).
+  for (const s of P.SETS) for (const r of P.pushedRecords(s.id)) {
+    for (const key of Object.keys(rowsOf(s.id, r, "create", { roundFile: { owners: {} } }))) {
+      const lead = key.match(/^[A-Z]+\d+/)?.[0];
+      assert.ok(ids.has(lead), `${s.id}/${r} row ${key}: ${lead} is not a section 9 ID`);
+    }
+  }
+});
+
+test("[12/04 rule 4, Zeke 12/04] date of birth in the create body of every test record (BT/RBT editable); blank only on DOB-B / DOB-T / CO-30", async () => {
+  const plan = readFileSync(new URL("./e2e-plan.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(plan, /2000-01-01/, "no placeholder date in the plan");
+  // src reads: the Case phi_date_of_birth (buildClientPayload.mjs:11-14), the BCBA and BT/RBT date_of_birth (buildEmployeePayload.mjs:60-61).
+  const clientSrc = readFileSync(new URL("../../src/mappings/client/buildClientPayload.mjs", import.meta.url), "utf8");
+  assert.match(clientSrc, /properties\.phi_date_of_birth/);
+  const { BT_RBT_DATE_OF_BIRTH_PROPERTY, BCBA_DATE_OF_BIRTH_PROPERTY } = await import("../../src/mappings/employees/buildEmployeePayload.mjs");
+  assert.deepEqual([BT_RBT_DATE_OF_BIRTH_PROPERTY, BCBA_DATE_OF_BIRTH_PROPERTY], ["date_of_birth", "date_of_birth"]);
+  assert.equal(P.BTRBT_DOB_VIA_CONTACT, false, "Zeke 12/04: the BT/RBT date_of_birth is editable (no longer a property sync)");
+  assert.ok(!P.CONTACT_FED.bt.includes("date_of_birth"));
+  for (const s of P.SET_IDS) {
+    const v = P.createValues(s);
+    assert.ok(P.textDateToIso(v.deal.phi_date_of_birth), `${s} Case`);
+    for (const r of ["bcba", "bcba2", "bt1", "bt2"]) assert.ok(P.textDateToIso(v[r].date_of_birth), `${s} ${r} in the create body`);
+  }
+  const blank = Object.keys(P.HANDMADE).filter((k) => !P.HANDMADE[k].exception && !P.HANDMADE[k].copiesFrom)
+    .filter((k) => !P.textDateToIso(P.HANDMADE[k].object === "deal" ? P.handmadeProps(k).phi_date_of_birth : P.handmadeProps(k).date_of_birth));
+  assert.deepEqual(blank.sort(), ["CO-30", "DOB-B", "DOB-T"]);
+  assert.deepEqual(P.HANDMADE["X04-3a"].expectsMissing.fields, ["email"]);
+  for (const o of ["bcba", "bt"]) assert.ok(P.REQUIRED_CREATE_PROPERTIES[o].includes("date_of_birth"), `${o}: a read-only date_of_birth stops the create run`);
+  assert.match(P.createRequirementProblems("bt", { ...P.createValues("NYW").bt1, date_of_birth: "" }).join(), /date_of_birth missing or wrong \(T2/);
+  const read = { [P.RECORD_GATE]: "true", first_name: "a", last_name: "b", email: "a@b.co", ucaba_email_address: "a@b.co" };
+  assert.match(P.entryRequirementProblems("bt", read).join(), /date_of_birth missing or wrong \(T2: the date of birth written at create/);
+  for (const k of ["DOB-B", "DOB-T"]) {
+    assert.ok(P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === k && e.entry && e.error), `${k} Entered as an error row`);
+    assert.ok(P.CHECKS["E3-HM"].records.some((r) => r.handmade === k && r.cr === "absent"), `${k} checked, no CR record`);
+  }
+  // The Contact workflow is only observed: --e2e-contact-dob has no target, no BT/RBT push waits for it.
+  const script = await import("./create-test-records.mjs");
+  assert.deepEqual(script.contactDobTargets(), []);
+  assert.deepEqual(script.writeDoorProblems("PATCH", `/crm/v3/objects/${P.TYPES.bt}/1`, { properties: { date_of_birth: "2/20/1992" } }), []);
+  assert.ok(P.flatEdits("E11-FORCED-LV18").some((e) => e.row === "BT-084" && e.props?.date_of_birth === "01/05/90" && e.error));
+});
+
+test("[switch] BTRBT_DOB_VIA_CONTACT=true (a portal where the BT/RBT date is still a property sync) keeps the Contact path, with 0 calls", () => {
+  const probe = `
+    const P = await import(${JSON.stringify(new URL("./e2e-plan.mjs", import.meta.url).href)});
+    const S = await import(${JSON.stringify(new URL("./create-test-records.mjs", import.meta.url).href)});
+    const v = P.createValues("NYW");
+    const read = { sandbox_test_field: "true", first_name: "a", last_name: "b", email: "a@b.co" };
+    let calls = 0; globalThis.fetch = () => { calls += 1; throw new Error("refused"); };
+    const log = console.log; console.log = () => {};
+    await S.main(["--e2e-contact-dob", "--offline"]);
+    console.log = log;
+    console.log(JSON.stringify({
+      sw: P.BTRBT_DOB_VIA_CONTACT, fed: P.CONTACT_FED.bt.includes("date_of_birth"), btDob: "date_of_birth" in v.bt1, btYes: "send_to_credentialing" in v.bt1,
+      bcbaYes: v.bcba.send_to_credentialing, contactDob: v.employeeContactDob.bt1,
+      enterW: P.flatEdits("E3-ENTER-W").filter((e) => !e.manual).map((e) => e.set + "." + e.record),
+      hmEntered: ["LV-32a", "LV-32b"].every((k) => P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === k && e.entry)),
+      u23b: P.flatEdits("E13-BLANK-SRC").some((e) => e.handmade === "U2-3b-T" && e.entry),
+      x043: P.HANDMADE["X04-3a"].expectsMissing.fields, dobt: P.handmadeContactDob("DOB-T"), targets: S.contactDobTargets().length,
+      stop: P.entryRequirementProblems("bt", read).join(), heldBt084: P.flatEdits("HELD-RECORD-FIRST").some((e) => /BT-084/.test(e.row)), calls
+    }));`;
+  const out = spawnSync(process.execPath, ["--input-type=module", "-e", probe], { env: { ...process.env, E2E_BTRBT_DOB_VIA_CONTACT: "true", E2E_ROUNDS_DIR: ROUNDS }, encoding: "utf8" });
+  assert.equal(out.status, 0, out.stderr);
+  const r = JSON.parse(out.stdout.trim().split("\n").at(-1));
+  assert.equal(r.sw, true);
+  assert.deepEqual([r.fed, r.btDob, r.btYes, r.bcbaYes], [true, false, false, "Yes"], "BT/RBT: no date and no Yes in the create body; BCBA unchanged");
+  assert.ok(P.textDateToIso(r.contactDob));
+  assert.deepEqual(r.enterW, ["NYW.bt1", "NYW.deal", "NYW.bt2", "COW.bt1", "COW.bt2", "COW.deal", "NJW.bt1", "NJW.bt2", "NJW.deal"]);
+  assert.ok(r.hmEntered && r.u23b, "the BT/RBT Entered pushes come back");
+  assert.deepEqual(r.x043, ["email", "date_of_birth"]);
+  assert.equal(r.dobt, "");
+  assert.ok(r.targets > 0);
+  assert.match(r.stop, /the Contact workflow 1925735491 did not make the Contact, or --e2e-contact-dob/);
+  assert.ok(r.heldBt084);
+  assert.equal(r.calls, 0);
+});
+
+test("[12/04 rule 5] Medicaid ID state: C32 sends '<ID> <ST>' (format confirmed), the ID alone with a blank state; same rule as src", async () => {
+  const { medicaidIdWithState } = await import("../../src/mappings/client/buildClientMetadata.mjs");
+  for (const [id, st] of [["AB12345C", "NY"], ["AB12345C", ""], ["", "NY"], ["AB12 NY", "NY"], ["ab12 ny", "NY"], ["AB NJ", "NY"]]) {
+    assert.equal(P.medicaidIdWithState(id, st), medicaidIdWithState(id, st) ?? "", `${id} / ${st}`);
+  }
+  assert.equal(want(rowsOf("NYW", "deal", "create"), "C32"), "AZTMCD0013 NY");
+  assert.equal(want(rowsOf("COW", "deal", "create"), "C32"), "AZTMCD0011 CO");
+  assert.equal(want(rowsOf("NJW", "deal", "create"), "C32"), "AZTMCD006 NJ", "C-full fills the NJ-W state");
+  assert.equal(want(rowsOf("NJB", "deal", "create"), "C32"), "AZTMCD003", "NJ-B: blank state, the ID alone");
+  assert.equal(P.U1("NYW").deal.referring_provider_medicaid_id_state, "CO", "U1 moves the state");
+  assert.deepEqual(rowsOf("NYW", "deal", "create").C32[0].src, ["deal.referring_provider_medicaid_id", "deal.referring_provider_medicaid_id_state"]);
+});
+
+test("[12/04 rule 6] Case stage labels: the 15 IDs are one group equal to src; every test Case has a dealstage; held unchanged while case_status is blank", async () => {
+  const { CASE_STAGE_LABELS, CASE_STAGE_LABEL_GROUP_IDS, CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED } = await import("../../src/mappings/client/caseStageLabels.mjs");
+  assert.equal(P.CASE_STATUS_BLANK_WARNING, CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED, "the warning name equals src (working tree)");
+  assert.deepEqual(Object.fromEntries(Object.entries(P.CASE_STAGE_LABELS).map(([k, v]) => [k, [...v]])),
+    Object.fromEntries(Object.entries(CASE_STAGE_LABELS).map(([k, v]) => [k, v.labelIds])));
+  assert.deepEqual([...P.CASE_STAGE_LABEL_GROUP].sort(), [...CASE_STAGE_LABEL_GROUP_IDS].sort());
+  assert.equal(P.CASE_STAGE_LABEL_GROUP.length, 15);
+  const key = "BR19 (Case stage labels, Docs CL-06 to CL-24)";
+  for (const s of P.SETS) {
+    const v = P.createValues(s.id);
+    assert.equal(v.deal.dealstage, P.STAGES[s.stage], `${s.id} carries its planned stage`);
+    const row = rowsOf(s.id, "deal", "create")[key][0];
+    assert.deepEqual(row.want, [...P.CASE_STAGE_LABELS[v.deal.dealstage]], s.id);
+    assert.deepEqual([...row.group].sort(), [...CASE_STAGE_LABEL_GROUP_IDS].sort(), `${s.id}: the whole group is judged`);
+  }
+  for (const k of Object.keys(P.HANDMADE).filter((x) => P.HANDMADE[x].object === "deal")) assert.ok(P.handmadeProps(k).dealstage, `${k} has a stage`);
+  assert.equal(P.handmadeProps("X01-4").dealstage, P.STAGES.cleanup1, "a row's own stage wins over the set's");
+  // COW: Cold in a Warm IA stage: main label In-Active (case_status), stage labels still sent.
+  assert.deepEqual(want(rowsOf("COW", "deal", "create"), "CL3"), [P.LABELS.client.inactive]);
+  assert.deepEqual(want(rowsOf("COW", "deal", "create"), key), [1142656, 1052657]);
+  // Zeke, later 12/04 (as built in src): a blank case_status manages neither the main label nor the stage group:
+  // the labels held stay, with a warning (NJ-W LV-34 blanks it).
+  assert.equal(P.expectedStageLabels("1278121498", ""), null);
+  assert.equal(P.CASE_STATUS_BLANK_WARNING, "case_status_blank_stage_labels_skipped");
+  assert.deepEqual(P.expectedStageLabels("1278121498", "Warm"), [1052646, 1132637]);
+  assert.deepEqual(P.expectedStageLabels("999", "Warm"), [], "a stage not in the table: the whole group removed");
+  const lv34 = P.flatEdits("E13-BLANK-d").find((e) => e.row === "LV-34");
+  assert.match(lv34.note, /held unchanged.*case_status_blank_stage_labels_skipped/);
+  // Resolve every case_status write of the NJ-W Case up to LV-34 (E4-U1W Warm->Cold, NJ-8, LV-40), so the held labels are known.
+  const resolved = {};
+  for (const id of P.RUN_ORDER.slice(0, P.RUN_ORDER.indexOf("E13-BLANK-d") + 1)) for (const e of P.flatEdits(id)) {
+    if (e.set === "NJW" && e.record === "deal" && e.props?.case_status) resolved[`${id}#${e.idx}.case_status`] = e.props.case_status.$caseStatus;
+  }
+  const at = rowsOf("NJW", "deal", "E13-BLANK-d", { resolved });
+  assert.ok(at[key][0].keepFromBefore && at[key][0].type === "labels", "the stage group is judged as held, not emptied");
+  // Review S6: the held value is what the stage group held before LV-34 (with every NJ-W stage move resolved).
+  const stageResolved = { ...resolved };
+  let current = P.createValues("NJW").deal.dealstage;
+  const firstBefore = {};
+  for (const id of P.RUN_ORDER.slice(0, P.RUN_ORDER.indexOf("E13-BLANK-d") + 1)) for (const e of P.flatEdits(id)) {
+    const raw = e.set === "NJW" && e.record === "deal" ? e.props?.dealstage : undefined;
+    if (!raw || typeof raw !== "object") continue;
+    firstBefore[id] ??= current;
+    current = "$stage" in raw ? (P.STAGES[raw.$stage] ?? "999999") : firstBefore[raw.$before];
+    stageResolved[`${id}#${e.idx}.dealstage`] = current;
+  }
+  // The main label (CL3 follows the stage too since src Change 4): held from before LV-34.
+  const atAll = rowsOf("NJW", "deal", "E13-BLANK-d", { resolved: stageResolved });
+  assert.deepEqual(want(atAll, "CL3"), want(rowsOf("NJW", "deal", "E13-BLANK-c", { resolved: stageResolved }), "CL3"), "the main label held before LV-34 stays");
+  assert.ok(want(atAll, "CL3").length === 1, "a main label was held (Cold after LV-40)");
+  const held = rowsOf("NJW", "deal", "E13-BLANK-d", { resolved: stageResolved })[key][0];
+  const lastManaged = rowsOf("NJW", "deal", "E13-BLANK-c", { resolved: stageResolved })[key][0];
+  assert.equal(lastManaged.type, "labels");
+  assert.deepEqual(held.want, lastManaged.want, "the held stage labels equal the labels managed before LV-34");
+  assert.deepEqual(held.want, [...P.CASE_STAGE_LABELS[current]], `NJ-W was in ${current} before LV-34`);
+  assert.deepEqual(at[key][0].src, ["deal.case_status"], "the stage is not a source while case_status is blank");
+});
+
+test("[12/04 rule 3, Zeke later 12/04] Care Coordinator follows hubspot_owner_id: removed -> cleared; a deactivated owner is still sent", async () => {
+  assert.match(P.DEACTIVATED_OWNER_NOTE, /NOT cleared/);
+  const owner = P.flatEdits("E7-OWNER");
+  assert.deepEqual(owner.filter((e) => /deactivated/.test(e.row)).filter((e) => e.note).map((e) => e.note), [P.DEACTIVATED_OWNER_NOTE, P.DEACTIVATED_OWNER_NOTE]);
+  // Filled 12/04 from the sandbox read (NOTES matrix-inputs table 4): an owner ID only; the leg first assigns it.
+  assert.equal(P.GATE.open["E7-OWNER.deactivateOwner"], "53599323");
+  assert.deepEqual(P.pushHolds("E7-OWNER"), [], "no longer held");
+  assert.ok(P.pushHolds("E7-OWNER", NULL_GATE).some((h) => /GATE\.open\["E7-OWNER\.deactivateOwner"\]/.test(h.hold)), "held while the fill-in is empty");
+  const assign = P.pushParts("E7-OWNER")[1].filter((e) => !e.manual);
+  assert.deepEqual(assign.map((e) => `${e.set}.${e.record}`).sort(), ["NYW.bcba", "NYW.deal"], "it is put on the test Case and BCBA before Zeke deactivates it");
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) {
+    const text = `${e.note ?? ""} ${e.manual ?? ""}`;
+    if (/deactivat/i.test(text) && /cleared/i.test(text)) assert.match(text, /NOT cleared/, `${id} ${e.row}: no clear for a deactivated owner`);
+  }
+  for (const [row, rec] of [["NJ-16", "deal"], ["B11-3", "bcba"]]) assert.match(P.flatEdits("E7-RULES-a").find((e) => e.row === row && e.record === rec).note, /owner removed, (138851|140495) cleared/);
+  // The read-back keeps no name or address: the archived (deactivated) owner is still an owner.
+  const { ownerReadBack } = await import("./create-test-records.mjs");
+  const rb = ownerReadBack({ firstName: "Test", lastName: "Coordinator", email: "x@y.z", archived: true });
+  assert.deepEqual(Object.keys(rb).sort(), ["archived", "emailHash", "status", "testNames"]);
+  assert.equal(rb.status, "owner");
+  assert.ok(!JSON.stringify(rb).includes("x@y.z"));
+  assert.equal(ownerReadBack(null).status, "not_found");
+  assert.equal(ownerReadBack({ firstName: "A", lastName: "B", email: "a@b.c" }).emailHash, null, "no hash for a non-test owner");
+  assert.deepEqual(want(rowsOf("NYW", "bt1", "create"), "B11-5 (no 140495 on a BT/RBT)"), "", "nothing for a BT/RBT");
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /coordinator_export_status|care_coordinator_first_name|COORDINATOR_WORKFLOWS|Team Member records/);
+});
+
+test("[12/04 rule 9] a second record with a linked record's Workday ID: E4-DUPWD after E4-WD, error ANOTHER_HUBSPOT_RECORD_LINKED (text equals src)", async () => {
+  const { ANOTHER_HUBSPOT_RECORD_LINKED } = await import("../../src/constants/syncReasons.mjs");
+  assert.equal(P.ANOTHER_HUBSPOT_RECORD_LINKED_TEXT, ANOTHER_HUBSPOT_RECORD_LINKED);
+  assert.ok(P.RUN_ORDER.indexOf("E4-DUPWD") > P.RUN_ORDER.indexOf("E4-WD"));
+  assert.equal(P.handmadeProps("HM-DUPWD-B").workday_id, P.setById("NYW").workday.bcba);
+  assert.equal(P.handmadeProps("HM-DUPWD-T").workday_id, P.setById("NYW").workday.bt1);
+  const entries = P.flatEdits("E4-DUPWD").filter((e) => e.entry);
+  assert.deepEqual(entries.map((e) => [e.handmade, Boolean(e.error)]), [["HM-DUPWD-B", true], ["HM-DUPWD-T", true]]);
+  assert.deepEqual(P.CHECKS["E4-DUPWD"].hubspot, [{ kind: "statusReason", value: "error", reason: ANOTHER_HUBSPOT_RECORD_LINKED }]);
+  assert.ok(P.CHECKS["E4-DUPWD"].records.every((r) => r.cr === "absent"), "no CentralReach employee");
+});
+
+test("[12/04 state file, review M2] re-enrolment: judged on the create timing, so a backup (poller) create FAILs it; Yes by push judged on the set employees", () => {
+  assert.deepEqual(P.CREATE_WEBHOOK_WORKFLOWS, { bcba: "1928012921", bt: "1927972219" });
+  assert.equal(P.handmadeProps("HM-REENROL-B").send_to_credentialing, "Yes", "the BCBA carries Yes in its create body");
+  assert.equal(P.HANDMADE["HM-REENROL-T"], undefined, "review S1: no extra BT/RBT; the set employees carry the Yes-by-push case");
+  assert.ok(!P.flatEdits("E3-REENROL").some((e) => !e.manual), "no write in E3-REENROL");
+  assert.deepEqual(P.CHECKS["E3-REENROL"].records, [{ handmade: "HM-REENROL-B", cr: "exists" }]);
+  assert.deepEqual(P.CHECKS["E3-REENROL"].hubspot.map((h) => h.kind), ["createsByWorkflow", "createAfterTick", "status"]);
+  for (const id of ["E3-W", "E3-NYW"]) assert.ok(P.CHECKS[id].hubspot.some((h) => h.kind === "createAfterTick" && h.only.join() === "bcba,bt1,bt2"), `${id}: the set employees' create timing`);
+  assert.match(P.PUSHES["E3-REENROL"].edits.at(-1).manual, new RegExp(`a create ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min or more after the tick is a backup create and FAILs this row`));
+  // The judge (pure): PASS only for a create after the tick and inside the employee wait.
+  const t0 = "2026-12-05T15:00:00.000Z";
+  const plus = (min) => new Date(Date.parse(t0) + min * 60000).toISOString();
+  assert.deepEqual(P.createTimingProblems("webhook", t0, plus(1)), [], "webhook create one minute after the tick");
+  assert.match(P.createTimingProblems("webhook", t0, plus(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES + 1)).join(), /a backup create \(poller \/ sweep\), not the webhook/);
+  assert.match(P.createTimingProblems("webhook", t0, plus(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES)).join(), /backup create/, "exactly the wait counts as a backup create");
+  assert.match(P.createTimingProblems("webhook", t0, plus(-1)).join(), /before the creates box tick/);
+  assert.match(P.createTimingProblems("webhook", null, plus(1)).join(), /never ticked/);
+  assert.match(P.createTimingProblems("webhook", t0, null).join(), /never written/);
+  // The employee backup create due row: the reverse judge.
+  assert.deepEqual(P.createTimingProblems("backup", t0, plus(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES + 2)), []);
+  assert.match(P.createTimingProblems("backup", t0, plus(2)).join(), /before the 10-minute employee backup wait/);
+  for (const k of ["HM-REENROL-B"]) assert.deepEqual(P.HANDMADE[k].proves, ["BR1", "BR14"]);
+});
+
+test("[12/04 Zeke, employee pollers are backups only] not due: nothing written; due: one create after the wait; webhook create unaffected", () => {
+  // Not due (E5-BACKUP-EARLY): the pure judge refuses any integration write.
+  assert.deepEqual(P.nothingWrittenProblems({ last_sync_at: "", last_sync_status: "", employee_id: "" }, "employee_id"), []);
+  assert.deepEqual(P.nothingWrittenProblems({ last_sync_status: "skipped", employee_id: "5" }, "employee_id"), ["last_sync_status is written", "employee_id is written"]);
+  assert.equal(P.BACKUP_CREATE_NOT_DUE, "backup_create_not_due");
+  assert.equal(P.BACKUP_CREATE_CLOCK_UNREADABLE, "backup_create_clock_unreadable");
+  // Webhook unaffected: the S1 run check after an Entered write (3 minutes) is shorter than the employee wait, and
+  // E3-W judges each set employee created inside the wait (createAfterTick).
+  assert.ok(3 < P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES, "a webhook create is seen inside S1's 3 minutes, well before any backup create");
+  // No row expects a poller employee create without the wait.
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) {
+    assert.doesNotMatch(`${e.note ?? ""} ${e.manual ?? ""} ${e.expectsMissing?.outcome ?? ""}`, /poller within one or two poll cycles|by the poller\.|poller creates (it|this employee)/, `${id} ${e.row}`);
+  }
+  assert.doesNotMatch(P.setById("NJB").createdBy, /^poller/);
+});
+
+test("[review 12/04 S2, S4, M1] the Paused stage, a stage outside the label table, the deactivated owner read back first", () => {
+  const { CASE_STAGE_LABELS } = P;
+  assert.equal(P.STAGES.paused, "1344955718", "the Paused stage");
+  assert.deepEqual([...CASE_STAGE_LABELS[P.STAGES.paused]], [1052650]);
+  assert.deepEqual([...CASE_STAGE_LABELS[P.STAGES.restaffingPausedNoBt]], [1052664], "Restaffing- Paused-No BT kept under its own key");
+  const u16 = P.flatEdits("E7-RULES-c").find((e) => e.row === "U-16" && e.props.dealstage?.$stage === "paused");
+  assert.match(u16.note, /In-Active Client 1121488 \+ Paused 1052650/);
+  // U-16 on NY-W, Cold since U1: In-Active Client + Paused, the rest of the group removed.
+  // Re-review (e): every NY-W stage write up to U-16 resolved, so the row is judged (not skipped).
+  const resolved = {};
+  let current = P.createValues("NYW").deal.dealstage;
+  for (const id of P.RUN_ORDER.slice(0, P.RUN_ORDER.indexOf("E7-RULES-c") + 1)) for (const e of P.flatEdits(id)) {
+    const raw = e.set === "NYW" && e.record === "deal" ? e.props?.dealstage : undefined;
+    if (!raw || typeof raw !== "object") continue;
+    if (e === u16) { resolved[`${id}#${e.idx}.dealstage`] = P.STAGES.paused; break; }
+    current = "$stage" in raw ? (P.STAGES[raw.$stage] ?? current) : current;
+    resolved[`${id}#${e.idx}.dealstage`] = current;
+  }
+  const at = rowsOf("NYW", "deal", "E7-RULES-c", { resolved });
+  const key = "BR19 (Case stage labels, Docs CL-06 to CL-24)";
+  assert.equal(at[key][0].type, "labels", "U-16 is judged, not skipped");
+  assert.deepEqual(at[key][0].want, [1052650]);
+  assert.deepEqual(want(at, "CL3"), [P.LABELS.client.inactive], "NY-W is Cold: In-Active Client");
+  assert.deepEqual(P.expectedStageLabels(P.STAGES.paused, "Cold"), [1052650]);
+  // A stage outside the table: no stage label at all; held until GATE.stages.noLabelStage is read.
+  assert.deepEqual(P.expectedStageLabels("999999", "Warm"), []);
+  assert.equal(P.STAGES.noLabelStage, "1136629064", "filled from the 12/04 sandbox read");
+  assert.equal(P.CASE_STAGE_LABELS[P.STAGES.noLabelStage], undefined, "outside the label table");
+  assert.deepEqual(P.pushHolds("E7-STAGE-NOLABEL"), []);
+  assert.ok(P.pushHolds("E7-STAGE-NOLABEL", NULL_GATE).some((h) => /GATE\.stages\.noLabelStage/.test(h.hold)));
+  assert.deepEqual(P.pushHolds("E7-STAGE-NOLABEL", FILLED_GATE), [], "not held once read");
+  // The preflight matches the stages by ID (sandbox labels carry an emoji prefix; 1341412154's ends "BTBT)"), IA stages included.
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(src, /for \(const key of \["firstThreeDays", "serviceReady", "cold", "paused", "restaffingPausedNoBt", "discharged", "initialAssessment", "pendingIaAuth", "noLabelStage"\]\)/);
+  assert.match(src, /String\(st\.id\) === String\(id\)/);
+  // The deactivated-owner leg reads back that HubSpot kept the owner before its writes (S2).
+  const part3 = P.pushParts("E7-OWNER")[2].filter((e) => !e.manual);
+  assert.equal(part3.length, 2);
+  for (const e of part3) assert.deepEqual(e.precondition, { property: "hubspot_owner_id", want: "equals", open: "E7-OWNER.deactivateOwner" });
+  const gate = { open: { "E7-OWNER.deactivateOwner": "555" } };
+  assert.deepEqual(P.preconditionProblems(part3[0].precondition, "555", [], null, gate), []);
+  assert.match(P.preconditionProblems(part3[0].precondition, "", [], null, gate).join(), /did not keep it/);
+  assert.match(P.preconditionProblems(part3[0].precondition, "555", [], null, { open: {} }).join(), /not filled/);
+});
+
+test("[review 12/04 S6, S7] the judges as pure functions; HM-DUPWD creates are under the SU-9 gate", async () => {
+  const { ANOTHER_HUBSPOT_RECORD_LINKED } = await import("../../src/constants/syncReasons.mjs");
+  const exp = { value: "error", reason: ANOTHER_HUBSPOT_RECORD_LINKED };
+  assert.deepEqual(P.statusReasonProblems({ last_sync_status: "error", last_sync_error: ANOTHER_HUBSPOT_RECORD_LINKED }, exp, "employee_id"), []);
+  assert.match(P.statusReasonProblems({ last_sync_status: "success" }, exp, "employee_id").join(), /last_sync_status success, expected error/);
+  assert.match(P.statusReasonProblems({ last_sync_status: "error", last_sync_error: "other" }, exp, "employee_id").join(), /differs/);
+  assert.match(P.statusReasonProblems({ last_sync_status: "error", last_sync_error: ANOTHER_HUBSPOT_RECORD_LINKED, employee_id: "9" }, exp, "employee_id").join(), /CR ID is present/);
+  const { handmadePlan } = await import("./create-test-records.mjs");
+  const now = Date.parse("2026-12-05T18:00:00Z");
+  for (const k of ["HM-DUPWD-B", "HM-DUPWD-T"]) {
+    assert.ok(handmadePlan(k, { su9: null, now }).holds.some((h) => /^SU-9 \(S3\): workday_id write refused/.test(h)), `${k} held without SU-9`);
+    const pass = { at: "2026-12-05T15:00:00Z", pass: true, values: [...P.SU9_WORKDAY_VALUES], held: {} };
+    assert.deepEqual(handmadePlan(k, { su9: pass, now }).holds, [], `${k} not held with today's SU-9 PASS`);
+  }
+  assert.deepEqual(handmadePlan("G-4", { su9: null, now }).holds, [], "no Workday ID: no SU-9 hold");
+});
+
+test("[12/04 rule 7] Workday ID format equals src; every planned in-format value matches; off-format values are sent (no error row)", async () => {
+  const { workdayIdIsValid } = await import("../../src/lib/syncDecisions.mjs");
+  for (const v of ["1234567", "2999999", "3916582", "651237", " 1774195 ", "12345678"]) assert.equal(P.WORKDAY_ID_FORMAT.test(v.trim()), workdayIdIsValid(v), v);
+  for (const s of P.SETS) for (const v of Object.values(s.workday)) assert.match(v, P.WORKDAY_ID_FORMAT, `${s.id} ${v}`);
+  for (const id of P.RUN_ORDER.filter((x) => !x.startsWith("HELD-"))) for (const e of P.flatEdits(id).filter((x) => typeof x.props?.workday_id === "string" && x.props.workday_id && !x.hold)) {
+    assert.ok(!e.error, `${id} ${e.row}: a Workday ID write is never an error row by its format`);
+  }
+});
+
+test("[review 12/04 M3] check-cr-record: no Workday ID as External System ID; SU-9 reads both places CentralReach holds a Workday ID; GET only", async () => {
+  const cr = await import("./check-cr-record.mjs");
+  await assert.rejects(cr.main(["--round", "13", "--record", "bt1", "--workday-id", "1234567"]), /--workday-id is removed \(12\/04 rule 2\)/);
+  const src = readFileSync(new URL("./check-cr-record.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /workdayLookup|startsWith\("workday:"\)|workdayIdOverride|roundFile\.workdayIds/, "the Workday-ID lookups are gone");
+  const su9 = src.slice(src.indexOf("async function workdayCheck"), src.indexOf("// M3: a --cr-id bound"));
+  assert.match(su9, /byExternalSystemId\?ExternalSystemId=/, "(a) older employees: the External System ID lookup");
+  assert.match(su9, /\/contacts\/\$\{crId\}\/metadata/, "(b) field 148668 of this run's CR employees");
+  assert.match(su9, /WORKDAY_FIELD/);
+  assert.match(su9, /scope:/, "the SU-9 file records what was searched");
+  assert.doesNotMatch(su9, /7-digit/);
+  assert.match(src, /function guardedFetch[\s\S]{0,400}GET/, "the GET-only door is kept");
+  for (const [k, v] of Object.entries(P.SETS.flatMap((s) => Object.entries(s.workday)))) assert.ok(P.SU9_WORKDAY_VALUES.includes(v[1]), `${k}`);
+});
+
+// ---- Final pass (Zeke 12/04 Message D; re-review should-fixes; sandbox read 12/04) ----
+
+test("[Zeke 12/04] Send to Credentialing = Yes in the create body of every employee that proves a create; blank only where a row needs it", async () => {
+  // Zeke 12/04 (BT/RBT date editable): BCBA and BT/RBTs carry Yes at create, except NY-W's BT/RBT 2 (part 2 of E3-ENTER-W).
+  for (const s of P.W_SETS) for (const r of ["bcba", "bt1", "bt2"]) {
+    if (s === "NYW" && r === "bt2") assert.ok(!("send_to_credentialing" in P.createValues(s)[r]), "NYW/bt2 entered later");
+    else assert.equal(P.createValues(s)[r].send_to_credentialing, "Yes", `${s}/${r}`);
+  }
+  for (const r of ["bcba", "bt1", "bt2", "bcba2"]) assert.ok(!("send_to_credentialing" in P.createValues("NJB")[r]), `NJB/${r}: set inside WH-503 (backup create) or never pushed`);
+  for (const s of P.SET_IDS) assert.ok(!("send_to_credentialing" in P.createValues(s).bcba2), `${s}/bcba2 never pushed`);
+  const atCreate = Object.keys(P.HANDMADE).filter((k) => P.HANDMADE[k].entryAtCreate).sort();
+  assert.deepEqual(atCreate, ["HM-REENROL-B", "LV-32a", "LV-32b", "U2-3-B", "U2-3b-T"]);
+  assert.equal(P.HANDMADE["HM-REENROL-B"].onlyOnRequest, true, "HM-REENROL-B only by name");
+  for (const k of atCreate) {
+    assert.equal(P.handmadeProps(k)[P.ENTRY[P.HANDMADE[k].object]], "Yes", k);
+    for (const id of P.RUN_ORDER) assert.ok(!P.flatEdits(id).some((e) => e.handmade === k && e.entry), `${k} is never Entered again by ${id}`);
+  }
+  // Every other hand-made employee keeps it blank at create, and its row says why (a setting, a read, a later step, or a negative).
+  for (const [k, h] of Object.entries(P.HANDMADE).filter(([, x]) => ["bcba", "bt"].includes(x.object) && !x.entryAtCreate)) {
+    assert.ok(!("send_to_credentialing" in P.handmadeProps(k)), k);
+  }
+  // No set employee is Entered by a push except NJ-B's (inside WH-503) and NY-W's BT/RBT 2 (second step).
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id).filter((x) => x.entry && x.set && x.record !== "deal")) {
+    assert.ok(e.set === "NJB" || `${e.set}.${e.record}` === "NYW.bt2", `${id} ${e.row}`);
+  }
+  // Run order (final-pass review 3): NY-W alone first, judged; no unnamed run.
+  assert.match(P.setRunOrderProblem(undefined), /no --only/);
+  assert.match(P.setRunOrderProblem("NYW,COW"), /NYW is created alone/);
+  assert.match(P.setRunOrderProblem("COW"), /E3-NYW is not recorded PASS today/);
+  assert.equal(P.setRunOrderProblem("NYW"), null);
+  assert.equal(P.setRunOrderProblem("COW,NJW,NJB", { nywPassed: true }), null);
+  // Last-fix review (a): "judged" = both reads recorded PASS today (not the 60 s read-back).
+  const now = Date.parse("2026-12-05T18:00:00Z");
+  const both = { "E3-NYW": { hubspot: { pass: true, at: "2026-12-05T17:00:00Z" }, centralReach: { pass: true, at: "2026-12-05T17:01:00Z" } } };
+  assert.equal(P.e3NywPassed(both, now), true);
+  assert.equal(P.e3NywPassed({ "E3-NYW": { hubspot: both["E3-NYW"].hubspot } }, now), false, "the CentralReach read is needed too");
+  assert.equal(P.e3NywPassed({ "E3-NYW": { ...both["E3-NYW"], centralReach: { pass: false, at: "2026-12-05T17:01:00Z" } } }, now), false);
+  assert.equal(P.e3NywPassed(both, Date.parse("2026-12-06T18:00:00Z")), false, "today only");
+  const { recordCheckResult } = await import("./create-test-records.mjs");
+  assert.deepEqual(recordCheckResult({}, "E3-NYW", "hubspot", true, "t"), { "E3-NYW": { hubspot: { pass: true, at: "t" } } });
+  assert.match(readFileSync(new URL("./check-cr-record.mjs", import.meta.url), "utf8"), /recordCheck\(checkId, counts\.FAIL === failsBefore\)/);
+  const srcSets = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(srcSets, /if \(orderProblem\) \{ line\("FAIL", `STOP \(run order\)/);
+  assert.match(srcSets, /STOP \(run order\): give --only <keys>/);
+  assert.match(srcSets, /carry Send to Credentialing = Yes at create; E3-NYW is not recorded PASS today/);
+  // The S1 stop runs after the create for those records (createSignalChecks).
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(src, /async function createSignalChecks\(object, id, row, sinceIso\) \{\n  const tick = await waitForCreatesTick\(object, id, row\);\n  if \(tick\.ok\) await waitForRunSeen/);
+  assert.match(src, /if \(h\.entryAtCreate\) await createSignalChecks\(/);
+  assert.match(src, /v\[x\]\[P\.ENTRY\.bcba\] === P\.EMPLOYEE_ENTRY_YES\)\) \{\n    await createSignalChecks\(/);
+});
+
+test("[12/04 sandbox read] the planned text dates are ones src reads (src/lib/dates.mjs readTextDate)", async () => {
+  const { readTextDate } = await import("../../src/lib/dates.mjs");
+  const dates = new Set();
+  for (const s of P.SET_IDS) { const v = P.createValues(s); for (const r of ["bcba", "bcba2"]) dates.add(v[r].date_of_birth); for (const r of ["bt1", "bt2"]) dates.add(v.employeeContactDob[r]); }
+  for (const k of Object.keys(P.HANDMADE)) if (P.HANDMADE[k].object === "bcba" && !P.HANDMADE[k].exception) dates.add(P.handmadeProps(k).date_of_birth);
+  dates.delete("");
+  dates.delete(undefined);
+  for (const d of dates) {
+    assert.equal(readTextDate(d, { now: new Date("2026-12-04T00:00:00Z") }), P.textDateToIso(d), d);
+    assert.match(P.textDateToIso(d), /^\d{4}-\d{2}-\d{2}$/, d);
+  }
+  assert.equal(readTextDate("01/05/90"), "unreadable", "BT-084's value is unreadable on purpose");
+});
+
+test("[12/04 sandbox read] update-trigger gaps: one switch per property; an edit of only those reaches Azure by the poller", () => {
+  assert.deepEqual(Object.fromEntries(Object.entries(P.UPDATE_TRIGGER).map(([o, m]) => [o, Object.keys(m).sort()])), {
+    deal: ["bt_rbt_2_work_schedule", "enter_in_central_reach", "referral_other", "service__stateregion_2"],
+    bcba: ["bcba_in_cr_checklist", "date_of_birth", "personal_email", "send_to_credentialing"],
+    bt: ["btrbt_in_cr_checklist", "date_of_birth", "home_apt", "send_to_credentialing"] });
+  // Last-fix review (b): an entry property set to a non-Yes value sends no webhook: "none" unlinked, "poller" linked;
+  // "createFlow" only when it is set WITH Yes; a checklist-only edit is "poller".
+  assert.equal(P.updatePath("bt", { send_to_credentialing: "" }, { linked: false }), "none");
+  assert.equal(P.updatePath("bt", { send_to_credentialing: "" }), "poller");
+  assert.equal(P.updatePath("deal", { enter_in_central_reach: "Insurance Card(s)" }), "poller");
+  assert.equal(P.updatePath("deal", { enter_in_central_reach: "Yes;Insurance Card(s)" }), "createFlow");
+  assert.equal(P.updatePath("bcba", { bcba_in_cr_checklist: "External System ID" }), "poller");
+  const labelled = (path) => P.RUN_ORDER.flatMap((id) => P.flatEdits(id).filter((e) => e.props && !e.entry && (e.set || e.handmade)
+    && P.updatePath(e.set ? P.objectOfRecord(e.record) : P.HANDMADE[e.handmade]?.object, e.props, { linked: Boolean(e.set) }) === path).map((e) => e.row));
+  assert.equal(labelled("none").length, 21);
+  assert.equal(labelled("createFlow").length, 0);
+  for (const row of ["U-20", "U-18", "U-38"]) assert.ok(labelled("poller").includes(row), row);
+  assert.match(readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8"), /its webhook comes from the CREATE flow/);
+  assert.equal(P.updatePath("bt", { home_apt: "x" }), "poller");
+  assert.equal(P.updatePath("bt", { home_apt: "x", apartment__work: "y" }), "webhook");
+  assert.equal(P.updatePath("bcba", { personal_email: "" }), "poller");
+  assert.equal(P.updatePath("contact", { phone: "1" }), null);
+  // The plan line names the poller path for such an edit.
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(src, /P\.updatePath\(t\.object, m\.props, \{ linked: Boolean\(m\.set\) \}\)/);
+  const poller = P.RUN_ORDER.flatMap((id) => P.flatEdits(id).filter((e) => e.set && e.props && !e.entry && P.updatePath(P.objectOfRecord(e.record), e.props) === "poller").map((e) => `${id} ${e.row}`));
+  assert.ok(["E11-FORCED-LV18 BCBA-110", "E11-FORCED-LV18 BT-084", "E13-BLANK-b U2-7a", "E5-BACKUP NY-WD"].every((x) => poller.includes(x)), poller.join(" | "));
+});
+
+test("[re-review b, c, d] re-enrolment exercised from App Insights; app settings read back; the employee clock re-read before WH-503 closes", async () => {
+  const run = (runTime, source, outcome, gate = "", operation = "") => ({ runTime, source, outcome, gate, operation });
+  // Final-pass review 2: webhook runs are logged with source hubspotWorkflow (src hubspotWebhook.mjs, serviceBusClient.mjs).
+  assert.equal(P.WEBHOOK_SOURCE, "hubspotWorkflow");
+  const sbc = readFileSync(new URL("../../src/lib/serviceBusClient.mjs", import.meta.url), "utf8");
+  assert.match(sbc, /source = "hubspotWorkflow"/);
+  const W = P.WEBHOOK_SOURCE;
+  assert.equal(P.reenrolmentExercised([run("10:00", W, "skipped", "create"), run("10:01", W, "success", "", "create")]).exercised, "yes");
+  assert.equal(P.reenrolmentExercised([run("10:01", W, "success", "", "create")]).verdict, "NOT PROVEN", "first webhook already after the tick");
+  assert.equal(P.reenrolmentExercised([run("10:00", W, "skipped", "create"), run("10:20", "employeePoller", "success", "", "create")]).verdict, "FAIL", "only a backup create");
+  assert.equal(P.reenrolmentExercised([run("10:00", "webhook", "skipped", "create"), run("10:01", "webhook", "success", "", "create")]).verdict, "FAIL", "\"webhook\" is not a source value");
+  assert.match(P.REENROL_READ_TEXT, /YES only when a run with source hubspotWorkflow, outcome skipped, gate create comes before/);
+  for (const f of ["./e2e-plan.mjs", "./create-test-records.mjs"]) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /source webhook|source === "webhook"/);
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(src, /NOT PROVEN REENROL \$\{row\} hs:\$\{t\.id\}: \$\{P\.REENROL_READ_TEXT\}/);
+  assert.deepEqual(P.APP_SETTING_READS.map((x) => [x.name, x.expected]), [["EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES", "10"], ["CASE_BACKUP_CREATE_WAIT_MINUTES", "10"], ["INTAKE_POLLER_SCHEDULE", "0 */5 * * * *"]]);
+  assert.equal(String(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES), P.APP_SETTING_READS[0].expected);
+  assert.equal(String(P.CASE_BACKUP_CREATE_WAIT_MINUTES), P.APP_SETTING_READS[1].expected);
+  assert.match(src, /AZ-READ \$\{s\.name\}: expected/);
+  assert.deepEqual(P.CHECKS["E5-BACKUP-CLOCK"].records, [{ set: "NJB", record: "bcba" }, { set: "NJB", record: "bt1" }]);
+  assert.deepEqual(P.CHECKS["E5-BACKUP-CLOCK"].hubspot, [{ kind: "clockRead" }]);
+  assert.match(src, /kind === "clockRead"/);
+  assert.deepEqual(P.EMPLOYEE_BACKUP_SOURCES, ["employeePoller", "dailySweep"]);
+  const poller = readFileSync(new URL("../../src/workflows/intakePollerWorkflow.mjs", import.meta.url), "utf8");
+  assert.match(poller, /pollSource: "employeePoller"/);
+  for (const f of ["./e2e-plan.mjs", "./create-test-records.mjs"]) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /App Insights must show source intakePoller or dailySweep/);
+});
+
+test("[src Change 4, Zeke 12/04] Paused and Discharged always get In-Active Client + the stage label, whatever case_status; CO-13 is the Warm row", async () => {
+  const { CASE_STAGE_LABELS } = await import("../../src/mappings/client/caseStageLabels.mjs");
+  const forced = Object.fromEntries(Object.entries(CASE_STAGE_LABELS).filter(([, v]) => v.forcesMainLabel).map(([k, v]) => [k, v.caseStatus]));
+  assert.deepEqual(forced, { ...P.STAGE_FORCED_MAIN }, "written out equal to src");
+  assert.deepEqual([P.mainLabelStatus(P.STAGES.paused, "Warm"), P.mainLabelStatus(P.STAGES.discharged, "Warm"), P.mainLabelStatus(P.STAGES.paused, "")], ["Cold", "Cold", ""]);
+  assert.equal(P.mainLabelStatus(P.STAGES.serviceReady, "Warm"), "Warm", "other stages follow case_status");
+  // CO-13 on CO-W (Warm since U1): the Paused and Discharged moves (the push also moves it back, so the rule is judged
+  // through the plan's label functions, which expected() uses).
+  const [toPaused, toDischarged] = P.flatEdits("E7-RULES-c").filter((e) => e.set === "COW" && e.record === "deal" && e.props?.dealstage?.$stage);
+  assert.deepEqual([toPaused.props.dealstage.$stage, toDischarged.props.dealstage.$stage], ["paused", "discharged"]);
+  assert.ok(P.U1("COW").deal.case_status.$caseStatus === "Warm", "CO-W is Warm at CO-13");
+  for (const [edit, label] of [[toPaused, 1052650], [toDischarged, 1052647]]) {
+    assert.match(edit.note, /In-Active Client 1121488 \+ (Paused|Discharged) 10526\d\d; Active Client 1125427 removed; warning case_status_stage_mismatch/);
+    assert.deepEqual(P.expectedStageLabels(P.STAGES[edit.props.dealstage.$stage], "Warm"), [label]);
+    assert.equal(P.mainLabelStatus(P.STAGES[edit.props.dealstage.$stage], "Warm"), "Cold", "In-Active Client");
+  }
+  // The CL3 row itself: In-Active Client, Active Client in the judged group (so holding it FAILs).
+  const row = P.expected("COW", "deal", "create", { ids: { deal: "1" } }).CL3[0];
+  assert.deepEqual(row.group, [P.LABELS.client.active, P.LABELS.client.inactive]);
+  assert.deepEqual(row.src, ["deal.case_status", "deal.dealstage"]);
 });

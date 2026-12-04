@@ -126,9 +126,10 @@ test("[BR14][3.2] the real poller path: each search result becomes one queue mes
   const caseTime = poller.minutesAgo(30);
   const btTime = poller.minutesAgo(20);
   const bcbaTime = poller.minutesAgo(10);
-  // A linked Case, an unlinked BT/RBT with Entered in CentralReach = Yes, a linked BCBA.
+  // A linked Case, a linked BT/RBT, a linked BCBA. (12/04 Zeke: an unlinked employee is no longer
+  // queued by the changed-since search; it is a backup create, employeeCreateWebhookOnly.)
   poller.hubspot.add(CASE_TYPE, "101", gated({ client_id_number: "5001", hs_lastmodifieddate: caseTime }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "201", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: btTime }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "201", gated({ employee_id: "7000", hs_lastmodifieddate: btTime }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "301", gated({ employee_id: "7001", hs_lastmodifieddate: bcbaTime }));
 
   const summary = await poller.run();
@@ -448,8 +449,10 @@ test("[BR1][3.2] an unlinked record whose Entered in CentralReach is not Yes is 
 
   // The changed-since search queues no unlinked Case, Yes or not. 12/02 Zeke: an unlinked Case
   // with Entered = Yes is a backup create only once it waited 60 minutes (caseCreateWebhookOnly).
+  // 12/04 Zeke: the same for an unlinked employee with Send to Credentialing = Yes; these changed
+  // 30 minutes ago, inside the 60-minute wait (employeeCreateWebhookOnly).
   assert.deepEqual(dealIds(poller.queues.client), []);
-  assert.deepEqual(recordIds(poller.queues.employee), ["11", "21"]);
+  assert.deepEqual(recordIds(poller.queues.employee), []);
 });
 
 test("[BR5][3.2] a linked record is queued whatever Entered in CentralReach says", async () => {
@@ -467,7 +470,7 @@ test("[BR5][3.2] a linked record is queued whatever Entered in CentralReach says
   assert.deepEqual(recordIds(poller.queues.employee), ["11", "12", "21"]);
 });
 
-test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke), linked or Entered in CentralReach equals Yes for the BCBA and BT/RBT", async () => {
+test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke) and, from 12/04 (Zeke), for the BCBA and BT/RBT too", async () => {
   const poller = setupPoller({ now: NOW });
 
   await poller.run();
@@ -485,10 +488,9 @@ test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke), link
     assert.deepEqual(branch(objectTypeId, "employee_id"), [
       { propertyName: "employee_id", operator: "HAS_PROPERTY" }
     ]);
-    assert.deepEqual(branch(objectTypeId, "send_to_credentialing"), [
-      { propertyName: "send_to_credentialing", operator: "EQ", value: "Yes" }
-    ]);
-    assert.equal(poller.hubspot.requestsFor(objectTypeId)[0].body.filterGroups.length, 2);
+    // 12/04 Zeke: no Send to Credentialing = Yes group; the backup create search is its own.
+    assert.deepEqual(branch(objectTypeId, "send_to_credentialing"), []);
+    assert.equal(poller.hubspot.requestsFor(objectTypeId)[0].body.filterGroups.length, 1);
   }
 });
 
@@ -509,15 +511,17 @@ test("[BR14][3.2] no linked recheck, dedupe entry or lookback is left: one searc
   for (const request of poller.hubspot.requests) {
     assert.equal(filtersOf(request, "hs_lastmodifieddate").every(Boolean), true);
   }
-  // The lease is released; what stays is one checkpoint per entity, and the Case's backup create
-  // checkpoint (12/02 Zeke).
+  // The lease is released; what stays is one checkpoint per entity, and one backup create
+  // checkpoint per entity (Case 12/02 Zeke, employees 12/04 Zeke).
   const stored = Array.from(poller.container.docs.values());
-  assert.deepEqual(stored.map((doc) => doc.pk), Array(4).fill("poller:checkpoint"));
+  assert.deepEqual(stored.map((doc) => doc.pk), Array(6).fill("poller:checkpoint"));
   assert.deepEqual(
     stored.map((doc) => doc.id).sort(),
     [
       `${SANDBOX_PORTAL}:bcba`,
+      `${SANDBOX_PORTAL}:bcba-backup-create`,
       `${SANDBOX_PORTAL}:bt_rbt`,
+      `${SANDBOX_PORTAL}:bt_rbt-backup-create`,
       `${SANDBOX_PORTAL}:client`,
       `${SANDBOX_PORTAL}:client-backup-create`
     ]
@@ -600,7 +604,8 @@ test("[BR14][3.3] a failed BT/RBT search still runs the BCBA search", async () =
 
   const summary = await poller.run();
 
-  assert.equal(summary.errorsCount, 1);
+  // The BT/RBT changed-since search and its backup create search (12/04) both fail.
+  assert.equal(summary.errorsCount, 2);
   assert.deepEqual(dealIds(poller.queues.client), ["1"]);
   assert.deepEqual(recordIds(poller.queues.employee), ["21"]);
 });
@@ -652,8 +657,8 @@ test("[BR4][3.4] with the record gate set, every poller search carries \"the gat
   poller.hubspot.add(CASE_TYPE, "1", { [GATE]: "true", client_id_number: "5001", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "3", { [GATE]: "false", enter_in_central_reach: "Yes", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { [GATE]: "true", send_to_credentialing: "Yes", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { [GATE]: "true", employee_id: "7000", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { employee_id: "7004", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", { [GATE]: "true", employee_id: "7001", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [GATE]: "false", employee_id: "7002", hs_lastmodifieddate: recent });
 
@@ -676,7 +681,7 @@ test("[BR4][3.4] with the gate set to none, no poller search carries a gate filt
   const poller = setupPoller({ config, now: NOW });
   const recent = poller.minutesAgo(30);
   poller.hubspot.add(CASE_TYPE, "1", { client_id_number: "5001", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { send_to_credentialing: "Yes", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { employee_id: "7000", hs_lastmodifieddate: recent });
 
   await poller.run();
 

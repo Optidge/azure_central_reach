@@ -26,6 +26,8 @@ import {
   changedNamesFromHashes,
   fieldHashes,
   hashMappedState,
+  BACKUP_CREATE_NOT_DUE,
+  hubspotTimeMs,
   isBackupPathSource,
   isStateClientUnavailable,
   keepOmittedFieldHashes,
@@ -118,23 +120,15 @@ const DECIDED_CODES = Object.freeze({
 const WAITING_CODES = new Set(["SYNC_IN_PROGRESS", "CR_CREATE_PENDING"]);
 
 // 12/02 Zeke: the skip reason of a backup create (poller or sweep) whose waiting time is not over.
-export const BACKUP_CREATE_NOT_DUE = "backup_create_not_due";
-
-// A HubSpot datetime: an ISO string or epoch milliseconds. NaN when blank or unreadable.
-function timeOf(value) {
-  const text = String(value ?? "").trim();
-  if (!text) {
-    return NaN;
-  }
-  return /^\d+$/.test(text) ? Number(text) : Date.parse(text);
-}
+// Defined in src/lib/mappedState.mjs (shared with the employee worker from 12/04).
+export { BACKUP_CREATE_NOT_DUE };
 
 // 12/02 Zeke: a backup create is due when the Case's clock is at least waitMs old. The clock is
 // the clock property when it holds a readable time, else hs_lastmodifieddate (a Case the stamping
 // workflow never stamped). No readable clock: not due.
 export function caseBackupCreateIsDue({ properties, clockProperty, waitMs, nowMs }) {
-  const stampMs = clockProperty ? timeOf(properties?.[clockProperty]) : NaN;
-  const clockMs = Number.isFinite(stampMs) ? stampMs : timeOf(properties?.hs_lastmodifieddate);
+  const stampMs = clockProperty ? hubspotTimeMs(properties?.[clockProperty]) : NaN;
+  const clockMs = Number.isFinite(stampMs) ? stampMs : hubspotTimeMs(properties?.hs_lastmodifieddate);
   return Number.isFinite(clockMs) && nowMs - clockMs >= waitMs;
 }
 
