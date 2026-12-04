@@ -300,7 +300,10 @@ const MIRRORS = {
 // Mapped properties U1 leaves alone, with the spec's reason.
 const NOT_IN_U1 = new Set(["workday_id" /* E4-WD */, "active_cases_count", "staffing_status" /* 10.2 */, "case_status" /* conditional, $caseStatus */,
   ...P.COORDINATOR_PROPERTIES, ...P.CREDENTIAL_PROPERTIES /* payor workflow */]);
-const U1_EXCEPTIONS = { "deal.location": "10.2: the Guardian state is not moved (NYW only: U-48)", "deal.service__stateregion_2": "10.2: not moved (NYW only: C24-F)" };
+// Q-054 (2026-12-02): hubspot_owner_id is now a mapped property (the Care Coordinator source); the
+// plan moves the owner on NYW only (10.4 items 1 and 2).
+const U1_EXCEPTIONS = { "deal.location": "10.2: the Guardian state is not moved (NYW only: U-48)", "deal.service__stateregion_2": "10.2: not moved (NYW only: C24-F)",
+  "deal.hubspot_owner_id": "10.4: the owner is moved on NYW only (U-49)", "bcba.hubspot_owner_id": "10.4: the owner is moved on NYW only (B11-4)" };
 
 test("[E2E spec 4, 10.2, 10.4] U1 changes every mapped property exactly once on the W sets", () => {
   for (const s of P.W_SETS) {

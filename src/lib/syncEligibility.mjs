@@ -2,6 +2,7 @@ import {
   CASE_ENTRY_PROPERTY,
   CASE_EXCLUDED_STAGE_IDS,
   EMPLOYEE_ENTRY_PROPERTY,
+  EMPLOYEE_ENTRY_YES_VALUE,
   ENTRY_YES_VALUE,
   TEST_RECORD_PROPERTY
 } from "../constants/hubspot.mjs";
@@ -22,8 +23,9 @@ export function caseEntryIsYes(value) {
     .includes(ENTRY_YES_VALUE);
 }
 
+// The employee create signal: send_to_credentialing (EMPLOYEE_ENTRY_PROPERTY) is exactly Yes.
 export function employeeEntryIsYes(value) {
-  return String(value ?? "").trim() === ENTRY_YES_VALUE;
+  return String(value ?? "").trim() === EMPLOYEE_ENTRY_YES_VALUE;
 }
 
 export function isTestRecord(value) {

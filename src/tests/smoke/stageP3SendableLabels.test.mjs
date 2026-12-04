@@ -6,6 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   CENTRAL_REACH_CLIENT_LABELS,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS,
   CENTRAL_REACH_CLIENT_STAFFING_LABELS,
   CENTRAL_REACH_EMPLOYEE_LABELS,
   CENTRAL_REACH_METADATA_FIELD_TYPES,
@@ -30,6 +31,22 @@ const SECTION_9_SENDABLE = {
   "97151 Services (CL4)": 1156743,
   "Staffed 97153 (CL4)": 1156746,
   "X 97153 (CL4)": 1156747,
+  // Client stage labels (12/04, caseStageLabels.mjs)
+  "Active Client IA (CL-06)": 1142656,
+  "Initial Assessment (CL-07)": 1121491,
+  "Pending IA Auth (CL-08)": 1052657,
+  "IA In Process (CL-09)": 1082206,
+  "IA Complete (CL-10)": 1132634,
+  "Pending Ongoing Auth (CL-11)": 1121490,
+  "Service Ready (CL-13)": 1132635,
+  "Restaffing- Paused (no BT) (CL-14)": 1052664,
+  "Ongoing (CL-15)": 1052646,
+  "First three days (CL-16)": 1132637,
+  "Ongoing- 2nd BT needed (CL-17)": 1132638,
+  "Restaffing-BCBA Needed (CL-18)": 1052663,
+  "Reasessment (CL-19)": 1132640,
+  "Discharged (CL-22)": 1052647,
+  "Paused (CL-24)": 1052650,
   // BCBA and BT/RBT
   "All Employees (BL8, TL4, base)": 1052618,
   "Clinical (BL8, TL4, base)": 1052643,
@@ -120,6 +137,7 @@ test("[P.3][CL4] the three retired staffing IDs are in the remove-only list, and
   assert.deepEqual(byNumber(CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS), RETIRED_STAFFING);
   const namedConstants = [
     ...Object.values(CENTRAL_REACH_CLIENT_LABELS),
+    ...Object.values(CENTRAL_REACH_CLIENT_STAGE_LABELS),
     ...Object.values(CENTRAL_REACH_EMPLOYEE_LABELS),
     ...Object.values(CENTRAL_REACH_CLIENT_STAFFING_LABELS)
   ];
@@ -131,6 +149,7 @@ test("[P.3][CL4] the three retired staffing IDs are in the remove-only list, and
 test("[P.3] every label constant a mapper can name is in the sendable list", () => {
   const namedConstants = [
     ...Object.values(CENTRAL_REACH_CLIENT_LABELS),
+    ...Object.values(CENTRAL_REACH_CLIENT_STAGE_LABELS),
     ...Object.values(CENTRAL_REACH_EMPLOYEE_LABELS),
     ...Object.values(CENTRAL_REACH_CLIENT_STAFFING_LABELS)
   ];

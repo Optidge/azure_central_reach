@@ -47,16 +47,18 @@ const supervising = (recordId, firstName, lastName, gradPermitHolder = false, su
   supervisors
 });
 
-// coordinator_export_status no_owner: the Care Coordinator is sent blank (C10, item 6), so these
-// tests see only the staff fields' warnings and omit list.
+// C10 (Q-054): the Case owner is read, so the Care Coordinator is sent and these tests see only
+// the staff fields' warnings and omit list.
+const CASE_OWNER = Object.freeze({ firstName: "Casey", lastName: "Jordan", email: "casey@example.com" });
 function mapped(staff, properties = {}) {
   return buildClientMetadata({
     deal: {
       id: "9001",
-      properties: { hs_object_id: "9001", coordinator_export_status: "no_owner", ...properties }
+      properties: { hs_object_id: "9001", ...properties }
     },
     portalId: "52311591",
-    staffNames: { ...NO_STAFF, ...staff }
+    staffNames: { ...NO_STAFF, ...staff },
+    careCoordinator: CASE_OWNER
   });
 }
 const values = (staff, properties) => mapped(staff, properties).metadataValues;

@@ -87,7 +87,7 @@ test("Hybrid minimum changes: an employee create that fails with 500 is sent onc
   });
   await assert.rejects(
     createOrUpdateEmployee({
-      payload: { externalSystemId: "1" },
+      payload: { externalSystemId: "1", dateOfBirth: "1990-10-20" },
       employeeType: "bcba",
       allowEmployeeCreate: true,
       putOnlyMode: false
@@ -185,7 +185,7 @@ test("R11: a rejected employee create reports field names and codes, never Centr
     }
   });
   const blocked = await createOrUpdateEmployee({
-    payload: { externalSystemId: "1" },
+    payload: { externalSystemId: "1", dateOfBirth: "1990-10-20" },
     employeeType: "bcba",
     allowEmployeeCreate: true,
     putOnlyMode: false
@@ -204,7 +204,7 @@ test("CentralReach 409 (record already exists) blocks the employee create instea
     }
   });
   const result = await createOrUpdateEmployee({
-    payload: { externalSystemId: "1" },
+    payload: { externalSystemId: "1", dateOfBirth: "1990-10-20" },
     employeeType: "bcba",
     allowEmployeeCreate: true,
     putOnlyMode: false
@@ -234,7 +234,7 @@ function employeeDeps(overrides = {}) {
     getState: async () => overrides.prior || null,
     getBcbaRecordById: async () => ({
       id: "2",
-      properties: { hs_object_id: "2", entered_in_centralreach: "Yes", employee_id: "", ...overrides.properties }
+      properties: { hs_object_id: "2", send_to_credentialing: "Yes", employee_id: "", ...overrides.properties }
     }),
     buildEmployeePayload: () => ({
       employeePayload: { externalSystemId: "2", firstName: "Pat", lastName: "Morgan" },

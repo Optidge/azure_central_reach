@@ -73,6 +73,8 @@ const TEMPORARY_CODES = new Set([
 ]);
 const PERMANENT_CODES = new Set([
   "CR_EXTERNAL_ID_REQUIRED",
+  // 12/04: an employee create with a blank date of birth (no placeholder); nothing was sent.
+  "CR_EMPLOYEE_DOB_REQUIRED",
   // CentralReach answered in a shape the code cannot read.
   "CR_EMPLOYEE_READ_FAILED",
   "CR_CLIENT_READ_FAILED",

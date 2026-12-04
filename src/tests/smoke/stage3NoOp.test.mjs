@@ -6,11 +6,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { MAPPING_VERSION } from "../../lib/mappedState.mjs";
-import {
-  CHECKLIST_BLANK_WORKDAY,
-  CHECKLIST_STILL_TEMPORARY,
-  WAITING_FOR_WORKDAY_ID
-} from "../../constants/syncReasons.mjs";
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import {
@@ -218,28 +213,27 @@ test("[BR14][3.7] a BCBA whose status is success and that has no change makes ze
   assertNothingWritten(count.since(start));
 });
 
-test("[BR10][3.7] a waiting BT/RBT with no change still gets its ID check, and its unchanged status is not written again", async () => {
+test("[BR10][3.7] a BT/RBT created with a blank Workday ID is success, so a run with no change makes zero CentralReach calls; one still showing the old waiting status gets its ID check and only its status is written (12/04: was waiting)", async () => {
   const { container, cr } = setup();
-  // No Workday ID: created with the HubSpot record ID as the temporary External System ID.
+  // No Workday ID: created with the HubSpot record ID as its External System ID (12/04: final).
   const record = stage3Bt({ workday_id: "" });
   const count = counters({ container, cr, record });
-  const created = await runBt(countingEmployeeDeps({ record }).deps);
-  assert.equal(record.properties.last_sync_status, "waiting");
-  assert.equal(record.properties.last_sync_error, WAITING_FOR_WORKDAY_ID);
+  await runBt(countingEmployeeDeps({ record }).deps);
+  assert.equal(record.properties.last_sync_status, "success");
+  assert.equal(record.properties.last_sync_error, "");
 
   let start = count.mark();
-  await runBt(countingEmployeeDeps({ record }).deps);
-  let done = count.since(start);
-  assert.deepEqual(done.crCalls.map((call) => call.name), [EMPLOYEE_GET]);
-  assert.equal(done.hubspotWrites.length, 0);
-  assert.equal(done.stateWrites.length, 0);
+  const result = await runBt(countingEmployeeDeps({ record }).deps);
+  assert.equal(result.operation, "noop");
+  assertNothingWritten(count.since(start));
 
-  // Staff replace the temporary ID on the CentralReach profile. Nothing changes in HubSpot, so
-  // only the ID check can see it: the status is written, and nothing is sent to CentralReach.
-  cr.employees.get(created.crContactId).externalSystemId = "WD-FROM-STAFF";
+  // A record whose HubSpot status is still the waiting text written before 12/04: the ID check
+  // runs, nothing is sent to CentralReach, and only the status is written, as success.
+  record.properties.last_sync_status = "waiting";
+  record.properties.last_sync_error = "Waiting for the Workday ID";
   start = count.mark();
   await runBt(countingEmployeeDeps({ record }).deps);
-  done = count.since(start);
+  const done = count.since(start);
   assert.deepEqual(done.crCalls.map((call) => call.name), [EMPLOYEE_GET]);
   assert.equal(done.stateWrites.length, 0);
   assert.equal(done.hubspotWrites.length, 1);
@@ -248,32 +242,32 @@ test("[BR10][3.7] a waiting BT/RBT with no change still gets its ID check, and i
   assert.equal(done.hubspotWrites[0].last_sync_error, "");
 });
 
-test("[BR10][3.7] an error BT/RBT whose updates continue does not send an unchanged update again", async () => {
+test("[BR10][3.7] a ticked BT/RBT with a blank Workday ID is success with the update sent, and an unchanged run sends nothing again (12/04: was the checklist error)", async () => {
   const { container, cr } = setup();
-  const record = stage3Bt({ workday_id: "" });
+  // 12/04 Zeke ("remove the checklist error"): ticked with a blank Workday ID on another ID was
+  // the error CHECKLIST_BLANK_WORKDAY with the update still sent; it is success.
+  seedEmployee(cr, "5001", "LEGACY7");
+  const record = stage3Bt({ employee_id: "5001", workday_id: "" });
   const count = counters({ container, cr, record });
   await runBt(countingEmployeeDeps({ record }).deps);
 
   // Guide appendix: "External System ID (Workday)" is stored as External System ID. Ticked while
-  // CentralReach still holds the temporary ID: error, and the update is still sent (rule 5.4).
+  // the Workday ID is blank: success, and the update is sent (rule 5.4).
   record.properties.btrbt_in_cr_checklist = "External System ID";
   let start = count.mark();
   await runBt(countingEmployeeDeps({ record }).deps);
-  let done = count.since(start);
-  assert.equal(record.properties.last_sync_status, "error");
-  assert.equal(record.properties.last_sync_error, CHECKLIST_STILL_TEMPORARY);
+  const done = count.since(start);
+  assert.equal(record.properties.last_sync_status, "success");
+  assert.equal(record.properties.last_sync_error, "");
   assert.equal(done.crWrites.some((call) => call.name === "PUT /contacts/employee/{id}"), true);
 
   start = count.mark();
   const again = await runBt(countingEmployeeDeps({ record }).deps);
-  done = count.since(start);
   assert.equal(again.operation, "noop");
-  assert.deepEqual(done.crCalls.map((call) => call.name), [EMPLOYEE_GET]);
-  assert.equal(done.hubspotWrites.length, 0);
-  assert.equal(done.stateWrites.length, 0);
+  assertNothingWritten(count.since(start));
 });
 
-test("[BR10][3.7] ticking the checklist on a success employee is a change, so the ID check runs and the status follows", async () => {
+test("[BR10][3.7] ticking the checklist on a success employee is a change, so the ID check runs and the status stays success (12/04: was the checklist error)", async () => {
   const { container, cr } = setup();
   // CentralReach holds an ID that is not the temporary one; HubSpot has no Workday ID.
   seedEmployee(cr, "5001", "LEGACY7");
@@ -288,8 +282,8 @@ test("[BR10][3.7] ticking the checklist on a success employee is a change, so th
   const done = count.since(start);
 
   assert.equal(done.crCalls.some((call) => call.name === EMPLOYEE_GET), true);
-  assert.equal(record.properties.last_sync_status, "error");
-  assert.equal(record.properties.last_sync_error, CHECKLIST_BLANK_WORKDAY);
+  assert.equal(record.properties.last_sync_status, "success");
+  assert.equal(record.properties.last_sync_error, "");
 });
 
 test("[BR13][3.7] a BT/RBT with no change whose HubSpot record does not hold the CR ID gets the ID and the link written", async () => {

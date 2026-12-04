@@ -94,7 +94,7 @@ test("[BR4][3.12] gateProperties: the record gate, when set, is on both paths, a
 
 for (const [kind, eligibility, entry] of [
   ["Case", caseSyncEligibility, { enter_in_central_reach: "Yes", dealstage: "1" }],
-  ["employee", employeeSyncEligibility, { entered_in_centralreach: "Yes" }]
+  ["employee", employeeSyncEligibility, { send_to_credentialing: "Yes" }]
 ]) {
   test(`[BR4][3.12] ${kind}: CR ID blank is allowed only with the creates box, CR ID filled only with the updates box, and a skip names its gate`, () => {
     for (const hubspotHasCrId of [false, true]) {
@@ -143,7 +143,7 @@ function expectedEligible(mode, { hubspotHasCrId, record, creates, updates }) {
 
 for (const [kind, eligibility, entry] of [
   ["Case", caseSyncEligibility, { enter_in_central_reach: "Yes", dealstage: "1" }],
-  ["employee", employeeSyncEligibility, { entered_in_centralreach: "Yes" }]
+  ["employee", employeeSyncEligibility, { send_to_credentialing: "Yes" }]
 ]) {
   for (const [mode, sync] of GATE_MODES) {
     test(`[BR4][3.12] ${kind}, ${mode}: eligible only when every gate of the record's path is true; otherwise a record_gate skip that names the path`, () => {
@@ -630,8 +630,8 @@ test("[BR4][3.4] with two gates, the poller's linked group carries only the upda
   poller.hubspot.add(CASE_TYPE, "3", { enter_in_central_reach: "Yes", [CREATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "4", { enter_in_central_reach: "Yes", [UPDATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", { employee_id: "7001", [UPDATES]: "true", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { entered_in_centralreach: "Yes", [UPDATES]: "true", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", { entered_in_centralreach: "Yes", [CREATES]: "true", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", [UPDATES]: "true", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", { send_to_credentialing: "Yes", [CREATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { employee_id: "7002", [GATE]: "true", hs_lastmodifieddate: recent });
 
   await poller.run();
@@ -700,9 +700,9 @@ test("[BR4][3.4] with the record gate and two path settings, the poller's linked
   add(CASE_TYPE, "8", { enter_in_central_reach: "Yes", [GATE]: "true", [UPDATES]: "true" });
   add(SANDBOX_BT_TYPE, "11", { employee_id: "7001", [GATE]: "true", [UPDATES]: "true" });
   add(SANDBOX_BT_TYPE, "12", { employee_id: "7002", [UPDATES]: "true" });
-  add(SANDBOX_BT_TYPE, "13", { entered_in_centralreach: "Yes", [GATE]: "false", [CREATES]: "true" });
-  add(SANDBOX_BCBA_TYPE, "21", { entered_in_centralreach: "Yes", [GATE]: "true", [CREATES]: "true" });
-  add(SANDBOX_BCBA_TYPE, "22", { entered_in_centralreach: "Yes", [CREATES]: "true" });
+  add(SANDBOX_BT_TYPE, "13", { send_to_credentialing: "Yes", [GATE]: "false", [CREATES]: "true" });
+  add(SANDBOX_BCBA_TYPE, "21", { send_to_credentialing: "Yes", [GATE]: "true", [CREATES]: "true" });
+  add(SANDBOX_BCBA_TYPE, "22", { send_to_credentialing: "Yes", [CREATES]: "true" });
   add(SANDBOX_BCBA_TYPE, "23", { employee_id: "7003", [GATE]: "true", [CREATES]: "true" });
 
   await poller.run();

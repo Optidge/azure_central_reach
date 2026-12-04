@@ -4,8 +4,9 @@
 // plain text (EMP §1). The code converts the typed text to the date CentralReach gets in
 // `dateOfBirth` (YYYY-MM-DD). Owner: "Make the code transform the format into a date format
 // that's correct for central reach." US people: a date with the year last is month/day/year.
-// Unreadable text ends the run as `error` with no CentralReach call; blank stays blank, and a
-// create sends the placeholder 2000-01-01. The BT/RBT `date_of_birth` is text too and uses the same
+// Unreadable text ends the run as `error` with no CentralReach call; blank stays blank, and from
+// 12/04 a create with a blank date is a missing required field (no placeholder). The BT/RBT
+// `date_of_birth` is text too and uses the same
 // reader (item 16, T2). The Case dates are HubSpot date pickers and stay on the strict `readDate`.
 // Only HubSpot is faked; the mapper, the worker and centralReachClient.mjs (fake HTTP adapter) are
 // real. No live call.
@@ -192,17 +193,19 @@ test("[B5][1.4] date_of_birth typed as M/D/YYYY converts to YYYY-MM-DD", () => {
   }
 });
 
-test("[B5][1.4] a new BCBA with a blank date_of_birth is created with the placeholder date of birth 2000-01-01 (decision 23)", async () => {
+// 12/04 (replaces decision 23, the create placeholder 2000-01-01): a blank date_of_birth on a create
+// is a missing required field, error before the POST, not retried.
+test("[B5][1.4] 12/04: a new BCBA with a blank date_of_birth is not created: error \"Missing required field: date_of_birth\" with no POST", async () => {
   const { cr } = setup();
   const record = stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "" });
   const result = await runBcba(record);
-  assert.equal(result.status, "success");
-  const post = cr.calls.filter((call) => call.name === EMPLOYEE_POST).at(-1);
-  assert.ok(post, "the create was sent");
-  assert.equal(post.body.dateOfBirth, "2000-01-01");
+  assert.equal(result.status, "error");
+  assert.equal(record.properties.last_sync_error, "Missing required field: date_of_birth");
+  assert.equal(cr.count(EMPLOYEE_POST), 0);
+  assert.deepEqual(cr.writes(), []);
 });
 
-test("[B5][1.4] a new BCBA with dob filled and date_of_birth blank is created with the placeholder 2000-01-01: dob is never read", async () => {
+test("[B5][1.4] 12/04: a new BCBA with dob filled and date_of_birth blank is not created: dob is never read", async () => {
   const { cr } = setup();
   const record = stage3Bcba({
     employee_id: "",
@@ -224,12 +227,10 @@ test("[B5][1.4] a new BCBA with dob filled and date_of_birth blank is created wi
       }
     }
   );
-  assert.equal(result.status, "success");
+  assert.equal(result.status, "error");
   assert.equal(requested.includes("dob"), false);
   assert.equal(requested.includes("date_of_birth"), true);
-  const post = cr.calls.filter((call) => call.name === EMPLOYEE_POST).at(-1);
-  assert.ok(post, "the create was sent");
-  assert.equal(post.body.dateOfBirth, "2000-01-01");
+  assert.equal(cr.count(EMPLOYEE_POST), 0);
 });
 
 test("[B5][1.4] a linked BCBA with a blank date_of_birth sends back the date CentralReach holds, never the placeholder", async () => {

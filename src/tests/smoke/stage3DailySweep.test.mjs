@@ -195,13 +195,13 @@ test("[BR10][3.5] the sweep also queues an unlinked employee whose status is wai
   const poller = setupPoller({ now: EIGHT });
   poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", last_sync_status: "waiting" }));
   poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", last_sync_status: "error" }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ entered_in_centralreach: "Yes", last_sync_status: "waiting" }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ entered_in_centralreach: "Yes", last_sync_status: "error" }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ entered_in_centralreach: "Yes", last_sync_status: "success" }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "14", gated({ entered_in_centralreach: "Yes" }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_credentialing: "Yes", last_sync_status: "waiting" }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ send_to_credentialing: "Yes", last_sync_status: "error" }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ send_to_credentialing: "Yes", last_sync_status: "success" }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "14", gated({ send_to_credentialing: "Yes" }));
   // Linked and waiting (the temporary External System ID): queued once, not twice.
   poller.hubspot.add(SANDBOX_BT_TYPE, "15", gated({ employee_id: "7001", last_sync_status: "waiting" }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ entered_in_centralreach: "Yes", last_sync_status: "waiting" }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ send_to_credentialing: "Yes", last_sync_status: "waiting" }));
 
   const sweep = await runAt(poller, EIGHT);
 
@@ -268,7 +268,7 @@ test("[BR4][3.5] with the gate set to none, the sweep queues linked records only
   poller.hubspot.add(CASE_TYPE, "1", { client_id_number: "5001", hs_lastmodifieddate: OLD });
   poller.hubspot.add(CASE_TYPE, "2", { enter_in_central_reach: "Yes", last_sync_status: "waiting", hs_lastmodifieddate: OLD });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", { employee_id: "7001", hs_lastmodifieddate: OLD });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { entered_in_centralreach: "Yes", last_sync_status: "waiting", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", last_sync_status: "waiting", hs_lastmodifieddate: OLD });
 
   const sweep = await runAt(poller, EIGHT);
 

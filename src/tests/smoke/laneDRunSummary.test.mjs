@@ -20,7 +20,7 @@ import { CASE_EXCLUDED_STAGE_IDS } from "../../constants/hubspot.mjs";
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { caseDeps, caseStaff, logged, refused, roleRow, ROLE_TYPE } from "./laneDFakes.mjs";
 import { safeLog } from "../../lib/safeLog.mjs";
-import { httpError, timeoutError, workflowConfig } from "./stage2Fakes.mjs";
+import { fakeOwners, httpError, timeoutError, workflowConfig } from "./stage2Fakes.mjs";
 import {
   fakeLabelSender,
   linkedCase,
@@ -69,20 +69,29 @@ function distinctiveCase(properties = {}) {
     street_address: DISTINCT.street,
     guardian_first_name: DISTINCT.guardian,
     policy_holder_name: DISTINCT.policyHolder,
-    care_coordinator_first_name: DISTINCT.careCoordinatorFirst,
-    care_coordinator_last_name: DISTINCT.careCoordinatorLast,
-    care_coordinator_email: DISTINCT.careCoordinatorEmail,
-    coordinator_export_status: "ready",
+    // C10 (Q-054): the Care Coordinator is the Case owner, answered by the owners fake below.
+    hubspot_owner_id: DISTINCT_OWNER_ID,
     severity_level_clinical: "Level 2",
     ...properties
   };
 }
 
+const DISTINCT_OWNER_ID = "7101";
+
+// The staff fakes, and the owners fake that answers the Case owner with the distinct names.
 function staffWithDistinctNames() {
-  return caseStaff({
+  const staff = caseStaff({
     bcbaRows: [roleRow("301", ROLE_TYPE.ia)],
     names: { 301: { first_name: DISTINCT.staff, last_name: "Haverford" } }
   });
+  staff.deps.getOwnerById = fakeOwners({
+    [DISTINCT_OWNER_ID]: {
+      firstName: DISTINCT.careCoordinatorFirst,
+      lastName: DISTINCT.careCoordinatorLast,
+      email: DISTINCT.careCoordinatorEmail
+    }
+  }).getOwnerById;
+  return staff;
 }
 
 function summariesOf(logs) {

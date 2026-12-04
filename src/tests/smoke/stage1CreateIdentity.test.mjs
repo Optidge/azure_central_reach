@@ -16,7 +16,6 @@ import { validateEmployeePayload } from "../../mappings/employees/validateEmploy
 import { buildClientPayload } from "../../mappings/client/buildClientPayload.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
-import { CHECKLIST_STILL_TEMPORARY, REPLACE_TEMPORARY_ID } from "../../constants/syncReasons.mjs";
 import { hubspotAnswer } from "./stage2Fakes.mjs";
 import {
   buildEmployeePayloadForContactId,
@@ -80,7 +79,7 @@ function employeeRecord(employeeType, properties) {
     id,
     properties: {
       hs_object_id: id,
-      entered_in_centralreach: "Yes",
+      send_to_credentialing: "Yes",
       employee_id: "",
       first_name: "Alex",
       last_name: "Rivera",
@@ -104,6 +103,7 @@ function employeeHarness({
   crEmployee = { contact: { contactId: "7001", externalSystemId: "1000001", primaryEmail: "stored@example.com" } },
   findEmployeeByExternalSystemId = async () => ({ found: false, crContactId: null }),
   findHubSpotRecordsByEmployeeId = async () => [],
+  findHubSpotRecordsByWorkdayId = async () => [],
   createOrUpdateEmployee = async () => ({ operation: "create", crContactId: "7001" }),
   acquireLease = async () => true,
   hash = "hash-new",
@@ -115,6 +115,7 @@ function employeeHarness({
     stateWrites: [],
     lookups: [],
     holderSearches: [],
+    workdaySearches: [],
     leases: [],
     reads: [],
     crGets: [],
@@ -172,6 +173,10 @@ function employeeHarness({
     findHubSpotRecordsByEmployeeId: async (input) => {
       calls.holderSearches.push(input);
       return findHubSpotRecordsByEmployeeId(input);
+    },
+    findHubSpotRecordsByWorkdayId: async (input) => {
+      calls.workdaySearches.push(input);
+      return findHubSpotRecordsByWorkdayId(input);
     },
     updateClientMetadata: async (...args) => {
       calls.metadata.push(args);
@@ -416,7 +421,7 @@ test("[G17] CentralReach create rejection is not returned as blocked", async () 
     "POST /contacts/employee": () => ({ __httpError: rejection })
   });
   const result = await createOrUpdateEmployee({
-    payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera" },
+    payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera", dateOfBirth: "1990-10-20" },
     employeeType: "bt_rbt",
     allowEmployeeCreate: true,
     putOnlyMode: false
@@ -433,7 +438,7 @@ test("[G17] a 409 from CentralReach create is create_rejected and is not retried
     "POST /contacts/employee": () => ({ __httpError: httpError(409) })
   });
   const result = await createOrUpdateEmployee({
-    payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera" },
+    payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera", dateOfBirth: "1990-10-20" },
     employeeType: "bcba",
     allowEmployeeCreate: true,
     putOnlyMode: false
@@ -465,7 +470,7 @@ test("[G17] employee create turned off is waiting and the run finishes", async (
 test("[G17] createOrUpdateEmployee reports create turned off and does not write blocked", async () => {
   const cr = scriptCentralReach({});
   const result = await createOrUpdateEmployee({
-    payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera" },
+    payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera", dateOfBirth: "1990-10-20" },
     employeeType: "bcba",
     allowEmployeeCreate: false,
     putOnlyMode: false
@@ -638,19 +643,20 @@ test("[GER-REQ] the shared date reader returns the date, blank, or unreadable", 
   assert.equal(dates.readDate("not-a-date"), "unreadable");
 });
 
-test("[GER-REQ] a blank employee date of birth on create sends the placeholder", async () => {
+// 12/04 (replaces "a blank employee date of birth on create sends the placeholder"): no placeholder;
+// a blank date of birth blocks the create before the POST, as a blank client date of birth does.
+test("[GER-REQ] 12/04: a blank employee date of birth on create is a missing required field: error, no POST, not retried", async () => {
   const cr = scriptCentralReach({
     "POST /contacts/employee": () => ({ contactId: 70 })
   });
-  const { deps } = employeeHarness({
+  const { deps, calls } = employeeHarness({
     properties: { employee_id: "", date_of_birth: "", workday_id: "1000001" },
     createOrUpdateEmployee
   });
   const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bt_rbt" }, deps);
-  const post = cr.calls.find((call) => call.method === "POST" && call.url.includes("/contacts/employee"));
-  const body = JSON.parse(post.body);
-  assert.equal(body.dateOfBirth, "2000-01-01");
-  assert.equal(result.status, "success");
+  assert.equal(result.status, "error");
+  assert.equal(lastWrite(calls).last_sync_error, "Missing required field: date_of_birth");
+  assert.equal(cr.calls.some((call) => call.method === "POST"), false);
   assert.equal(cr.calls.some((call) => call.method === "PUT"), false);
 });
 
@@ -774,8 +780,10 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
     assert.equal(validateEmployeePayload(payload, { linked: false }).isValid, true);
   });
 
-  test(`[G17] a filled workday_id on a ${employeeType} create sends the Workday ID`, () => {
-    const payload = buildEmployeePayload({
+  // 12/04 Zeke (replaces "a filled workday_id on a create sends the Workday ID"): the record ID
+  // is the External System ID; the Workday ID goes to field 148668.
+  test(`[12/04] a filled workday_id on a ${employeeType} create sends the HubSpot record ID and the Workday ID to 148668`, () => {
+    const mapped = buildEmployeePayload({
       employeeType,
       config: MAP_CONFIG,
       record: {
@@ -790,8 +798,9 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
           date_of_birth: "1990-10-20"
         }
       }
-    }).employeePayload;
-    assert.equal(payload.externalSystemId, "7654321");
+    });
+    assert.equal(mapped.employeePayload.externalSystemId, "4242");
+    assert.equal(mapped.metadataValues["148668"], "7654321");
   });
 }
 
@@ -979,39 +988,54 @@ const IDENTITY_ROWS = [
     sendsUpdate: true
   },
   {
-    name: "the temporary ID while the Workday ID is blank and the checklist is not ticked",
+    // 12/04 Zeke ("remove this from the code."): the record ID is the finished External System ID
+    // and the Workday ID goes to 148668 when it is filled, so this is no longer waiting.
+    name: "the HubSpot record ID while the Workday ID is blank and the checklist is not ticked (12/04: success, was waiting)",
     crExternalSystemId: "HS1",
     workday_id: "",
     checklist: "",
-    status: "waiting",
-    reason: "Waiting for the Workday ID",
+    status: "success",
+    reason: "",
     sendsUpdate: true
   },
   {
-    name: "the temporary ID while the Workday ID is filled and the checklist is not ticked",
+    name: "the HubSpot record ID while the Workday ID is blank and the checklist is ticked (12/04: success, was waiting)",
+    crExternalSystemId: "HS1",
+    workday_id: "",
+    checklist: CHECKLIST_VALUE,
+    status: "success",
+    reason: "",
+    sendsUpdate: true
+  },
+  {
+    // Q-070 (12/04): the record ID is the External System ID of every new employee, so staff are
+    // no longer asked to replace it (was waiting, REPLACE_TEMPORARY_ID).
+    name: "the HubSpot record ID while the Workday ID is filled and the checklist is not ticked (Q-070: success, was waiting)",
     crExternalSystemId: "HS1",
     workday_id: "1000009",
     checklist: "",
-    status: "waiting",
-    reason: "Replace the temporary External System ID in CentralReach with the Workday ID, then tick the checklist.",
+    status: "success",
+    reason: "",
     sendsUpdate: true
   },
   {
-    name: "the temporary ID while the checklist is ticked",
+    // Q-070 (12/04): every new employee keeps the record ID, so this is no longer an error.
+    name: "the HubSpot record ID while the checklist is ticked (Q-070: success, was error)",
     crExternalSystemId: "HS1",
     workday_id: "1000009",
     checklist: CHECKLIST_VALUE,
-    status: "error",
-    reason: "Checklist is ticked but CentralReach still holds the temporary External System ID.",
+    status: "success",
+    reason: "",
     sendsUpdate: true
   },
   {
-    name: "a ticked checklist while the Workday ID is blank and CentralReach holds another ID",
+    // 12/04 Zeke ("remove the checklist error"): the tick never causes an error.
+    name: "a ticked checklist while the Workday ID is blank and CentralReach holds another ID (12/04: success, was error)",
     crExternalSystemId: "OTHER",
     workday_id: "",
     checklist: CHECKLIST_VALUE,
-    status: "error",
-    reason: "Checklist is ticked but the Workday ID is blank in HubSpot.",
+    status: "success",
+    reason: "",
     sendsUpdate: true
   },
   {
@@ -1087,19 +1111,18 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
       }
     });
     const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType }, deps);
-    assert.equal(result.status, "error");
-    assert.equal(
-      lastWrite(calls).last_sync_error,
-      "Checklist is ticked but CentralReach still holds the temporary External System ID."
-    );
-    assert.notEqual(lastWrite(calls).last_sync_status, "noop");
+    // Q-070 (12/04): CentralReach holding the record ID with the tick is success, not an error.
+    assert.equal(result.status, "success");
+    assert.equal(lastWrite(calls).last_sync_status, "success");
+    assert.equal(lastWrite(calls).last_sync_error, "");
   });
 }
 
 // BCBA-055, BT-152: the checklist options other than "External System ID" (production read of
 // 2026-11-24: BCBA NPI and Billing Hold NY Medicaid Label; BT/RBT Medicaid ID Claim Settings) are
-// not a tick, alone or together. Shown on a linked record whose CentralReach profile still holds
-// the temporary ID: not ticked stays waiting, ticked is the error that asks staff to replace it.
+// not a tick, alone or together. Shown on a linked record whose CentralReach profile holds another
+// ID and whose Workday ID is blank: both are success (12/04 Zeke: "remove the checklist error"; the
+// tick was the error CHECKLIST_BLANK_WORKDAY), and only a tick writes the Q-070 info line.
 const OTHER_CHECKLIST_OPTIONS = Object.freeze({
   bt_rbt: ["Medicaid ID Claim Settings"],
   bcba: ["NPI", "Billing Hold NY Medicaid Label"]
@@ -1112,25 +1135,28 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
     const runWith = async (checklist) => {
       const { deps, calls } = employeeHarness({
         employeeType,
-        properties: { employee_id: "7001", workday_id: "1000009", [checklistProperty]: checklist },
+        properties: { employee_id: "7001", workday_id: "", [checklistProperty]: checklist },
         crEmployee: {
-          contact: { contactId: "7001", externalSystemId: "HS1", primaryEmail: "stored@example.com" }
+          contact: { contactId: "7001", externalSystemId: "OTHER", primaryEmail: "stored@example.com" }
         }
       });
+      const messages = [];
+      deps.safeLog = (level, message) => messages.push(message);
       const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType }, deps);
-      return { status: result.status, reason: lastWrite(calls).last_sync_error };
+      return {
+        status: result.status,
+        reason: lastWrite(calls).last_sync_error,
+        q070: messages.some((message) => message.includes("(Q-070)"))
+      };
     };
 
     for (const checklist of [...others, others.join(";")]) {
-      assert.deepEqual(
-        await runWith(checklist),
-        { status: "waiting", reason: REPLACE_TEMPORARY_ID },
-        checklist
-      );
+      assert.deepEqual(await runWith(checklist), { status: "success", reason: "", q070: false }, checklist);
     }
     assert.deepEqual(await runWith([...others, CHECKLIST_VALUE].join(";")), {
-      status: "error",
-      reason: CHECKLIST_STILL_TEMPORARY
+      status: "success",
+      reason: "",
+      q070: true
     });
   });
 }
@@ -1343,7 +1369,9 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
     );
   });
 
-  test(`[G17] a linked ${employeeType} with no External System ID in CentralReach sends a filled workday_id`, async () => {
+  // 12/04 Zeke (replaces "... sends a filled workday_id"): an update never sets an External
+  // System ID, not the Workday ID and not the record ID.
+  test(`[12/04] a linked ${employeeType} with no External System ID in CentralReach and a filled workday_id sends no ID`, async () => {
     const { deps, calls } = employeeHarness({
       employeeType,
       properties: { employee_id: "7001", workday_id: "1000007" },
@@ -1351,7 +1379,7 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
     });
     const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType }, deps);
     assert.equal(result.status, "success");
-    assert.equal(calls.upserts[0].payload.externalSystemId, "1000007");
+    assert.equal(Object.hasOwn(calls.upserts[0].payload, "externalSystemId"), false);
   });
 
   test(`[G17] a linked ${employeeType} whose CentralReach ID is another value, with a blank workday_id and no tick, is success`, async () => {

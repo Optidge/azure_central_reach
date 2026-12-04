@@ -4,11 +4,10 @@ import { CR_CALL_KINDS } from "./syncRunSummary.mjs";
 import { unreadableAnswerError } from "./unreadableAnswer.mjs";
 import {
   CENTRAL_REACH_METADATA_FIELD_TYPES,
-  CENTRAL_REACH_SENDABLE_LABEL_IDS,
-  EMPLOYEE_CREATE_DEFAULT_DATE_OF_BIRTH
+  CENTRAL_REACH_SENDABLE_LABEL_IDS
 } from "../constants/centralReach.mjs";
 import { HUBSPOT_EMPLOYEE_TYPES } from "../constants/hubspot.mjs";
-import { EMPLOYEE_CREATE_TURNED_OFF } from "../constants/syncReasons.mjs";
+import { EMPLOYEE_CREATE_TURNED_OFF, missingRequiredField } from "../constants/syncReasons.mjs";
 import {
   CLIENT_CORE_FIELDS,
   clientCoreReadKey,
@@ -619,17 +618,15 @@ export function buildEmployeePayloadForContactId(payload, existingEmployee = {})
   const existingExternalSystemId = readCrExternalSystemId(existingEmployee);
   const existingPrimaryEmail = readCrPrimaryEmail(existingEmployee);
 
-  // Central Reach rejects an update whose External System ID differs from the stored one (400,
-  // tested 2026-11-16). The stored id is always sent; HubSpot's Workday ID is used only when CR
-  // holds none.
-  const ownExternalSystemId = String(nextPayload.externalSystemId ?? "").trim();
+  // An update never sets or changes an External System ID (12/04 Zeke, D-2026-12-04-27; Central
+  // Reach also rejects a changed one, 400, tested 2026-11-16). The stored id is sent back as it
+  // is; when CentralReach holds none, the key is left out (updateBodyFromRead never carries a
+  // blank one), so nothing is set.
   const keepExistingExternalSystemId = Boolean(existingExternalSystemId);
-  const externalSystemIdMismatch =
-    keepExistingExternalSystemId &&
-    ownExternalSystemId !== "" &&
-    ownExternalSystemId !== String(existingExternalSystemId).trim();
   if (keepExistingExternalSystemId) {
     nextPayload.externalSystemId = existingExternalSystemId;
+  } else {
+    delete nextPayload.externalSystemId;
   }
   // Row 1.10 (owner's decision 2026-11-21): a filled HubSpot primary email is sent like any other
   // mapped field. A blank one never clears CentralReach's primary email: the stored email is sent
@@ -643,7 +640,6 @@ export function buildEmployeePayloadForContactId(payload, existingEmployee = {})
   return {
     payload: nextPayload,
     preservedExternalSystemId: keepExistingExternalSystemId,
-    externalSystemIdMismatch,
     preservedPrimaryEmail: keepExistingPrimaryEmail,
     crExternalSystemId: existingExternalSystemId
   };
@@ -724,6 +720,16 @@ async function updateEmployeeByContactId(contactId, payload, heldContact, onCall
   };
 }
 
+// Permanent (src/lib/retry.mjs): retrying cannot fill the date. The reason names the field only.
+const EMPLOYEE_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
+
+function employeeDateOfBirthRequiredError() {
+  const error = new Error("CentralReach employee create needs a date of birth");
+  error.code = "CR_EMPLOYEE_DOB_REQUIRED";
+  error.syncReason = missingRequiredField(EMPLOYEE_DATE_OF_BIRTH_PROPERTY);
+  return error;
+}
+
 async function createEmployee(payload, workStates, onCall) {
   const createPayload = { ...payload };
   const contactForm = getEmployeeContactForm(payload?.employeeType, workStates);
@@ -733,10 +739,13 @@ async function createEmployee(payload, workStates, onCall) {
   if (contactForm) {
     createPayload.ContactForm = contactForm;
   }
-  // Create only: an update never sends the placeholder, so it cannot replace a real date in CR.
-  const usedDefaultDateOfBirth = String(createPayload.dateOfBirth ?? "").trim() === "";
-  if (usedDefaultDateOfBirth) {
-    createPayload.dateOfBirth = EMPLOYEE_CREATE_DEFAULT_DATE_OF_BIRTH;
+  // 12/04 (Danny: no placeholder; Zeke: "Assume moving forward, any employees in HubSpot that are
+  // not in CentralReach will have a date of birth value."): the create sends the real date only.
+  // A blank one is an explicit error before the POST. Blank -> error is the team's proposal on
+  // Zeke's assumption, not his words. The worker's validator stops it earlier
+  // (validateEmployeePayload); this guard keeps a direct call just as safe.
+  if (String(createPayload.dateOfBirth ?? "").trim() === "") {
+    throw employeeDateOfBirthRequiredError();
   }
 
   let response;
@@ -758,8 +767,7 @@ async function createEmployee(payload, workStates, onCall) {
 
   return {
     operation: "create",
-    crContactId,
-    usedDefaultDateOfBirth
+    crContactId
   };
 }
 

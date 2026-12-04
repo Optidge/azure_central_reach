@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import { buildClientPayload } from "../../mappings/client/buildClientPayload.mjs";
 import { buildEmployeePayload } from "../../mappings/employees/buildEmployeePayload.mjs";
 import { CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS } from "../../constants/centralReach.mjs";
-import { WAITING_FOR_WORKDAY_ID } from "../../constants/syncReasons.mjs";
 import { employeeSyncEligibility } from "../../lib/syncEligibility.mjs";
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
@@ -129,7 +128,7 @@ test("[BR7][1] a blank or false test_record does not skip the record", async () 
 for (const entered of ["Yes - Generic", "No- Made Inactive"]) {
   test(`[BR12][1] a linked BT/RBT in "${entered}" keeps getting field updates, and nothing deactivates them`, async () => {
     const { cr } = setup();
-    const record = linkedBt(cr, { entered_in_centralreach: entered, first_name: "Alex" });
+    const record = linkedBt(cr, { send_to_credentialing: entered, first_name: "Alex" });
     assert.equal((await runBt(record)).status, "success");
     record.properties.first_name = "Alexander";
     const result = await runBt(record);
@@ -191,7 +190,7 @@ test("[BR5][1] every BCBA and BT/RBT pipeline stage is eligible, linked or unlin
   for (const stageId of [...Object.values(BCBA_STAGE_IDS), ...Object.values(BT_RBT_STAGE_IDS)]) {
     for (const linked of [true, false]) {
       const decision = employeeSyncEligibility({
-        properties: { hs_pipeline_stage: stageId, entered_in_centralreach: "Yes" },
+        properties: { hs_pipeline_stage: stageId, send_to_credentialing: "Yes" },
         linked,
         hubspotHasCrId: linked
       });
@@ -277,9 +276,10 @@ for (const [stageName, stageId] of [
   });
 }
 
-// --- BR10 with TL3: a waiting record still gets its label changes (LBL-075) ---
+// --- BR10 with TL3: a record holding the record ID with a blank Workday ID still gets its label
+// changes (LBL-075). 12/04 Zeke: that record is success, no longer waiting. ---
 
-test("[BR10][TL3][BR19] a waiting BT/RBT (CentralReach holds the temporary ID) whose type changes from BT to RBT still gets one label POST: RBT NY replaces Behavior Technician NY, and the status stays waiting", async () => {
+test("[BR10][TL3][BR19] a BT/RBT whose CentralReach profile holds the record ID and whose Workday ID is blank, and whose type changes from BT to RBT, gets one label POST: RBT NY replaces Behavior Technician NY, and the status stays success", async () => {
   const BT_NY = 1052630;
   const RBT_NY = 1052631;
   const { container, cr } = setup();
@@ -290,13 +290,13 @@ test("[BR10][TL3][BR19] a waiting BT/RBT (CentralReach holds the temporary ID) w
     bt_rbt_type: "BT",
     location: "New York"
   });
-  const runWaiting = () =>
+  const runLinked = () =>
     runEmployeeSyncWorkflow(
       { recordId: "HS1", employeeType: "bt_rbt", source: "hubspotWorkflow" },
       { ...employeeWorkflowDeps({ record }), labelReadBackDelayMs: 0 }
     );
-  const first = await runWaiting();
-  assert.equal(first.status, "waiting");
+  const first = await runLinked();
+  assert.equal(first.status, "success");
   assert.equal(cr.labels.get("5001").includes(BT_NY), true);
 
   // The edit comes later than the 150-second hold of the first POST (decision 59).
@@ -304,10 +304,10 @@ test("[BR10][TL3][BR19] a waiting BT/RBT (CentralReach holds the temporary ID) w
   link.lastLabelPost = { ...link.lastLabelPost, postedAt: new Date(Date.now() - 600_000).toISOString() };
   record.properties.bt_rbt_type = "RBT";
   const posts = cr.count("POST /contacts/{id}/labels");
-  const second = await runWaiting();
+  const second = await runLinked();
 
-  assert.equal(second.status, "waiting");
-  assert.equal(record.properties.last_sync_error, WAITING_FOR_WORKDAY_ID);
+  assert.equal(second.status, "success");
+  assert.equal(record.properties.last_sync_error, "");
   assert.equal(cr.count("POST /contacts/{id}/labels"), posts + 1);
   assert.equal(cr.labels.get("5001").includes(RBT_NY), true);
   assert.equal(cr.labels.get("5001").includes(BT_NY), false);

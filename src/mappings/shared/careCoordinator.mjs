@@ -1,79 +1,69 @@
-// O-17: the Care Coordinator, one rule for both objects (Zeke 2026-11-25, batch 3 item 11, 11.a,
-// 11.b and A). The Case sends it to Client Meta 138851 (C10), the BCBA to Employee Meta 140495
-// (B11). Both read the same three fields Zeke's coordinator workflows keep on the record, and the
-// status those workflows set. The integration trusts `ready` and reads no owner, no owners API, no
-// Team Member, no care_coordinator_name and no coordinator_export_source_snapshot.
-//   ready      first name, last name, email, one per line ("\n" only). Each part is trimmed and
-//              its inner whitespace (line breaks too) becomes one space. A blank part is skipped,
-//              never an empty line. All three blank: as not ready.
-//   no_owner   blank (null): clears only a value the integration wrote.
-//   any other status, or blank: left out (not sent, not cleared, saved hash kept, row 3.18), with
-//              the warning care_coordinator_not_ready. It names the status, never a name or email.
-export const COORDINATOR_STATUS_PROPERTY = "coordinator_export_status";
-
-// The HubSpot properties the rule reads, in line order, then the status. Both objects map all four.
-export const CARE_COORDINATOR_PROPERTIES = Object.freeze([
-  "care_coordinator_first_name",
-  "care_coordinator_last_name",
-  "care_coordinator_email",
-  COORDINATOR_STATUS_PROPERTY
-]);
+// O-17: the Care Coordinator, one rule for both objects. The Case sends it to Client Meta 138851
+// (C10), the BCBA to Employee Meta 140495 (B11). A BT/RBT has no Care Coordinator field.
+// Source (Zeke 2026-12-02, Q-054): the record owner, `hubspot_owner_id`, read through the HubSpot
+// owners API (getOwnerById in src/lib/hubspotClient.mjs). The worker reads the owner and passes
+// it in; this mapper calls no API. The workflow-set coordinator properties are no longer read.
+//   owner found  first name, last name, email, one per line ("\n" only). Each part is trimmed and
+//                its inner whitespace (line breaks too) becomes one space. A blank part is
+//                skipped, never an empty line. All three blank: left out, as "not read" below.
+//   no owner     (null: a blank hubspot_owner_id, an owner the owners API does not find (404), or
+//                a deactivated / archived owner) blank: clears only a value the integration wrote,
+//                as the old no_owner status did. Zeke 12/04 (Q-069, D-2026-12-04-24): "the care
+//                coordinator needs to reflect what is in HubSpot"; "For deactivated owners, clear
+//                the deactivated person's name" (he wrote "in HubSpot"; read as the CentralReach
+//                field, put back to him).
+//   not read     (undefined) or an owner whose three parts are all blank: left out (not sent, not
+//                cleared, saved hash kept, row 3.18), with the warning care_coordinator_not_ready.
+//                It names the reason, never a name or email. A failed owner read (401/403, 429,
+//                5xx, a bad answer) never gets here: the worker's run fails first, so it never
+//                clears the field.
+export const CARE_COORDINATOR_OWNER_PROPERTY = "hubspot_owner_id";
 
 // LF only, never CRLF (open point CC-1: whether CentralReach keeps it in an `input` field).
 export const COORDINATOR_LINE_SEPARATOR = "\n";
 
-const LINE_PROPERTIES = CARE_COORDINATOR_PROPERTIES.slice(0, 3);
+// The owner fields, in line order (the owners API answer, as getOwnerById returns it).
+const OWNER_LINE_FIELDS = Object.freeze(["firstName", "lastName", "email"]);
 
-// The options of coordinator_export_status (CF §1.1). Only these are named in the warning.
-const COORDINATOR_STATUSES = Object.freeze([
-  "refreshing",
-  "ready",
-  "no_owner",
-  "missing_match",
-  "duplicate_match",
-  "inactive",
-  "incomplete",
-  "error"
-]);
+// The reasons the warning may name.
+export const COORDINATOR_NOT_READY_REASONS = Object.freeze({
+  NOT_READ: "owner_not_read",
+  OWNER_INCOMPLETE: "owner_incomplete"
+});
 
 const OMIT = Object.freeze({ omit: true });
 
-function trimmedOrNull(value) {
+// Trimmed, every run of whitespace one space, so no part carries its own line break. null if blank.
+function singleSpacedOrNull(value) {
   if (value === undefined || value === null) {
     return null;
   }
-  return String(value).trim() || null;
+  return String(value).trim().replace(/\s+/g, " ") || null;
 }
 
-// Trimmed, every run of whitespace one space, so no part carries its own line break. null if blank.
-function singleSpacedOrNull(value) {
-  return trimmedOrNull(value)?.replace(/\s+/g, " ") ?? null;
-}
-
-function coordinatorNotReady(status) {
-  const named = status === null ? "blank" : COORDINATOR_STATUSES.includes(status) ? status : "unknown";
+function coordinatorNotReady(reason) {
   return {
     ...OMIT,
     warning: {
       code: "care_coordinator_not_ready",
-      property: COORDINATOR_STATUS_PROPERTY,
-      status: named,
-      message: `The Care Coordinator is not ready (status ${named}); the field is not sent.`
+      property: CARE_COORDINATOR_OWNER_PROPERTY,
+      status: reason,
+      message: `The Care Coordinator is not ready (${reason}); the field is not sent.`
     }
   };
 }
 
-// Returns { value }, { value: null } or { omit: true, warning }.
-export function careCoordinatorValue(properties) {
-  // TODO (Q-054, Zeke 12/02): read the Care Coordinator from the record owner association instead of the workflow-set coordinator properties. Left as is for now; open with United Care / Danny.
-  // Compared case-sensitively, as stored.
-  const status = trimmedOrNull(properties?.[COORDINATOR_STATUS_PROPERTY]);
-  if (status === "no_owner") {
+// owner: { firstName, lastName, email } from getOwnerById, null (no owner, not found, archived),
+// or undefined (not read). Returns { value }, { value: null } or { omit: true, warning }.
+export function careCoordinatorValue(owner) {
+  if (owner === null) {
     return { value: null };
   }
-  if (status !== "ready") {
-    return coordinatorNotReady(status);
+  if (!owner) {
+    return coordinatorNotReady(COORDINATOR_NOT_READY_REASONS.NOT_READ);
   }
-  const lines = LINE_PROPERTIES.map((name) => singleSpacedOrNull(properties[name])).filter(Boolean);
-  return lines.length ? { value: lines.join(COORDINATOR_LINE_SEPARATOR) } : coordinatorNotReady(status);
+  const lines = OWNER_LINE_FIELDS.map((name) => singleSpacedOrNull(owner[name])).filter(Boolean);
+  return lines.length
+    ? { value: lines.join(COORDINATOR_LINE_SEPARATOR) }
+    : coordinatorNotReady(COORDINATOR_NOT_READY_REASONS.OWNER_INCOMPLETE);
 }

@@ -338,19 +338,20 @@ for (const type of TYPES) {
     assert.deepEqual(meta.writeback, { written: false, status: null });
   });
 
-  test(`[BR15][3.20] ${name}: a create with the temporary ID logs waiting with its code`, async () => {
+  // 12/04 Zeke: a create with a blank Workday ID is success (it logged waiting WAITING_FOR_WORKDAY_ID).
+  test(`[BR15][3.20] ${name}: a create with a blank Workday ID logs success with no reason code`, async () => {
     const { cr } = setup();
     const record = type.record({ employee_id: "", workday_id: "" });
     const logs = [];
     const result = await run(type, record, { logs });
 
-    assert.equal(result.status, "waiting");
+    assert.equal(result.status, "success");
     const { meta } = onlyLine(logs);
-    assert.equal(meta.outcome, "waiting");
-    assert.equal(meta.reasonCode, "WAITING_FOR_WORKDAY_ID");
+    assert.equal(meta.outcome, "success");
+    assert.equal(meta.reasonCode, null);
     assert.equal(meta.operation, "create");
     assert.deepEqual(meta.crCalls, requestLog(cr, 0, { notFoundLookups: true }));
-    assert.deepEqual(meta.writeback, { written: true, status: "waiting" });
+    assert.deepEqual(meta.writeback, { written: true, status: "success" });
   });
 
   test(`[BR15][3.20] ${name}: create turned off logs waiting and sends no create`, async () => {

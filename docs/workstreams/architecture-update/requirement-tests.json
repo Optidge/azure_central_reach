@@ -18,8 +18,8 @@
   "[G17] a linked Case found under a different CentralReach ID is an error and writes nothing to CentralReach": ["BR8"],
   "[GBR] the Case ID mismatch error keeps the saved field hashes": ["BR8"],
 
-  "BT/RBT sends workday_id, not the HubSpot record id": ["BR11"],
-  "BCBA sends workday_id, not the HubSpot record id": ["BR11"],
+  "[12/04] BT/RBT sends the HubSpot record id on a create, even with a filled workday_id": ["T2"],
+  "[12/04] BCBA sends the HubSpot record id on a create, even with a filled workday_id": ["B2"],
   "[G17] a Workday ID whose CentralReach employee is already on another HubSpot record is an error": ["BR11"],
   "[2.3b] a pending Workday ID whose CentralReach employee another HubSpot record holds is an error, not a link": ["BR11"],
   "[G17] two runs with one Workday ID started together create one employee": ["BR11"],
@@ -47,12 +47,12 @@
 
   "[GER-REQ] a malformed employee email on create is an error and the reason has no value": ["B4"],
 
-  "[GER-REQ] a blank employee date of birth on create sends the placeholder": ["B5"],
+  "[GER-REQ] 12/04: a blank employee date of birth on create is a missing required field: error, no POST, not retried": ["B5"],
   "[GER-REQ] a blank employee date of birth on update sends back the date CentralReach holds": ["B5"],
   "[GER-REQ] a blank employee date of birth on update sends no update when the CentralReach read does not hold the key": ["B5"],
   "[GER-REQ] a missing employee date_of_birth property is an error": ["B5"],
   "[GER-REQ] an unreadable employee date of birth is an error and is not sent as blank": ["B5"],
-  "a create with a blank date of birth sends 2000-01-01 and reports it": ["B5"],
+  "[12/04] a create with a blank date of birth throws CR_EMPLOYEE_DOB_REQUIRED (permanent) and sends nothing": ["B5"],
   "a create with a date of birth sends that date": ["B5"],
 
   "sends active_cases_count to metadata field 147882": ["T7"],

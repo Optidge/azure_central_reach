@@ -706,6 +706,7 @@ const OUTSIDE_CALLS = [
   "updateDealProperties",
   "writeEmployeeWriteback",
   "findHubSpotRecordsByEmployeeId",
+  "findHubSpotRecordsByWorkdayId",
   "searchObjectPage",
   "createOrUpdateClient",
   "findClientByExternalSystemId",

@@ -8,9 +8,15 @@ function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value ?? "").trim());
 }
 
-// linked: an update checks names only. A create also checks the primary email.
-// emailField is the HubSpot property name that supplied primaryEmail.
-export function validateEmployeePayload(payload, { linked = false, emailField = "email" } = {}) {
+// linked: an update checks names only. A create also checks the primary email and, from 12/04,
+// the date of birth (no placeholder; mirrors the client create, validateClientPayload). Blank ->
+// error is the team's proposal on Zeke's assumption ("Assume moving forward, any employees in
+// HubSpot that are not in CentralReach will have a date of birth value."), not his words.
+// emailField and dateOfBirthField are the HubSpot property names that supplied the values.
+export function validateEmployeePayload(
+  payload,
+  { linked = false, emailField = "email", dateOfBirthField = "date_of_birth" } = {}
+) {
   if (!payload || typeof payload !== "object") {
     return { isValid: false, missing: [], errors: ["Payload must be an object"] };
   }
@@ -26,6 +32,9 @@ export function validateEmployeePayload(payload, { linked = false, emailField = 
     const email = String(payload.primaryEmail ?? "").trim();
     if (!email || !isValidEmail(email)) {
       missing.push(emailField);
+    }
+    if (blank(payload.dateOfBirth)) {
+      missing.push(dateOfBirthField);
     }
   }
 

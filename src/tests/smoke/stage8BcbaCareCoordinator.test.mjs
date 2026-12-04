@@ -1,5 +1,5 @@
-// B11 (O-17, Zeke 2026-11-25, batch 3 item 11, 11.b and A): the BCBA Care Coordinator, Employee
-// Meta 140495, through the real employee worker. Spec: A4.4, A4.5 and A4.7 items 10 to 15 of
+// B11 (O-17, Zeke 2026-11-25, batch 3 item 11, 11.b and A; Q-054, Zeke 2026-12-02: the source is
+// the record owner): the BCBA Care Coordinator, Employee Meta 140495, through the real employee worker. Spec: A4.4, A4.5 and A4.7 items 10 to 15 of
 // docs/workstreams/architecture-update/batch3-verification-2026-11-25.md. The rule itself is
 // shared with the Case (careCoordinatorMapping.test.mjs).
 // Only HubSpot is faked. The mapper, the hash, cosmosState.mjs (in-memory container) and
@@ -8,15 +8,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS } from "../../constants/centralReach.mjs";
 import { HUBSPOT_EMPLOYEE_TYPES } from "../../constants/hubspot.mjs";
-import { CARE_COORDINATOR_PROPERTIES } from "../../mappings/shared/careCoordinator.mjs";
+import { ownersReadRefusedError } from "../../lib/hubspotClient.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
-import { employeeWorkflowDeps, hubspotAnswer } from "./stage2Fakes.mjs";
+import { employeeWorkflowDeps, fakeOwners, httpError, hubspotAnswer } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
   METADATA_DELETE,
   METADATA_PUT,
   counters,
   linkedBcba,
+  linkedBt,
   setup,
   stage3Bcba
 } from "./stage3WorkerFakes.mjs";
@@ -25,17 +26,22 @@ const FIELD = CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_CARE_COORDINATOR;
 const EMAIL = "ann.lee@example.com";
 const THREE_LINES = `Ann\nLee\n${EMAIL}`;
 
-const coordinator = (status, first = "Ann", last = "Lee", email = EMAIL) => ({
-  care_coordinator_first_name: first,
-  care_coordinator_last_name: last,
-  care_coordinator_email: email,
-  coordinator_export_status: status
+// Q-054 (Zeke 2026-12-02): the Care Coordinator is the BCBA owner. The owners API fake answers
+// these owner IDs; any other ID answers null, as a 404 or an archived owner does.
+const OWNERS = Object.freeze({
+  101: { firstName: "Ann", lastName: "Lee", email: EMAIL },
+  102: { firstName: "Riley", lastName: "Chen", email: "riley.chen@example.com" },
+  103: { firstName: " ", lastName: "", email: null },
+  201: { firstName: "Old", lastName: "One", email: EMAIL },
+  202: { firstName: "New", lastName: "Two", email: EMAIL }
 });
+const NOT_FOUND = "199";
+const ownedBy = (ownerId) => ({ hubspot_owner_id: ownerId });
 
-function runBcba(record, { logs = [], extra = {} } = {}) {
+function runBcba(record, { logs = [], extra = {}, owners = fakeOwners(OWNERS) } = {}) {
   return runEmployeeSyncWorkflow(
     { recordId: record.properties.hs_object_id, employeeType: HUBSPOT_EMPLOYEE_TYPES.BCBA },
-    { ...employeeWorkflowDeps({ record, logs }), ...extra }
+    { ...employeeWorkflowDeps({ record, logs }), getOwnerById: owners.getOwnerById, ...extra }
   );
 }
 
@@ -44,10 +50,10 @@ function fieldCalls(crCalls, name) {
 }
 
 // The CentralReach calls one run makes, and its result.
-async function runCounted({ container, cr, record, logs, extra }) {
+async function runCounted({ container, cr, record, logs, extra, owners }) {
   const count = counters({ container, cr, record });
   const start = count.mark();
-  const result = await runBcba(record, { logs, extra });
+  const result = await runBcba(record, { logs, extra, owners });
   const done = count.since(start);
   return { result, puts: fieldCalls(done.crCalls, METADATA_PUT), deletes: fieldCalls(done.crCalls, METADATA_DELETE), done };
 }
@@ -70,21 +76,24 @@ function changedOnConfirmRead(record, change) {
 
 const isStale = (error) => error?.code === "SYNC_STALE";
 
-test("[B11] a linked BCBA whose Care Coordinator is ready sends 140495 as first name, last name and email, one per line", async () => {
+test("[B11] a linked BCBA with an owner sends 140495 as the owner's first name, last name and email, one per line; the owners API is called with the record's owner ID", async () => {
   const { container, cr } = setup();
-  const record = linkedBcba(cr, coordinator("ready"));
-  const { result, puts, deletes } = await runCounted({ container, cr, record });
+  const record = linkedBcba(cr, ownedBy("101"));
+  const owners = fakeOwners(OWNERS);
+  const { result, puts, deletes } = await runCounted({ container, cr, record, owners });
 
   assert.equal(result.status, "success");
   assert.equal(puts.length, 1);
   assert.deepEqual(puts[0].body, { inputValue: THREE_LINES });
   assert.equal(deletes.length, 0);
   assert.ok(savedHash(container));
+  // The first read and the confirm read each resolve the owner of their own answer.
+  assert.deepEqual(owners.calls, ["101", "101"]);
 });
 
-test("[B11] a new BCBA created with a ready Care Coordinator gets 140495 too", async () => {
+test("[B11] a new BCBA created with an owner gets 140495 too", async () => {
   const { container, cr } = setup();
-  const record = stage3Bcba({ employee_id: "", email: "pat.work@example.com", ucaba_email_address: "pat.work@example.com", ...coordinator("ready") });
+  const record = stage3Bcba({ employee_id: "", email: "pat.work@example.com", ucaba_email_address: "pat.work@example.com", ...ownedBy("101") });
   const { result, puts } = await runCounted({ container, cr, record });
 
   assert.equal(result.operation, "create");
@@ -92,99 +101,82 @@ test("[B11] a new BCBA created with a ready Care Coordinator gets 140495 too", a
   assert.deepEqual(puts[0].body, { inputValue: THREE_LINES });
 });
 
-test("[B11][3.18] ready with all three parts blank, each other status, and a blank status: 140495 left out, warning care_coordinator_not_ready, no PUT and no DELETE, the saved hash kept", async () => {
+test("[B11] an owner change on a linked BCBA sends the new Care Coordinator to 140495", async () => {
   const { container, cr } = setup();
-  const record = linkedBcba(cr, coordinator("ready"));
+  const record = linkedBcba(cr, ownedBy("101"));
+  assert.equal((await runBcba(record)).status, "success");
+
+  Object.assign(record.properties, ownedBy("102"));
+  const { result, puts } = await runCounted({ container, cr, record });
+  assert.equal(result.status, "success");
+  assert.equal(puts.length, 1);
+  assert.deepEqual(puts[0].body, { inputValue: "Riley\nChen\nriley.chen@example.com" });
+});
+
+// 12/04 Zeke (Q-069; replaces the Q-054 interim "left out, no PUT, no DELETE"): a removed or
+// deactivated owner clears 140495; an owner with all three parts blank is still left out.
+test("[B11][3.18] 12/04: after a name was written, a blank owner, a removed owner (null key) and an owner the owners API does not find (404: deactivated or unknown) clear 140495 once; the run is success with no coordinator warning", async () => {
+  for (const ownerId of ["", null, NOT_FOUND]) {
+    const { container, cr } = setup();
+    const record = linkedBcba(cr, ownedBy("101"));
+    assert.equal((await runBcba(record)).status, "success");
+
+    Object.assign(record.properties, ownedBy(ownerId));
+    const logs = [];
+    const { result, puts, deletes } = await runCounted({ container, cr, record, logs });
+    const label = String(ownerId);
+    assert.equal(result.status, "success", label);
+    assert.equal(puts.length, 0, label);
+    assert.equal(deletes.length, 1, label);
+    const warning = logs.find((entry) => entry.message === "Employee mapping warnings.");
+    assert.equal((warning?.meta?.warningCodes || []).includes("care_coordinator_not_ready"), false, label);
+
+    const again = await runCounted({ container, cr, record });
+    assert.equal(again.result.status, "noop", label);
+    assert.equal(again.deletes.length, 0, label);
+  }
+});
+
+test("[B11][3.18] an owner with all three parts blank leaves 140495 out with the warning care_coordinator_not_ready: no PUT, no DELETE, the saved hash kept, the run not failed", async () => {
+  const { container, cr } = setup();
+  const record = linkedBcba(cr, ownedBy("101"));
   assert.equal((await runBcba(record)).status, "success");
   const hashAfterWrite = savedHash(container);
   assert.ok(hashAfterWrite);
 
-  const variants = [
-    [coordinator("ready", " ", "", null), "ready"],
-    ...["refreshing", "missing_match", "duplicate_match", "inactive", "incomplete", "error"].map((status) => [
-      coordinator(status, "Riley", "Chen", "riley.chen@example.com"),
-      status
-    ]),
-    [coordinator(null, "Riley"), "blank"],
-    [coordinator("Riley Chen"), "unknown"]
-  ];
-  for (const [properties, status] of variants) {
-    Object.assign(record.properties, properties);
-    const logs = [];
-    const { result, puts, deletes } = await runCounted({ container, cr, record, logs });
-    const label = status;
-    // Nothing else changed and 140495 is left out, so the run is a noop.
-    assert.equal(result.status, "noop", label);
-    assert.equal(puts.length, 0, label);
-    assert.equal(deletes.length, 0, label);
-    assert.equal(savedHash(container), hashAfterWrite, label);
-    const warning = logs.find((entry) => entry.message === "Employee mapping warnings.");
-    assert.deepEqual(warning?.meta?.warningCodes, ["care_coordinator_not_ready"], label);
-    assert.equal(/Riley|Chen|example\.com/.test(JSON.stringify(logs)), false, label);
-  }
-});
-
-test("[B11] a BCBA whose Care Coordinator was never written and is not ready sends nothing to 140495", async () => {
-  const { container, cr } = setup();
-  const record = linkedBcba(cr, coordinator("missing_match"));
-  const { result, puts, deletes } = await runCounted({ container, cr, record });
-
-  assert.equal(result.status, "success");
+  Object.assign(record.properties, ownedBy("103"));
+  const logs = [];
+  const { result, puts, deletes } = await runCounted({ container, cr, record, logs });
+  // Nothing else changed and 140495 is left out, so the run is a noop.
+  assert.equal(result.status, "noop");
   assert.equal(puts.length, 0);
   assert.equal(deletes.length, 0);
-  assert.equal(savedHash(container), undefined);
-});
-
-test("[B11] no_owner after a value was written clears 140495 (DELETE)", async () => {
-  const { container, cr } = setup();
-  const record = linkedBcba(cr, coordinator("ready"));
-  assert.equal((await runBcba(record)).status, "success");
-
-  record.properties.coordinator_export_status = "no_owner";
-  const { result, puts, deletes } = await runCounted({ container, cr, record });
-  assert.equal(result.status, "success");
-  assert.equal(deletes.length, 1);
-  assert.equal(puts.length, 0);
-});
-
-test("[B11] no_owner with no saved copy of 140495 sends no PUT and no DELETE, so a value entered in CentralReach stays", async () => {
-  const { container, cr } = setup();
-  const record = linkedBcba(cr, coordinator("missing_match"));
-  assert.equal((await runBcba(record)).status, "success");
-
-  record.properties.coordinator_export_status = "no_owner";
-  const { result, puts, deletes } = await runCounted({ container, cr, record });
-  assert.equal(result.status, "success");
-  assert.equal(puts.length, 0);
-  assert.equal(deletes.length, 0);
-});
-
-test("[B11][3.18] not ready after a value was written: no write, no clear, hash kept; a later no_owner still clears", async () => {
-  const { container, cr } = setup();
-  const record = linkedBcba(cr, coordinator("ready"));
-  assert.equal((await runBcba(record)).status, "success");
-  const hashAfterWrite = savedHash(container);
-
-  Object.assign(record.properties, coordinator("refreshing", null, null, null));
-  const notReady = await runCounted({ container, cr, record });
-  assert.equal(notReady.result.status, "noop");
-  assert.equal(notReady.puts.length + notReady.deletes.length, 0);
   assert.equal(savedHash(container), hashAfterWrite);
-
-  record.properties.coordinator_export_status = "no_owner";
-  const cleared = await runCounted({ container, cr, record });
-  assert.equal(cleared.result.status, "success");
-  assert.equal(cleared.deletes.length, 1);
+  const warning = logs.find((entry) => entry.message === "Employee mapping warnings.");
+  assert.deepEqual(warning?.meta?.warningCodes, ["care_coordinator_not_ready"]);
+  assert.equal(/Ann|Lee|example\.com/.test(JSON.stringify(logs)), false);
 });
 
-test("[B11] a status that turns ready, or stops being ready, between the first read and the confirm read ends the run SYNC_STALE", async () => {
+test("[B11] a BCBA whose Care Coordinator was never written and that has no owner sends nothing to 140495", async () => {
+  const { container, cr } = setup();
+  const record = linkedBcba(cr, ownedBy(""));
+  const { result, puts, deletes } = await runCounted({ container, cr, record });
+
+  assert.equal(result.status, "success");
+  // 12/04: no owner is a blank, but a blank clears only what the integration wrote: nothing here.
+  assert.equal(puts.length, 0);
+  assert.equal(deletes.length, 0);
+});
+
+test("[B11] an owner that changes, or is removed, between the first read and the confirm read ends the run SYNC_STALE", async () => {
   for (const [first, confirm] of [
-    ["missing_match", "ready"],
-    ["ready", "refreshing"]
+    ["", "101"],
+    ["101", "102"],
+    ["101", ""]
   ]) {
     const { cr } = setup();
-    const record = linkedBcba(cr, coordinator(first));
-    const reader = changedOnConfirmRead(record, { coordinator_export_status: confirm });
+    const record = linkedBcba(cr, ownedBy(first));
+    const reader = changedOnConfirmRead(record, ownedBy(confirm));
     await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: reader } }), isStale, `${first} -> ${confirm}`);
   }
 });
@@ -193,83 +185,144 @@ test("[B11] a status that turns ready, or stops being ready, between the first r
 // not finish clean, an omitted 140495 keeps the unsettled hash, not the last clean one.
 const lastSent = (cr) => fieldCalls(cr.calls, METADATA_PUT).at(-1)?.body?.inputValue;
 const putCount = (cr) => fieldCalls(cr.calls, METADATA_PUT).length;
-const deleteCount = (cr) => fieldCalls(cr.calls, METADATA_DELETE).length;
-const OLD_ONE = coordinator("ready", "Old", "One");
-const NEW_TWO = coordinator("ready", "New", "Two");
 
-test("[B11][3.18] clean \"Old One\"; a stale run sends \"New Two\"; a refreshing run ends clean: a later ready \"Old One\" is sent again", async () => {
+test("[B11][3.18] clean \"Old One\"; a stale run sends \"New Two\"; a run with no owner ends clean: a later \"Old One\" is sent again", async () => {
   const { cr } = setup();
-  const record = linkedBcba(cr, OLD_ONE);
+  const record = linkedBcba(cr, ownedBy("201"));
   assert.equal((await runBcba(record)).status, "success");
 
-  Object.assign(record.properties, NEW_TWO);
-  const refreshing = changedOnConfirmRead(record, { coordinator_export_status: "refreshing" });
-  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: refreshing } }), isStale);
+  Object.assign(record.properties, ownedBy("202"));
+  const removed = changedOnConfirmRead(record, ownedBy(""));
+  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: removed } }), isStale);
   assert.equal(lastSent(cr), `New\nTwo\n${EMAIL}`);
 
-  Object.assign(record.properties, OLD_ONE, { coordinator_export_status: "refreshing" });
+  Object.assign(record.properties, ownedBy(""));
   assert.equal((await runBcba(record)).status, "success");
   const putsBefore = putCount(cr);
 
-  // Ready with the old value: CentralReach may still hold "New Two", so the value is sent.
-  record.properties.coordinator_export_status = "ready";
+  // The old owner again: CentralReach may still hold "New Two", so the value is sent.
+  Object.assign(record.properties, ownedBy("201"));
   assert.equal((await runBcba(record)).status, "success");
   assert.equal(putCount(cr), putsBefore + 1);
   assert.equal(lastSent(cr), `Old\nOne\n${EMAIL}`);
 });
 
-test("[B11][3.18] a value first written by a run that then went stale is still cleared by a later no_owner, after a not-ready run in between", async () => {
+test("[B11][3.18] clean \"Old One\"; a stale run with no owner (140495 cleared from 12/04), then a stale run that sends \"New Two\", then a run with no owner that ends clean: a later \"Old One\" is sent again", async () => {
   const { cr } = setup();
-  const record = linkedBcba(cr, coordinator("ready", "A", "B"));
-  const notReady = changedOnConfirmRead(record, { coordinator_export_status: "missing_match" });
-  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: notReady } }), isStale);
-  assert.equal(lastSent(cr), `A\nB\n${EMAIL}`);
-
-  record.properties.coordinator_export_status = "missing_match";
+  const record = linkedBcba(cr, ownedBy("201"));
   assert.equal((await runBcba(record)).status, "success");
 
-  record.properties.coordinator_export_status = "no_owner";
-  assert.equal((await runBcba(record)).status, "success");
-  assert.equal(deleteCount(cr), 1);
-});
+  // Another field changed while the BCBA had no owner; the confirm read finds the owner back.
+  Object.assign(record.properties, ownedBy(""), { medicaid_id__ny: "NY1" });
+  const ownerBack = changedOnConfirmRead(record, ownedBy("201"));
+  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: ownerBack } }), isStale);
 
-test("[B11][3.18] clean \"Old One\"; a stale run with 140495 omitted, then a stale run that sends \"New Two\", then a refreshing run that ends clean: a later ready \"Old One\" is sent again", async () => {
-  const { cr } = setup();
-  const record = linkedBcba(cr, OLD_ONE);
-  assert.equal((await runBcba(record)).status, "success");
-
-  // Another field changed while the coordinator was refreshing; the confirm read turns ready.
-  Object.assign(record.properties, { coordinator_export_status: "refreshing", medicaid_id__ny: "NY1" });
-  const turnsReady = changedOnConfirmRead(record, { coordinator_export_status: "ready" });
-  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: turnsReady } }), isStale);
-
-  Object.assign(record.properties, NEW_TWO);
-  const refreshing = changedOnConfirmRead(record, { coordinator_export_status: "refreshing" });
-  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: refreshing } }), isStale);
+  Object.assign(record.properties, ownedBy("202"));
+  const removed = changedOnConfirmRead(record, ownedBy(""));
+  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: removed } }), isStale);
   assert.equal(lastSent(cr), `New\nTwo\n${EMAIL}`);
 
-  Object.assign(record.properties, OLD_ONE, { coordinator_export_status: "refreshing" });
+  Object.assign(record.properties, ownedBy(""));
   assert.equal((await runBcba(record)).status, "success");
   const putsBefore = putCount(cr);
 
-  record.properties.coordinator_export_status = "ready";
+  Object.assign(record.properties, ownedBy("201"));
   assert.equal((await runBcba(record)).status, "success");
   assert.equal(putCount(cr), putsBefore + 1);
   assert.equal(lastSent(cr), `Old\nOne\n${EMAIL}`);
 });
 
-test("[B11][4.18] an answer without any one of the four Care Coordinator keys is a failed read: error, no CentralReach call", async () => {
-  for (const property of CARE_COORDINATOR_PROPERTIES) {
-    const { container, cr } = setup();
-    const record = linkedBcba(cr, coordinator("ready"));
-    const reader = async (_id, _type, names) => {
-      const answer = hubspotAnswer(record.read(), names);
-      delete answer.properties[property];
-      return answer;
-    };
-    const { result, done } = await runCounted({ container, cr, record, extra: { getBcbaRecordById: reader } });
-    assert.equal(result.status, "error", property);
-    assert.deepEqual(done.crCalls, [], property);
-    assert.equal(record.properties.last_sync_error, `Missing from the HubSpot answer: ${property}`, property);
-  }
+test("[B11][4.18] an answer without the hubspot_owner_id key is a failed read: error, no owners call, no CentralReach call", async () => {
+  const { container, cr } = setup();
+  const record = linkedBcba(cr, ownedBy("101"));
+  const owners = fakeOwners(OWNERS);
+  const reader = async (_id, _type, names) => {
+    const answer = hubspotAnswer(record.read(), names);
+    delete answer.properties.hubspot_owner_id;
+    return answer;
+  };
+  const { result, done } = await runCounted({ container, cr, record, owners, extra: { getBcbaRecordById: reader } });
+  assert.equal(result.status, "error");
+  assert.deepEqual(done.crCalls, []);
+  assert.deepEqual(owners.calls, []);
+  assert.equal(record.properties.last_sync_error, "Missing from the HubSpot answer: hubspot_owner_id");
+});
+
+test("[B11] a refused owners read (403, scope crm.objects.owners.read missing) fails the run with HUBSPOT_READ_FAILED and an error log naming the scope; it is never read as no owner and nothing is sent to CentralReach", async () => {
+  const { container, cr } = setup();
+  const record = linkedBcba(cr, ownedBy("101"));
+  const logs = [];
+  const owners = {
+    getOwnerById: async () => {
+      throw ownersReadRefusedError(403);
+    }
+  };
+  const count = counters({ container, cr, record });
+  const start = count.mark();
+  await assert.rejects(runBcba(record, { logs, owners }), (error) => error.code === "HUBSPOT_READ_FAILED");
+  assert.deepEqual(count.since(start).crCalls, []);
+  const refused = logs.find((entry) => entry.level === "error" && entry.message.includes("crm.objects.owners.read"));
+  assert.ok(refused, "the refused owners read is logged as an error naming the scope");
+  assert.equal(refused.meta.requiredScope, "crm.objects.owners.read");
+  assert.equal(refused.meta.status, 403);
+});
+
+test("[B11] a BT/RBT run never calls the owners API", async () => {
+  const { cr } = setup();
+  const owners = fakeOwners(OWNERS);
+  const record = linkedBt(cr, ownedBy("101"));
+  const result = await runEmployeeSyncWorkflow(
+    { recordId: record.properties.hs_object_id, employeeType: HUBSPOT_EMPLOYEE_TYPES.BT_RBT },
+    { ...employeeWorkflowDeps({ record }), getOwnerById: owners.getOwnerById }
+  );
+  assert.equal(result.status, "success");
+  assert.deepEqual(owners.calls, []);
+});
+
+// --- 12/04 review fix pass (case review item 5) ---
+
+test("[B11][12/04] a BCBA create with no owner sends nothing to 140495: no PUT and no clear", async () => {
+  const { container, cr } = setup();
+  const record = stage3Bcba({
+    employee_id: "",
+    email: "pat.work@example.com",
+    ucaba_email_address: "pat.work@example.com",
+    ...ownedBy("")
+  });
+  const { result, puts, deletes } = await runCounted({ container, cr, record });
+  assert.equal(result.operation, "create");
+  assert.equal(puts.length, 0);
+  assert.equal(deletes.length, 0);
+});
+
+test("[B11][12/04] a 400 from the owners API ends the BCBA run as a permanent error: no clear, no write to 140495", async () => {
+  const { container, cr } = setup();
+  const record = linkedBcba(cr, ownedBy("101"));
+  assert.equal((await runBcba(record)).status, "success");
+  Object.assign(record.properties, ownedBy("102"));
+  const rejected = Object.assign(httpError(400), { provider: "hubspot" });
+  const owners = { getOwnerById: async () => { throw rejected; } };
+  const { result, puts, deletes, done } = await runCounted({ container, cr, record, owners });
+  assert.equal(result.status, "error");
+  assert.equal(puts.length, 0);
+  assert.equal(deletes.length, 0);
+  assert.deepEqual(done.crWrites, []);
+});
+
+// HEAD scenario "first written by a run that then went stale is still cleared by a later
+// no_owner", in its 12/04 form.
+test("[B11][3.18][12/04] a name first sent by a run that then went stale is cleared by a later run with no owner", async () => {
+  const { container, cr } = setup();
+  const record = linkedBcba(cr, ownedBy(""));
+  assert.equal((await runBcba(record)).status, "success");
+
+  Object.assign(record.properties, ownedBy("101"));
+  const reader = changedOnConfirmRead(record, ownedBy(""));
+  await assert.rejects(runBcba(record, { extra: { getBcbaRecordById: reader } }), isStale);
+  assert.equal(lastSent(cr), THREE_LINES);
+
+  Object.assign(record.properties, ownedBy(""));
+  const { result, deletes } = await runCounted({ container, cr, record });
+  assert.equal(result.status, "success");
+  assert.equal(deletes.length, 1);
 });

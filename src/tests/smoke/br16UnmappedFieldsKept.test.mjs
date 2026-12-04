@@ -945,15 +945,17 @@ test("[BR16][3.13][C2][C8] skip rule: a Case line 2 blank in HubSpot while the c
   assert.equal(cr.clients.get("2001").addressLine2, "Suite 12");
 });
 
-test("[BR16][3.13][B3][T2] skip rule: CentralReach holding a blank External System ID (\"\") with a Workday ID to set is not a match: the PUT is sent with the Workday ID", async () => {
+// 12/04 Zeke (replaces "... with a Workday ID to set is not a match: the PUT is sent with the
+// Workday ID"): an update never sets an External System ID, so a blank one is no reason for a PUT.
+test("[BR16][3.13][B3][T2] skip rule: CentralReach holding a blank External System ID (\"\") is left blank: with nothing else to change no PUT is sent", async () => {
   for (const type of EMPLOYEE_TYPES) {
     const { cr } = setup();
     const record = type.record();
     seedEmployeeAsMapped(cr, type, record);
     cr.employees.get(type.contactId).externalSystemId = "";
     assert.equal((await runEmployee(type, record)).status, "success", type.name);
-    assert.equal(cr.count(EMPLOYEE_PUT), 1, type.name);
-    assert.equal(lastBody(cr, EMPLOYEE_PUT).externalSystemId, type.workdayId, type.name);
+    assert.equal(cr.count(EMPLOYEE_PUT), 0, type.name);
+    assert.equal(cr.employees.get(type.contactId).externalSystemId, "", type.name);
   }
 });
 
@@ -986,7 +988,7 @@ test("[BR16][3.13][C2] skip rule: a Case name that differs from the client read 
 // Review finding 5: what updateBodyFromRead never sends back.
 // ---------------------------------------------------------------------------------------------
 
-test("[BR16][3.13][B3][T2] a BCBA and a BT/RBT read holding a blank External System ID (\"\") and a contact form: neither is sent back; the ID goes only when the Workday ID sets it", async () => {
+test("[BR16][3.13][B3][T2] a BCBA and a BT/RBT read holding a blank External System ID (\"\") and a contact form: neither is sent back; 12/04: no ID is set, whether or not the Workday ID is filled", async () => {
   for (const type of EMPLOYEE_TYPES) {
     for (const workdayId of ["", type.workdayId]) {
       const label = `${type.name}, Workday ID ${workdayId ? "filled" : "blank"}`;
@@ -1006,11 +1008,7 @@ test("[BR16][3.13][B3][T2] a BCBA and a BT/RBT read holding a blank External Sys
         [],
         label
       );
-      if (workdayId) {
-        assert.equal(body.externalSystemId, workdayId, label);
-      } else {
-        assert.equal(Object.hasOwn(body, "externalSystemId"), false, label);
-      }
+      assert.equal(Object.hasOwn(body, "externalSystemId"), false, label);
     }
   }
 });

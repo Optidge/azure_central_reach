@@ -38,6 +38,8 @@ const CASE_MAPPED = [
   "specific_home_location",
   "case_status",
   "staffing_status",
+  // 12/04 stage labels (caseStageLabels.mjs)
+  "dealstage",
   // C12 (4.15)
   "ongoing_central_reach_provider_supplier",
   // C17 (4.4), C19 (4.5), C20 (4.6), C22 (4.7), C23 (4.8)
@@ -79,6 +81,8 @@ const CASE_MAPPED = [
   "physician_name__commercial",
   "npi_number__commercial",
   "referring_provider_medicaid_id",
+  // 12/04 Danny: the state of the Medicaid ID, sent with it to field 141233
+  "referring_provider_medicaid_id_state",
   "phi_diagnosis",
   "diagnosis_other",
   "most_recent_asd_diagnosis_date_1",
@@ -88,11 +92,8 @@ const CASE_MAPPED = [
   "referral_source",
   // C36 (item 2): the "Referral - Other" text
   "referral_other",
-  // C10 (4.16; item 6: the coordinator workflow's fields; the email since O-17 11.a)
-  "care_coordinator_first_name",
-  "care_coordinator_last_name",
-  "care_coordinator_email",
-  "coordinator_export_status"
+  // C10 (4.16; Q-054, Zeke 2026-12-02: the Case owner, read through the owners API)
+  "hubspot_owner_id"
 ];
 
 test("[BR5][4.17] the Case mapped list holds exactly the HubSpot sources of the built Case requirements", () => {
@@ -173,21 +174,21 @@ test("[BR18][4.14] the five staffing-name signals are change signals only: curre
   }
 });
 
-test("[C10][4.16] the Care Coordinator's workflow fields, the email included (O-17 11.a), are mapped; care_coordinator_name, hubspot_owner_id and coordinator_export_source_snapshot are not requested (item 6)", () => {
+// The workflow-set coordinator properties no Case or BCBA run requests any more (Q-054).
+const OLD_COORDINATOR_PROPERTIES = Object.freeze([
+  "care_coordinator_first_name",
+  "care_coordinator_last_name",
+  "care_coordinator_email",
+  "coordinator_export_status",
+  "care_coordinator_name",
+  "coordinator_export_source_snapshot"
+]);
+
+test("[C10][4.16] the Care Coordinator is the Case owner (Q-054): hubspot_owner_id is mapped and requested; the workflow-set coordinator properties are not requested", () => {
   const requested = caseRequestProperties();
-  for (const property of [
-    "care_coordinator_first_name",
-    "care_coordinator_last_name",
-    "care_coordinator_email",
-    "coordinator_export_status"
-  ]) {
-    assert.equal(CASE_PROPERTIES.mapped.includes(property), true, property);
-  }
-  for (const property of [
-    "care_coordinator_name",
-    "hubspot_owner_id",
-    "coordinator_export_source_snapshot"
-  ]) {
+  assert.equal(CASE_PROPERTIES.mapped.includes("hubspot_owner_id"), true);
+  assert.equal(requested.includes("hubspot_owner_id"), true);
+  for (const property of OLD_COORDINATOR_PROPERTIES) {
     assert.equal(requested.includes(property), false, property);
   }
 });
@@ -296,11 +297,8 @@ const BCBA_MAPPED = [
   "nj_insurance_labels",
   "work_status",
   "cr_billing_hold_label",
-  // B11 (O-17): the Care Coordinator, Meta 140495
-  "care_coordinator_first_name",
-  "care_coordinator_last_name",
-  "care_coordinator_email",
-  "coordinator_export_status"
+  // B11 (O-17; Q-054, Zeke 2026-12-02): the Care Coordinator, Meta 140495, is the BCBA owner
+  "hubspot_owner_id"
 ];
 
 test("[B7][5.2] the BCBA mapped list holds exactly the HubSpot sources of the built BCBA requirements", () => {
@@ -333,9 +331,9 @@ test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address:
 test("[B13][5.3] field 134444 is not a known BCBA metadata field, so no clear is sent for it", () => {
   assert.deepEqual(
     knownMetadataFieldIds(HUBSPOT_EMPLOYEE_TYPES.BCBA),
-    [138069, 126216, 138112, 138113, 138703, 140495]
+    [138069, 126216, 138112, 138113, 138703, 140495, 148668]
   );
-  assert.deepEqual(knownMetadataFieldIds(HUBSPOT_EMPLOYEE_TYPES.BT_RBT), [133819, 147882, 138703]);
+  assert.deepEqual(knownMetadataFieldIds(HUBSPOT_EMPLOYEE_TYPES.BT_RBT), [133819, 147882, 138703, 148668]);
 });
 
 test("[B6][5.1] the archived BCBA gender property is not requested; gender_new is", () => {
@@ -354,15 +352,23 @@ test("[BL6][5.6] the three credential label properties are requested and mapped 
   }
 });
 
-test("[B11][5.7] hubspot_owner_id is not requested for a BCBA: the Care Coordinator reads the coordinator workflow's fields, not the owner (O-17)", () => {
-  assert.equal(employeeRequestProperties(HUBSPOT_EMPLOYEE_TYPES.BCBA).includes("hubspot_owner_id"), false);
+test("[B11][5.7] the BCBA Care Coordinator is the record owner (Q-054): hubspot_owner_id is mapped and requested for a BCBA, not for a BT/RBT; the workflow-set coordinator properties are requested for neither", () => {
+  const bcbaRequested = employeeRequestProperties(HUBSPOT_EMPLOYEE_TYPES.BCBA);
+  const btRequested = employeeRequestProperties(HUBSPOT_EMPLOYEE_TYPES.BT_RBT);
+  assert.equal(BCBA_PROPERTIES.mapped.includes("hubspot_owner_id"), true);
+  assert.equal(bcbaRequested.includes("hubspot_owner_id"), true);
+  assert.equal(btRequested.includes("hubspot_owner_id"), false);
+  for (const property of OLD_COORDINATOR_PROPERTIES) {
+    assert.equal(bcbaRequested.includes(property), false, property);
+    assert.equal(btRequested.includes(property), false, property);
+  }
 });
 
 // --- Both employee objects ---
 
 test("[BR10][5.3] the employee mustTrigger, signalOnly and system lists are unchanged, and no property sits in two lists", () => {
-  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), ["btrbt_in_cr_checklist", "entered_in_centralreach"]);
-  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "entered_in_centralreach"]);
+  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), ["btrbt_in_cr_checklist", "send_to_credentialing"]);
+  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "send_to_credentialing"]);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
   assert.deepEqual([...BCBA_PROPERTIES.signalOnly], []);
   const shared = [

@@ -18,7 +18,12 @@ import {
   heldEmployeeContact,
   updateClientMetadata
 } from "../lib/centralReachClient.mjs";
-import { findHubSpotRecordsByEmployeeId } from "../lib/hubspotClient.mjs";
+import {
+  findHubSpotRecordsByEmployeeId,
+  findHubSpotRecordsByWorkdayId,
+  getOwnerById
+} from "../lib/hubspotClient.mjs";
+import { readCareCoordinatorOwner } from "./careCoordinatorOwner.mjs";
 import { CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS } from "../constants/centralReach.mjs";
 import {
   CHANGE_NOT_FROM_WEBHOOK,
@@ -87,25 +92,21 @@ import {
 } from "../constants/hubspot.mjs";
 import {
   ANOTHER_HUBSPOT_RECORD_LINKED,
-  CHECKLIST_BLANK_WORKDAY,
-  CHECKLIST_STILL_TEMPORARY,
   CONFLICTING_EXTERNAL_IDS,
   crIdNotDigits,
   missingPropertiesReason,
-  REPLACE_TEMPORARY_ID,
   RETRIES_USED_UP,
   unreadableDate,
   unreadableValue,
-  WAITING_FOR_WORKDAY_ID,
   WORKDAY_ALREADY_IN_CENTRALREACH,
-  WORKDAY_ID_MISMATCH,
-  WORKDAY_ID_NOT_SEVEN_DIGITS
+  WORKDAY_ID_MISMATCH
 } from "../constants/syncReasons.mjs";
 import {
+  CHECKLIST_TICKED_WORKDAY_BLANK,
+  RECORD_ID_WITH_CHECKLIST_TICKED,
   checklistTicked,
   employeeCreateLookupDecision,
-  linkedEmployeeIdentity,
-  workdayIdIsValid
+  linkedEmployeeIdentity
 } from "../lib/syncDecisions.mjs";
 import {
   SKIP_REASONS,
@@ -131,17 +132,21 @@ const DECIDED_CODES = Object.freeze({
   CONFLICTING_EXTERNAL_IDS: "CONFLICTING_EXTERNAL_IDS",
   WORKDAY_ALREADY_IN_CENTRALREACH: "WORKDAY_ALREADY_IN_CENTRALREACH",
   EMPLOYEE_CREATE_TURNED_OFF: "EMPLOYEE_CREATE_TURNED_OFF",
-  CR_CREATE_REJECTED: "CR_CREATE_REJECTED",
-  WORKDAY_ID_INVALID: "WORKDAY_ID_INVALID"
+  CR_CREATE_REJECTED: "CR_CREATE_REJECTED"
 });
 
 // Rule 5.4: the code of each identity check sentence (src/lib/syncDecisions.mjs).
 const IDENTITY_CODES = new Map([
-  [WAITING_FOR_WORKDAY_ID, "WAITING_FOR_WORKDAY_ID"],
-  [REPLACE_TEMPORARY_ID, "REPLACE_TEMPORARY_ID"],
-  [CHECKLIST_STILL_TEMPORARY, "CHECKLIST_STILL_TEMPORARY"],
-  [CHECKLIST_BLANK_WORKDAY, "CHECKLIST_BLANK_WORKDAY"],
   [WORKDAY_ID_MISMATCH, "WORKDAY_ID_MISMATCH"]
+]);
+
+// Rule 5.4 (Q-070): the info line of each checklist note.
+const Q070_NOTE_MESSAGES = new Map([
+  [
+    RECORD_ID_WITH_CHECKLIST_TICKED,
+    "CentralReach holds the HubSpot record ID as External System ID and the checklist is ticked (Q-070)."
+  ],
+  [CHECKLIST_TICKED_WORKDAY_BLANK, "The checklist is ticked and the Workday ID is blank in HubSpot (Q-070)."]
 ]);
 
 function identityCode(reason) {
@@ -316,11 +321,14 @@ export async function runEmployeeSyncWorkflow(
   const initState = dependencies.createStateClient || createStateClient;
   const fetchBtRbt = dependencies.getBtRbtRecordById || getBtRbtRecordById;
   const fetchBcba = dependencies.getBcbaRecordById || getBcbaRecordById;
+  const getOwner = dependencies.getOwnerById || getOwnerById;
   const upsertEmployee = dependencies.createOrUpdateEmployee || createOrUpdateEmployee;
   const findByExternalId =
     dependencies.findEmployeeByExternalSystemId || findEmployeeByExternalSystemId;
   const findHolders =
     dependencies.findHubSpotRecordsByEmployeeId || findHubSpotRecordsByEmployeeId;
+  const findWorkdayHolders =
+    dependencies.findHubSpotRecordsByWorkdayId || findHubSpotRecordsByWorkdayId;
   const fetchCrEmployeeById = dependencies.getEmployeeByContactId || getEmployeeByContactId;
   const preserveIdentifiers =
     dependencies.buildEmployeePayloadForContactId || buildEmployeePayloadForContactId;
@@ -640,10 +648,27 @@ export async function runEmployeeSyncWorkflow(
       });
     }
 
+    // B11 (Q-054, Zeke 2026-12-02): the BCBA Care Coordinator is the record owner, read from each
+    // record read's hubspot_owner_id. A BT/RBT has no Care Coordinator field: no owner read.
+    const careCoordinatorOf = (record) =>
+      normalizedEmployeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA
+        ? readCareCoordinatorOwner({
+            properties: record?.properties,
+            getOwner,
+            logger,
+            logFields: {
+              workflow: "employeeSync",
+              recordId: normalizedRecordId,
+              employeeType: normalizedEmployeeType,
+              invocationId: context?.invocationId || null
+            }
+          })
+        : null;
     const mapped = mapPayload({
       record: hubspotRecord,
       employeeType: normalizedEmployeeType,
-      config
+      config,
+      careCoordinator: await careCoordinatorOf(hubspotRecord)
     });
     const mappingWarnings = Array.isArray(mapped.warnings) ? mapped.warnings : [];
     if (mappingWarnings.length > 0) {
@@ -690,21 +715,14 @@ export async function runEmployeeSyncWorkflow(
       });
     }
 
-    // Item 15 (R-8, row 3.17): a filled workday_id must be exactly 7 digits. Pending final
-    // confirmation of the Workday ID format by United Care (O-8); the rule lives in workdayIdIsValid.
-    const workdayId = String(hubspotProps.workday_id ?? "").trim();
-    if (workdayId && !workdayIdIsValid(workdayId)) {
-      return await decided({
-        status: "error",
-        reason: WORKDAY_ID_NOT_SEVEN_DIGITS,
-        code: DECIDED_CODES.WORKDAY_ID_INVALID,
-        fail: true
-      });
-    }
+    // 12/04: a workday_id outside the client's format no longer stops the run (item 15 of
+    // 2026-11 did, when workday_id was the External System ID). The mapper sends it to 148668 and
+    // warns workday_id_unexpected_format (src/mappings/employees/buildEmployeePayload.mjs).
 
     const validation = validatePayload(mapped.employeePayload, {
       linked: Boolean(existingContactId),
-      emailField: mapped.emailField || "email"
+      emailField: mapped.emailField || "email",
+      dateOfBirthField: mapped.dateOfBirthField || "date_of_birth"
     });
     if (!validation.isValid) {
       return await decided({
@@ -782,7 +800,7 @@ export async function runEmployeeSyncWorkflow(
     // could not be read is named here, so it is not compared, not sent and not cleared.
     // `dependencies.omitFieldIds` is a seam for tests (lane B I-1). The list also depends on the
     // record (B11: a Care Coordinator that is not ready leaves 140495 out), so the confirm
-    // mapping builds its own from the confirm read: a status change between the two reads makes
+    // mapping builds its own from the confirm read: an owner change between the two reads makes
     // the two hashes differ and the run ends SYNC_STALE (the Case pattern, decision 66a).
     const omitFieldIdsOf = (mappedRecord) => {
       const warningCodes = new Set((mappedRecord.warnings || []).map((item) => item?.code));
@@ -824,8 +842,14 @@ export async function runEmployeeSyncWorkflow(
     const comparedFieldHashes = fieldHashes(comparedState);
 
     if (!existingContactId) {
+      // 12/04: the ID a create sends is always the HubSpot record ID (buildEmployeePayload).
       const externalId = String(mapped.employeePayload.externalSystemId || normalizedRecordId).trim();
-      const createLockId = `${portalId}:${externalId}`;
+      // Row 1.8: the create lock stays keyed on a filled workday_id, as before 12/04, so two
+      // HubSpot records with one Workday ID never create at the same time. Note: from 12/04 the
+      // second record's lookups no longer find the first record's create once it is done (its
+      // External System ID is the first record's ID, the Workday ID is only in 148668).
+      const lockWorkdayId = String(hubspotProps.workday_id ?? "").trim();
+      const createLockId = `${portalId}:${lockWorkdayId || externalId}`;
       let createLease = null;
       try {
         createLease = await claimRecordLock(claimLock, {
@@ -854,6 +878,42 @@ export async function runEmployeeSyncWorkflow(
             employeeIdProperty
           });
           return Array.isArray(holders) ? holders : [];
+        };
+
+        // 12/04 review fix: true when another BCBA or BT/RBT record holding this workday_id is
+        // linked (a CR ID in HubSpot or in its Cosmos link record) or has a pending create.
+        const otherHolderOfWorkday = async () => {
+          const workday = String(hubspotProps.workday_id ?? "").trim();
+          if (!workday) {
+            return false;
+          }
+          const holders = await findWorkdayHolders({
+            bcbaObjectTypeId: config.hubspot.bcbaObjectTypeId,
+            btRbtObjectTypeId: config.hubspot.btRbtObjectTypeId,
+            workdayId: workday,
+            excludeRecordId: normalizedRecordId,
+            excludeObjectTypeId: objectTypeId,
+            employeeIdProperty
+          });
+          for (const holder of Array.isArray(holders) ? holders : []) {
+            if (holder?.employeeId) {
+              return true;
+            }
+            const holderType =
+              String(holder?.objectTypeId) === String(config.hubspot.btRbtObjectTypeId)
+                ? HUBSPOT_EMPLOYEE_TYPES.BT_RBT
+                : HUBSPOT_EMPLOYEE_TYPES.BCBA;
+            const holderLink = await readPriorSyncState(
+              readState,
+              EMPLOYEE_LINK_PK,
+              getWorkflowStateId(portalId, holderType, String(holder?.id ?? ""))
+            );
+            const data = holderLink?.data || {};
+            if (String(data.crContactId || "").trim() || String(data.pendingCreateExternalId || "").trim()) {
+              return true;
+            }
+          }
+          return false;
         };
 
         // Rows 2.3 and 3.15: a create whose answer never arrived is looked up first, by the ID it
@@ -936,6 +996,18 @@ export async function runEmployeeSyncWorkflow(
             ownCreate: true
           });
         } else {
+          // 12/04 review fix (row 1.8): the CentralReach lookups cannot see a Workday ID that is
+          // held only in 148668, so another HubSpot record holding this workday_id that is
+          // already linked, or has a create in flight, stops this create: one Workday ID, one
+          // CentralReach employee (Q-025). A failed search is thrown (retried), never a create.
+          if (await otherHolderOfWorkday()) {
+            return await decided({
+              status: "error",
+              reason: ANOTHER_HUBSPOT_RECORD_LINKED,
+              code: DECIDED_CODES.ANOTHER_HUBSPOT_RECORD_LINKED,
+              fail: true
+            });
+          }
           const createAllowed =
             Boolean(config.features?.allowEmployeeCreate) && config.features?.putOnlyMode === false;
           if (createAllowed) {
@@ -985,8 +1057,9 @@ export async function runEmployeeSyncWorkflow(
               fail: true
             });
           }
-          // Row 1.8: the lease also covers saving the new CR id, so a second record with the
-          // same Workday ID finds this record as its holder.
+          // Row 1.8: the lease also covers saving the new CR id (Cosmos first), so a second
+          // record with the same Workday ID, run after it under the same lock, finds this record
+          // as a linked holder (otherHolderOfWorkday below).
           if (createdThisRun && syncResult.crContactId) {
             await saveLink(syncResult.crContactId, externalId, { ownCreate: true });
           }
@@ -1111,9 +1184,10 @@ export async function runEmployeeSyncWorkflow(
       // Row 3.13: a blank core field the integration did not write carries the value this read
       // holds. A copy: the mapped payload that the stale check hashes is not changed.
       outboundPayload = keepUnwrittenCoreFields(preserved.payload, writtenBefore, crContact);
-      // Rule 5.4: when CR holds no External System ID, an update sends workday_id only if it is
-      // filled. The temporary ID (the HubSpot record ID) is for a create only.
-      if (!preserved.crExternalSystemId && String(hubspotProps.workday_id || "").trim() === "") {
+      // 12/04 Zeke (D-2026-12-04-27): an update never sets or changes an External System ID. When
+      // CR holds none, none is sent (checked after keepUnwrittenCoreFields, which could otherwise
+      // send the key back as a blank).
+      if (!preserved.crExternalSystemId) {
         delete outboundPayload.externalSystemId;
       }
       identity = linkedEmployeeIdentity({
@@ -1122,8 +1196,12 @@ export async function runEmployeeSyncWorkflow(
         recordId: normalizedRecordId,
         checklistIsTicked: checklistTicked(hubspotProps?.[checklistProperty])
       });
-      if (preserved.externalSystemIdMismatch && identity.sendUpdate) {
-        logger("warn", "HubSpot workday_id differs from the Central Reach External System ID.", {
+      // Q-070: the checklist is ticked where it decides nothing (CR holds the record ID, or the
+      // Workday ID is blank). Not an error from 12/04; logged so the open question can be answered
+      // from the logs.
+      const q070Message = Q070_NOTE_MESSAGES.get(identity.note);
+      if (q070Message) {
+        logger("info", q070Message, {
           workflow: "employeeSync",
           recordId: normalizedRecordId,
           employeeType: normalizedEmployeeType,
@@ -1221,22 +1299,12 @@ export async function runEmployeeSyncWorkflow(
       }
     }
 
-    const workdayBlank = String(hubspotProps.workday_id || "").trim() === "";
-    const status = createdThisRun && workdayBlank ? "waiting" : identity?.status || "success";
+    // 12/04 Zeke: a create with a blank workday_id is success (the External System ID is the
+    // record ID; the Workday ID reaches 148668 when it is filled in), never waiting.
+    const status = identity?.status || "success";
     const contactId = syncResult.crContactId || existingContactId || null;
-    if (createdThisRun && workdayBlank) {
-      syncResult.reason = WAITING_FOR_WORKDAY_ID;
-    } else if (identity?.reason) {
+    if (identity?.reason) {
       syncResult.reason = identity.reason;
-    }
-    if (syncResult.usedDefaultDateOfBirth) {
-      logger("warn", "Employee created in Central Reach with the placeholder date of birth.", {
-        workflow: "employeeSync",
-        recordId: normalizedRecordId,
-        employeeType: normalizedEmployeeType,
-        crContactId: contactId,
-        invocationId: context?.invocationId || null
-      });
     }
     linkedContactId = contactId;
     let metadataSyncSummary = null;
@@ -1332,7 +1400,8 @@ export async function runEmployeeSyncWorkflow(
     const confirmedMapped = mapPayload({
       record: confirmedRecord,
       employeeType: normalizedEmployeeType,
-      config
+      config,
+      careCoordinator: await careCoordinatorOf(confirmedRecord)
     });
     const confirmedHash = digestPayload(
       comparedStateOf(confirmedMapped, confirmedRecord?.properties || {})
@@ -1366,7 +1435,7 @@ export async function runEmployeeSyncWorkflow(
     );
 
     // Every CentralReach write of this run succeeded, so the run is clean and its hashes are
-    // saved, also when the status is waiting or error (rule 5.4).
+    // saved.
     await saveLinkFields({
       workflow: "employeeSync",
       employeeType: normalizedEmployeeType,

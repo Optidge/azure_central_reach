@@ -96,73 +96,58 @@ test("[C28] Severity Level sends the digit of severity_level_clinical, nothing w
   );
 });
 
-// Package item 6 (CF §1.2), O-17 (11.a, 11.b): Care Coordinator 138851 from the fields Zeke's
-// coordinator workflow keeps on the Case. care_coordinator_name is no longer read. The full rule
-// table, shared with the BCBA 140495, is in careCoordinatorMapping.test.mjs.
+// Package item 6 (CF §1.2), O-17, Q-054 (Zeke 2026-12-02): Care Coordinator 138851 is the Case
+// owner, which the worker reads from the owners API and passes in as careCoordinator. The full
+// rule table, shared with the BCBA 140495, is in careCoordinatorMapping.test.mjs.
 const COORDINATOR = CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR;
-const coordinatorOf = (properties) =>
-  buildClientMetadata({ deal: { properties: { hs_object_id: "777", ...properties } } });
+const coordinatorOf = (careCoordinator, properties = {}) =>
+  buildClientMetadata({ deal: { properties: { hs_object_id: "777", ...properties } }, careCoordinator });
 const hasCoordinator = (mapped) => Object.hasOwn(mapped.metadataValues, COORDINATOR);
 
-test("[C10] Care Coordinator: status ready sends first name, last name and email, one per line, each trimmed; a blank part is skipped", () => {
-  const ready = (first, last, email) =>
-    coordinatorOf({
-      coordinator_export_status: "ready",
-      care_coordinator_first_name: first,
-      care_coordinator_last_name: last,
-      care_coordinator_email: email
-    });
+test("[C10] Care Coordinator: the owner sends first name, last name and email, one per line, each trimmed; a blank part is skipped", () => {
+  const owner = (firstName, lastName, email) => coordinatorOf({ firstName, lastName, email });
   const email = "ann.lee@example.com";
-  assert.equal(ready("Ann", "Lee", email).metadataValues[COORDINATOR], `Ann\nLee\n${email}`);
-  assert.equal(ready("  Ann ", " Lee  ", ` ${email} `).metadataValues[COORDINATOR], `Ann\nLee\n${email}`);
-  assert.equal(ready("Mary  Ann", "  van   Lee", null).metadataValues[COORDINATOR], "Mary Ann\nvan Lee");
-  assert.equal(ready("Ann", null, null).metadataValues[COORDINATOR], "Ann");
-  assert.equal(ready("", "Lee", email).metadataValues[COORDINATOR], `Lee\n${email}`);
-  assert.deepEqual(ready("Ann", "Lee", email).warnings, []);
+  assert.equal(owner("Ann", "Lee", email).metadataValues[COORDINATOR], `Ann\nLee\n${email}`);
+  assert.equal(owner("  Ann ", " Lee  ", ` ${email} `).metadataValues[COORDINATOR], `Ann\nLee\n${email}`);
+  assert.equal(owner("Mary  Ann", "  van   Lee", null).metadataValues[COORDINATOR], "Mary Ann\nvan Lee");
+  assert.equal(owner("Ann", null, null).metadataValues[COORDINATOR], "Ann");
+  assert.equal(owner("", "Lee", email).metadataValues[COORDINATOR], `Lee\n${email}`);
+  assert.deepEqual(owner("Ann", "Lee", email).warnings, []);
 });
 
-test("[C10] Care Coordinator: status no_owner sends a blank, with its key present, whatever the name fields hold", () => {
-  const mapped = coordinatorOf({
-    coordinator_export_status: "no_owner",
-    care_coordinator_name: "Ann Lee",
-    care_coordinator_first_name: "Ann",
-    care_coordinator_last_name: "Lee"
-  });
-  assert.equal(hasCoordinator(mapped), true);
-  assert.equal(mapped.metadataValues[COORDINATOR], null);
-  assert.deepEqual(mapped.warnings, []);
-});
-
-test("[C10][3.18] Care Coordinator: ready with both names blank, any other status, or a blank status leaves the field out with the warning care_coordinator_not_ready, which names the status and never a name", () => {
+// 12/04 Zeke (replaces the Q-054 interim, where no owner was left out too): no owner, or a
+// deactivated one (null), is a blank that clears; only an owner not read or an owner with all three
+// parts blank is left out.
+test("[C10][3.18] Care Coordinator: no owner or a deactivated one is a blank with no warning; an owner not read, or one with all three parts blank, leaves the field out with the warning care_coordinator_not_ready, which names the reason and never a name", () => {
+  const cleared = coordinatorOf(null);
+  assert.equal(hasCoordinator(cleared), true);
+  assert.equal(cleared.metadataValues[COORDINATOR], null);
+  assert.deepEqual(cleared.warnings, []);
   const cases = [
-    [{ coordinator_export_status: "ready", care_coordinator_last_name: null }, "ready"],
-    [{ coordinator_export_status: "ready", care_coordinator_first_name: " ", care_coordinator_last_name: "" }, "ready"],
-    [{ coordinator_export_status: "missing_match", care_coordinator_first_name: "Ann" }, "missing_match"],
-    [{ coordinator_export_status: "refreshing", care_coordinator_first_name: "Ann" }, "refreshing"],
-    [{ coordinator_export_status: "duplicate_match" }, "duplicate_match"],
-    [{ coordinator_export_status: "inactive" }, "inactive"],
-    [{ coordinator_export_status: "incomplete" }, "incomplete"],
-    [{ coordinator_export_status: "error" }, "error"],
-    [{ coordinator_export_status: null, care_coordinator_first_name: "Ann" }, "blank"],
-    [{ coordinator_export_status: "  " }, "blank"],
-    [{ coordinator_export_status: "Ann Lee" }, "unknown"]
+    [undefined, "owner_not_read"],
+    [{ firstName: " ", lastName: "", email: null }, "owner_incomplete"]
   ];
-  for (const [properties, status] of cases) {
-    const mapped = coordinatorOf({ care_coordinator_last_name: "Lee", ...properties });
-    assert.equal(hasCoordinator(mapped), false, JSON.stringify(properties));
+  for (const [careCoordinator, reason] of cases) {
+    const mapped = coordinatorOf(careCoordinator);
+    assert.equal(hasCoordinator(mapped), false, JSON.stringify(careCoordinator));
     assert.deepEqual(
-      mapped.warnings.map(({ code, property, status: named }) => [code, property, named]),
-      [["care_coordinator_not_ready", "coordinator_export_status", status]],
-      JSON.stringify(properties)
+      mapped.warnings.map(({ code, property, status }) => [code, property, status]),
+      [["care_coordinator_not_ready", "hubspot_owner_id", reason]],
+      JSON.stringify(careCoordinator)
     );
-    const text = JSON.stringify(mapped.warnings);
-    assert.equal(text.includes("Ann") || text.includes("Lee"), false, JSON.stringify(properties));
   }
 });
 
-test("[C10] Care Coordinator: care_coordinator_name filled with a blank status is left out (the old property is no longer read)", () => {
-  const mapped = coordinatorOf({ care_coordinator_name: "Casey Jordan" });
-  assert.equal(hasCoordinator(mapped), false);
+test("[C10] Care Coordinator: the old workflow-set properties are no longer read (Q-054)", () => {
+  const mapped = coordinatorOf(null, {
+    coordinator_export_status: "ready",
+    care_coordinator_name: "Casey Jordan",
+    care_coordinator_first_name: "Casey",
+    care_coordinator_last_name: "Jordan",
+    care_coordinator_email: "casey@example.com"
+  });
+  // No owner: a blank (12/04), never the old properties' value.
+  assert.equal(mapped.metadataValues[COORDINATOR], null);
   assert.equal(JSON.stringify(mapped.metadataValues).includes("Casey"), false);
 });
 

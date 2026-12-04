@@ -4,6 +4,7 @@ import { buildErrorLog } from "../lib/errors.mjs";
 import {
   createHubSpotClient,
   getDealById,
+  getOwnerById,
   listAssociations,
   readObjectsBatch,
   updateDealProperties
@@ -95,6 +96,7 @@ import {
   readStaffNames,
   staffRecordIdsByRole
 } from "./clientSyncInputs.mjs";
+import { readCareCoordinatorOwner } from "./careCoordinatorOwner.mjs";
 
 // The link record never expires. Attempt details (last error, invocation) are a second record
 // that may expire. Both ids start with the portal ID.
@@ -260,6 +262,7 @@ export async function runClientSyncWorkflow(
   const unlock = dependencies.releaseLease || releaseLease;
   const loadAssociations = dependencies.listAssociations || listAssociations;
   const readBatch = dependencies.readObjectsBatch || readObjectsBatch;
+  const getOwner = dependencies.getOwnerById || getOwnerById;
   const mapPayload = dependencies.buildClientPayload || buildClientPayload;
   const mapMetadata = dependencies.buildClientMetadata || buildClientMetadata;
   const validatePayload = dependencies.validateClientPayload || validateClientPayload;
@@ -620,13 +623,27 @@ export async function runClientSyncWorkflow(
     // the Case (a blank typed supplier, a Care Coordinator that is not ready), so the confirm
     // mapping builds its own from the confirm read: a change there between the reads makes the
     // two hashes differ and the run ends as "changed during the run".
-    const omitFieldIdsOf = (caseRead) =>
-      omitFieldIdsFor({ base: dependencies.omitFieldIds, staffNames, deal: caseRead });
-    const omitFieldIds = omitFieldIdsOf(deal);
+    // C10 (Q-054, Zeke 2026-12-02): the Care Coordinator is the Case owner, read from each Case
+    // read's hubspot_owner_id (an owner changed between the reads makes the hashes differ too).
+    const careCoordinatorOf = (caseRead) =>
+      readCareCoordinatorOwner({
+        properties: caseRead?.properties,
+        getOwner,
+        logger,
+        logFields: {
+          workflow: "clientSync",
+          recordId: normalizedDealId,
+          invocationId: context?.invocationId || null
+        }
+      });
+    const omitFieldIdsOf = (caseRead, careCoordinator) =>
+      omitFieldIdsFor({ base: dependencies.omitFieldIds, staffNames, deal: caseRead, careCoordinator });
+    const careCoordinator = await careCoordinatorOf(deal);
+    const omitFieldIds = omitFieldIdsOf(deal, careCoordinator);
     const metadataInputs = { portalId: portal.portalId, staffNames };
-    const metadata = mapMetadata({ deal, ...metadataInputs, omitFieldIds });
-    // Row 4.14 (C-R6): a staff record with no name; C10 (item 6): a Care Coordinator that is not
-    // ready. Code, role, property and coordinator status only (each when set), never a name.
+    const metadata = mapMetadata({ deal, ...metadataInputs, careCoordinator, omitFieldIds });
+    // Row 4.14 (C-R6): a staff record with no name; C10 (Q-054): a Case with no usable owner.
+    // Code, role, property and reason (`status`) only (each when set), never a name.
     for (const { code, role, property, status } of metadata.warnings || []) {
       logger("warn", "Client metadata mapper warning.", {
         workflow: "clientSync",
@@ -938,10 +955,12 @@ export async function runClientSyncWorkflow(
       throw error;
     }
     const confirmedPayload = centralReachPayload(mapPayload({ deal: confirmedDeal, config }));
+    const confirmedCoordinator = await careCoordinatorOf(confirmedDeal);
     const confirmedMetadata = mapMetadata({
       deal: confirmedDeal,
       ...metadataInputs,
-      omitFieldIds: omitFieldIdsOf(confirmedDeal)
+      careCoordinator: confirmedCoordinator,
+      omitFieldIds: omitFieldIdsOf(confirmedDeal, confirmedCoordinator)
     });
     const confirmedHash = digestPayload(
       buildComparableState({

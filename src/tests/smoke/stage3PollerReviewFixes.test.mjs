@@ -136,7 +136,7 @@ test("[BR14][3.2] after the last page the checkpoint moves to five minutes ago, 
   // Unlinked. 12/02 Zeke: the Case is a backup create once it has waited 60 minutes.
   poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: poller.minutesAgo(30) }));
   // Changed two minutes before the first run: inside the five-minute guard.
-  poller.hubspot.add(SANDBOX_BT_TYPE, "2", gated({ entered_in_centralreach: "Yes", hs_lastmodifieddate: poller.minutesAgo(2) }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "2", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: poller.minutesAgo(2) }));
 
   const checkpoints = [];
   for (let hour = 6; hour <= 12; hour += 1) {

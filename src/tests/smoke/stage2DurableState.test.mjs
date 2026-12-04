@@ -21,8 +21,7 @@ import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mj
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import {
   ANOTHER_HUBSPOT_RECORD_LINKED,
-  EMPLOYEE_CREATE_TURNED_OFF,
-  WORKDAY_ID_MISMATCH
+  EMPLOYEE_CREATE_TURNED_OFF
 } from "../../constants/syncReasons.mjs";
 import {
   SANDBOX_PORTAL,
@@ -241,13 +240,15 @@ test("[2.1] saveLinkRecord reads the record first and keeps the fields the calle
   assert.equal(link.data.pendingCreateExternalId, "1000001");
 });
 
-test("[2.1] a run that ends waiting but whose CentralReach writes all succeeded is clean and saves its hashes", async () => {
+// 12/04 Zeke: a create with a blank Workday ID was the run that ended waiting with clean writes;
+// it now ends success.
+test("[2.1] a create with a blank Workday ID ends success, is clean and saves its hashes (12/04: was waiting)", async () => {
   const { container, cr } = setup();
   const record = btRecord({ workday_id: "" });
 
   const result = await runBt(record);
 
-  assert.equal(result.status, "waiting");
+  assert.equal(result.status, "success");
   const created = Array.from(cr.employees.values())[0];
   assert.equal(created.externalSystemId, "HS1");
   const link = container.get(EMPLOYEE_LINK_PK, BT_LINK_ID);
@@ -341,7 +342,9 @@ test("[2.2] hashesContactId is written only when hashes are saved, so old hashes
 // Row 2.3: a create with an unknown result is never repeated blindly
 // ---------------------------------------------------------------------------------------------
 
-test("[2.3] a create that timed out, then workday_id edited: the retry finds the first employee and does not create", async () => {
+// 12/04: the pending ID is the HubSpot record ID (the External System ID of every create), so an
+// edited workday_id no longer changes what the retry looks up.
+test("[2.3] a create that timed out, then workday_id edited: the retry finds the first employee by the record ID and does not create", async () => {
   const { container, cr } = setup();
   const record = btRecord({ workday_id: "1000001" });
   // CentralReach creates the employee, but the answer never arrives.
@@ -351,7 +354,7 @@ test("[2.3] a create that timed out, then workday_id edited: the retry finds the
 
   assert.equal(cr.count(EMPLOYEE_POST), 1);
   const pending = container.get(EMPLOYEE_LINK_PK, BT_LINK_ID);
-  assert.equal(pending.data.pendingCreateExternalId, "1000001");
+  assert.equal(pending.data.pendingCreateExternalId, "HS1");
   assert.equal(pending.ttl, -1);
   assert.equal(record.properties.employee_id, "");
 
@@ -361,15 +364,16 @@ test("[2.3] a create that timed out, then workday_id edited: the retry finds the
 
   const retryCalls = cr.calls.slice(callsBeforeRetry);
   assert.equal(retryCalls[0].name, EMPLOYEE_LOOKUP);
-  assert.equal(retryCalls[0].url.endsWith("ExternalSystemId=1000001"), true);
+  assert.equal(retryCalls[0].url.endsWith("ExternalSystemId=HS1"), true);
   assert.equal(cr.count(EMPLOYEE_POST), 1);
   assert.equal(cr.employees.size, 1);
   const created = Array.from(cr.employees.values())[0];
-  // Addition (b): linked as its own create; rule 5.4 then reports the edited workday_id.
-  assert.equal(result.status, "error");
-  assert.equal(record.properties.last_sync_error, WORKDAY_ID_MISMATCH);
+  assert.equal(created.externalSystemId, "HS1");
+  // Addition (b): linked as its own create. Q-070 (12/04): CentralReach holding the record ID
+  // with a filled workday_id is success (it was a Workday ID mismatch error before 12/04).
+  assert.equal(result.status, "success");
+  assert.equal(record.properties.last_sync_error, "");
   assert.equal(record.properties.employee_id, created.contactId);
-  assert.equal(retryCalls.some((call) => call.method !== "GET"), false);
   const link = container.get(EMPLOYEE_LINK_PK, BT_LINK_ID).data;
   assert.equal(link.crContactId, created.contactId);
   assert.equal(link.pendingCreateExternalId, null);
@@ -387,7 +391,8 @@ test("[2.3] the pending External System ID is saved before the create is sent", 
 
   await runBt(record);
 
-  assert.equal(pendingAtCreate, "1000001");
+  // 12/04: the ID the create sends, the HubSpot record ID.
+  assert.equal(pendingAtCreate, "HS1");
 });
 
 test("[2.3a] if saving the pending ID fails, no create is sent", async () => {
@@ -456,7 +461,7 @@ test("[2.3c] the pending ID is cleared when the CR ID is saved", async () => {
   const link = container.get(EMPLOYEE_LINK_PK, BT_LINK_ID).data;
   assert.equal(link.pendingCreateExternalId, null);
   assert.equal(typeof link.crContactId, "string");
-  assert.equal(link.externalSystemId, "1000001");
+  assert.equal(link.externalSystemId, "HS1");
 });
 
 for (const status of [400, 409]) {
@@ -510,7 +515,7 @@ test("[2.3c] a temporary failure keeps the pending ID, and the next run still do
   // The retry cannot reach CentralReach for the lookup: nothing is cleared, nothing is created.
   cr.fail(EMPLOYEE_LOOKUP, timeoutError());
   await assert.rejects(runBt(record));
-  assert.equal(container.get(EMPLOYEE_LINK_PK, BT_LINK_ID).data.pendingCreateExternalId, "1000001");
+  assert.equal(container.get(EMPLOYEE_LINK_PK, BT_LINK_ID).data.pendingCreateExternalId, "HS1");
   assert.equal(cr.count(EMPLOYEE_POST), 1);
 
   record.properties.workday_id = "1000002";
@@ -524,7 +529,7 @@ test("[2.3d] an employee create that returns no contact ID is an unknown create"
   cr.answer(EMPLOYEE_POST, {});
   await assert.rejects(
     createOrUpdateEmployee({
-      payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera" },
+      payload: { externalSystemId: "1000001", firstName: "Alex", lastName: "Rivera", dateOfBirth: "1990-10-20" },
       employeeType: "bt_rbt",
       allowEmployeeCreate: true,
       putOnlyMode: false

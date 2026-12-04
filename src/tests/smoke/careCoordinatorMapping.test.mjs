@@ -1,6 +1,8 @@
 // O-17 (Zeke 2026-11-25, batch 3 item 11, 11.a, 11.b, A): the Care Coordinator rule shared by the
 // Case (Client Meta 138851, C10) and the BCBA (Employee Meta 140495, B11). Spec: A4.3 and A4.7
 // items 1 to 3, 5, 16 and 17 of docs/workstreams/architecture-update/batch3-verification-2026-11-25.md.
+// Q-054 (Zeke 2026-12-02): the source is the record owner (hubspot_owner_id, owners API), passed to
+// the mappers as careCoordinator; the value format is unchanged.
 // Every test runs the real mappers; the PUT body test uses the fake CentralReach HTTP adapter.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -21,7 +23,7 @@ import {
   knownMetadataFieldIds
 } from "../../mappings/employees/employeeProperties.mjs";
 import {
-  CARE_COORDINATOR_PROPERTIES,
+  CARE_COORDINATOR_OWNER_PROPERTY,
   COORDINATOR_LINE_SEPARATOR,
   careCoordinatorValue
 } from "../../mappings/shared/careCoordinator.mjs";
@@ -32,60 +34,58 @@ const CASE_FIELD = CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR;
 const BCBA_FIELD = CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_CARE_COORDINATOR;
 const CONFIG = { hubspot: { hubspotPortalId: "52311591", bcbaObjectTypeId: "2-72890322", btRbtObjectTypeId: "2-1" } };
 
-// Each object maps the same HubSpot properties to its own field.
+// Each object maps the same owner input to its own field.
 const SIDES = [
   {
     id: "C10",
     label: "Case 138851",
     fieldId: CASE_FIELD,
-    map: (properties) => buildClientMetadata({ deal: { properties: { hs_object_id: "777", ...properties } } })
+    map: (careCoordinator) =>
+      buildClientMetadata({ deal: { properties: { hs_object_id: "777" } }, careCoordinator })
   },
   {
     id: "B11",
     label: "BCBA 140495",
     fieldId: BCBA_FIELD,
-    map: (properties) =>
+    map: (careCoordinator) =>
       buildEmployeePayload({
         employeeType: HUBSPOT_EMPLOYEE_TYPES.BCBA,
         config: CONFIG,
-        record: { id: "9001", properties: { hs_object_id: "9001", ...properties } }
+        record: { id: "9001", properties: { hs_object_id: "9001" } },
+        careCoordinator
       })
   }
 ];
 
-const parts = (first, last, email, status) => ({
-  care_coordinator_first_name: first,
-  care_coordinator_last_name: last,
-  care_coordinator_email: email,
-  coordinator_export_status: status
-});
+// The owner as getOwnerById returns it.
+const owner = (firstName, lastName, email) => ({ firstName, lastName, email });
 const EMAIL = "ann.lee@example.com";
 const NOT_READY = Symbol("left out");
 
-// The A4.3 examples table. The last column: the value sent, or NOT_READY with the warning status.
+// The A4.3 examples table, with the owner as the source. The last column: the value sent (null:
+// a blank, which clears a value the integration wrote), or NOT_READY with the reason the warning
+// names. 12/04 Zeke: no owner, or a deactivated one (null), clears; not read (undefined) is left out.
 const EXAMPLES = [
-  [parts("Ann", "Lee", EMAIL, "ready"), `Ann\nLee\n${EMAIL}`],
-  [parts("  Ann ", " Lee  ", ` ${EMAIL} `, "ready"), `Ann\nLee\n${EMAIL}`],
-  [parts("Mary  Ann", "Lee", EMAIL, "ready"), `Mary Ann\nLee\n${EMAIL}`],
-  [parts("Ann\nMarie", "Lee", "", "ready"), "Ann Marie\nLee"],
-  [parts("", "Lee", EMAIL, "ready"), `Lee\n${EMAIL}`],
-  [parts("Ann", " ", EMAIL, "ready"), `Ann\n${EMAIL}`],
-  [parts("Ann", "Lee", null, "ready"), "Ann\nLee"],
-  [parts(null, "", EMAIL, "ready"), EMAIL],
-  [parts("Ann", "", "", "ready"), "Ann"],
-  [parts(" ", "", null, "ready"), [NOT_READY, "ready"]],
-  [parts("Ann", "Lee", EMAIL, "no_owner"), null],
-  [parts("Ann", "Lee", EMAIL, "missing_match"), [NOT_READY, "missing_match"]],
-  [parts("Ann", "Lee", EMAIL, "refreshing"), [NOT_READY, "refreshing"]],
-  [parts("Ann", "Lee", EMAIL, null), [NOT_READY, "blank"]],
-  [parts("Ann", "Lee", EMAIL, "Ann Lee"), [NOT_READY, "unknown"]]
+  [owner("Ann", "Lee", EMAIL), `Ann\nLee\n${EMAIL}`],
+  [owner("  Ann ", " Lee  ", ` ${EMAIL} `), `Ann\nLee\n${EMAIL}`],
+  [owner("Mary  Ann", "Lee", EMAIL), `Mary Ann\nLee\n${EMAIL}`],
+  [owner("Ann\nMarie", "Lee", ""), "Ann Marie\nLee"],
+  [owner("", "Lee", EMAIL), `Lee\n${EMAIL}`],
+  [owner("Ann", " ", EMAIL), `Ann\n${EMAIL}`],
+  [owner("Ann", "Lee", null), "Ann\nLee"],
+  [owner(null, "", EMAIL), EMAIL],
+  [owner("Ann", "", ""), "Ann"],
+  [owner(" ", "", null), [NOT_READY, "owner_incomplete"]],
+  [{}, [NOT_READY, "owner_incomplete"]],
+  [null, null],
+  [undefined, [NOT_READY, "owner_not_read"]]
 ];
 
 for (const side of SIDES) {
-  test(`[${side.id}] ${side.label}: every row of the A4.3 examples table gives exactly the result shown`, () => {
-    for (const [properties, expected] of EXAMPLES) {
-      const label = JSON.stringify(properties);
-      const mapped = side.map(properties);
+  test(`[${side.id}] ${side.label}: every row of the A4.3 examples table, read from the owner, gives exactly the result shown`, () => {
+    for (const [careCoordinator, expected] of EXAMPLES) {
+      const label = JSON.stringify(careCoordinator ?? String(careCoordinator));
+      const mapped = side.map(careCoordinator);
       const coordinatorWarnings = mapped.warnings.filter(
         (warning) => warning.code === "care_coordinator_not_ready"
       );
@@ -93,7 +93,7 @@ for (const side of SIDES) {
         assert.equal(Object.hasOwn(mapped.metadataValues, side.fieldId), false, label);
         assert.deepEqual(
           coordinatorWarnings.map(({ property, status }) => [property, status]),
-          [["coordinator_export_status", expected[1]]],
+          [["hubspot_owner_id", expected[1]]],
           label
         );
         const text = JSON.stringify(coordinatorWarnings);
@@ -112,7 +112,7 @@ for (const side of SIDES) {
       for (const last of options) {
         for (const email of [...options, ` ${EMAIL}\n`]) {
           const filled = [first, last, email].filter((part) => part !== null && part.trim() !== "").length;
-          const mapped = side.map(parts(first, last, email, "ready"));
+          const mapped = side.map(owner(first, last, email));
           const label = JSON.stringify([first, last, email]);
           if (filled === 0) {
             assert.equal(Object.hasOwn(mapped.metadataValues, side.fieldId), false, label);
@@ -128,25 +128,25 @@ for (const side of SIDES) {
     }
   });
 
-  test(`[${side.id}] ${side.label}: no_owner with all three parts filled sends a blank, its key present`, () => {
-    const mapped = side.map(parts("Ann", "Lee", EMAIL, "no_owner"));
+  // 12/04 Zeke (replaces the Q-054 interim "no owner is left out, nothing is cleared").
+  test(`[${side.id}] ${side.label}: no owner or a deactivated one (null) is sent as a blank with no warning, so a value the integration wrote is cleared`, () => {
+    const mapped = side.map(null);
     assert.equal(Object.hasOwn(mapped.metadataValues, side.fieldId), true);
     assert.equal(mapped.metadataValues[side.fieldId], null);
+    assert.deepEqual(
+      mapped.warnings.filter((warning) => warning.code === "care_coordinator_not_ready"),
+      []
+    );
   });
 }
 
-test("[C10][B11] one shared rule: the line separator is LF only, and the four properties are first name, last name, email, status in that order", () => {
+test("[C10][B11] one shared rule: the line separator is LF only, the source is hubspot_owner_id, and the lines are the owner's first name, last name, email in that order", () => {
   assert.equal(COORDINATOR_LINE_SEPARATOR, "\n");
-  assert.deepEqual(
-    [...CARE_COORDINATOR_PROPERTIES],
-    ["care_coordinator_first_name", "care_coordinator_last_name", "care_coordinator_email", "coordinator_export_status"]
-  );
-  assert.deepEqual(careCoordinatorValue(parts("Ann", "Lee", EMAIL, "ready")), { value: `Ann\nLee\n${EMAIL}` });
+  assert.equal(CARE_COORDINATOR_OWNER_PROPERTY, "hubspot_owner_id");
+  assert.deepEqual(careCoordinatorValue(owner("Ann", "Lee", EMAIL)), { value: `Ann\nLee\n${EMAIL}` });
   // The email is sent as stored: not lowercased, not format-checked.
-  assert.equal(careCoordinatorValue(parts("ann", "LEE", "Ann.Lee@Example.COM", "ready")).value, "ann\nLEE\nAnn.Lee@Example.COM");
-  assert.equal(careCoordinatorValue(parts("Ann", "Lee", "not-an-email", "ready")).value, "Ann\nLee\nnot-an-email");
-  // Statuses compare case-sensitively.
-  assert.equal(careCoordinatorValue(parts("Ann", "Lee", EMAIL, "Ready")).warning.status, "unknown");
+  assert.equal(careCoordinatorValue(owner("ann", "LEE", "Ann.Lee@Example.COM")).value, "ann\nLEE\nAnn.Lee@Example.COM");
+  assert.equal(careCoordinatorValue(owner("Ann", "Lee", "not-an-email")).value, "Ann\nLee\nnot-an-email");
 });
 
 test("[C10][B11] 138851 and 140495 are Input fields: the three-line value is sent as { inputValue } with the inner LF kept, never as textAreaValue", async () => {
@@ -162,29 +162,36 @@ test("[C10][B11] 138851 and 140495 are Input fields: the three-line value is sen
   assert.deepEqual(bodyFor(BCBA_FIELD), { inputValue: value });
 });
 
-test("[B11] the BT/RBT never carries 140495: not in its known fields, not in its payload, and none of the four properties is requested", () => {
+test("[B11] the BT/RBT never carries 140495: not in its known fields, not in its payload, and hubspot_owner_id is not requested", () => {
   const btRbt = HUBSPOT_EMPLOYEE_TYPES.BT_RBT;
   assert.equal(knownMetadataFieldIds(btRbt).includes(BCBA_FIELD), false);
   assert.equal(knownMetadataFieldIds(HUBSPOT_EMPLOYEE_TYPES.BCBA).includes(BCBA_FIELD), true);
-  for (const property of CARE_COORDINATOR_PROPERTIES) {
-    assert.equal(employeeRequestProperties(btRbt).includes(property), false, property);
-  }
+  assert.equal(employeeRequestProperties(btRbt).includes(CARE_COORDINATOR_OWNER_PROPERTY), false);
   const mapped = buildEmployeePayload({
     employeeType: btRbt,
     config: CONFIG,
-    record: { id: "9002", properties: { hs_object_id: "9002", ...parts("Ann", "Lee", EMAIL, "ready") } }
+    record: { id: "9002", properties: { hs_object_id: "9002", hubspot_owner_id: "77" } },
+    careCoordinator: owner("Ann", "Lee", EMAIL)
   });
   assert.equal(Object.hasOwn(mapped.metadataValues, BCBA_FIELD), false);
   assert.equal(JSON.stringify(mapped).includes(EMAIL), false);
 });
 
-test("[C10][B11] the check-triggers expected lists hold care_coordinator_email for the Case and the four properties for the BCBA", () => {
+test("[C10][B11] the check-triggers expected lists hold hubspot_owner_id for the Case and the BCBA, not for the BT/RBT, and none of the old coordinator properties", () => {
   const expected = expectedTriggerProperties();
-  assert.equal(expected.case.includes("care_coordinator_email"), true);
-  for (const property of CARE_COORDINATOR_PROPERTIES) {
-    assert.equal(CASE_PROPERTIES.mapped.includes(property), true, `Case maps ${property}`);
-    assert.equal(BCBA_PROPERTIES.mapped.includes(property), true, `BCBA maps ${property}`);
-    assert.equal(expected.bcba.includes(property), true, `BCBA trigger ${property}`);
-    assert.equal(expected.btRbt.includes(property), false, `BT/RBT trigger ${property}`);
+  assert.equal(CASE_PROPERTIES.mapped.includes(CARE_COORDINATOR_OWNER_PROPERTY), true);
+  assert.equal(BCBA_PROPERTIES.mapped.includes(CARE_COORDINATOR_OWNER_PROPERTY), true);
+  assert.equal(expected.case.includes(CARE_COORDINATOR_OWNER_PROPERTY), true);
+  assert.equal(expected.bcba.includes(CARE_COORDINATOR_OWNER_PROPERTY), true);
+  assert.equal(expected.btRbt.includes(CARE_COORDINATOR_OWNER_PROPERTY), false);
+  for (const property of [
+    "care_coordinator_first_name",
+    "care_coordinator_last_name",
+    "care_coordinator_email",
+    "coordinator_export_status"
+  ]) {
+    for (const list of [expected.case, expected.bcba, expected.btRbt]) {
+      assert.equal(list.includes(property), false, property);
+    }
   }
 });

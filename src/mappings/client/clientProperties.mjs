@@ -12,7 +12,8 @@
 // The CR ID property (client_id_number) and the record gate property come from configuration;
 // the workflow adds them to the request.
 import { CASE_ENTRY_PROPERTY, TEST_RECORD_PROPERTY } from "../../constants/hubspot.mjs";
-import { CARE_COORDINATOR_PROPERTIES } from "../shared/careCoordinator.mjs";
+import { CARE_COORDINATOR_OWNER_PROPERTY } from "../shared/careCoordinator.mjs";
+import { REFERRING_PROVIDER_MEDICAID_ID_STATE_PROPERTY } from "./buildClientMetadata.mjs";
 
 export const CASE_PROPERTIES = Object.freeze({
   mapped: Object.freeze([
@@ -36,6 +37,9 @@ export const CASE_PROPERTIES = Object.freeze({
     "specific_home_location",
     "case_status",
     "staffing_status",
+    // 12/04 stage labels (caseStageLabels.mjs): the current stage chooses the stage labels. Not
+    // hashed itself; the labels it chooses are, so a stage change that changes them is an update.
+    "dealstage",
     // Metadata fields (buildClientMetadata.mjs)
     "allergies",
     "allergies__yes__explain",
@@ -69,6 +73,8 @@ export const CASE_PROPERTIES = Object.freeze({
     "physician_name__commercial",
     "npi_number__commercial",
     "referring_provider_medicaid_id",
+    // 12/04 Danny: the state of the Medicaid ID above, sent with it to field 141233.
+    REFERRING_PROVIDER_MEDICAID_ID_STATE_PROPERTY,
     "phi_diagnosis",
     "diagnosis_other",
     "most_recent_asd_diagnosis_date_1",
@@ -84,19 +90,15 @@ export const CASE_PROPERTIES = Object.freeze({
     "referral_source",
     // C36 (item 2): the "Referral - Other" text, sent when referral_source is Other.
     "referral_other",
-    // C10 (item 6, replaces decision 39; O-17): the Care Coordinator, from the fields Zeke's
-    // coordinator workflow keeps on the Case: first name, last name, email (sent since 11.a,
-    // 2026-11-25) and coordinator_export_status. care_coordinator_name is no longer read.
-    // These properties exist in the sandbox only (production 404, 2026-11-24): a portal without
-    // them ends every Case run HUBSPOT_PROPERTY_MISSING (row 4.18).
-    ...CARE_COORDINATOR_PROPERTIES
+    // C10 (O-17, Q-054 Zeke 2026-12-02): the Care Coordinator is the Case owner, read through
+    // the owners API. The workflow-set coordinator properties are no longer read.
+    CARE_COORDINATOR_OWNER_PROPERTY
   ]),
-  // dealstage, and the guide's five staffing-name signals: a HubSpot workflow cannot trigger on an
-  // association, so it triggers on the name property that changes with it. No mapper reads them
-  // and they are not hashed: the staff names sent to CentralReach come from the associations
-  // (row 4.14).
+  // The guide's five staffing-name signals: a HubSpot workflow cannot trigger on an association,
+  // so it triggers on the name property that changes with it. No mapper reads them and they are
+  // not hashed: the staff names sent to CentralReach come from the associations (row 4.14).
+  // dealstage moved to mapped on 12/04 (stage labels).
   signalOnly: Object.freeze([
-    "dealstage",
     "supervising_bcba_name",
     "ia_bcba_name",
     "reassessment_bcba_name",
