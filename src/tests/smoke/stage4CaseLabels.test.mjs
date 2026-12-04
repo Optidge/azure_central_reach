@@ -22,6 +22,11 @@ const STAFFED_97153 = 1156746;
 const X_97153 = 1156747;
 const RETIRED_STAFFING = [1156742, 1156744, 1156745];
 const STAFFING_PARENT = 1156741;
+// 12/04 stage labels (CL-06 to CL-11, CL-13 to CL-19, CL-22, CL-24).
+const STAGE_LABEL_GROUP = [
+  1142656, 1121491, 1052657, 1082206, 1132634, 1121490, 1132635, 1052664, 1052646, 1132637,
+  1132638, 1052663, 1132640, 1052650, 1052647
+];
 
 const byNumber = (values) => [...values].sort((left, right) => left - right);
 
@@ -166,24 +171,34 @@ test("[CL4][4.21] the three retired staffing IDs are managed, so they are remove
   assert.deepEqual(byNumber(CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS), RETIRED_STAFFING);
 });
 
-// CLB-040: the labels come from case_status and staffing_status, never from the pipeline stage.
+// CLB-040 rewritten 12/04 (Zeke: every workbook label is sent; stage labels in
+// caseStageLabels.mjs, tested in caseStageLabels.test.mjs). The main label still comes from
+// case_status alone, the state, Home and staffing labels never depend on the stage, the managed
+// list is the same in every stage, and the stage adds only its own stage labels.
 // Client Pipeline stage IDs from the production read of 2026-11-24.
-test("[CL3][CL4][4.21] a dealstage change with case_status and staffing_status unchanged requires and manages the same labels", () => {
+test("[CL3][CL4][4.21][12/04] a dealstage change with case_status and staffing_status unchanged keeps the main, state, Home and staffing labels and manages the same labels; only the stage labels change", () => {
   const base = {
     location: "New York",
     specific_home_location: "Child's House",
     case_status: "Warm",
     staffing_status: "Staffed 97153"
   };
+  const ONGOING = 1052646;
+  const PAUSED = 1052650;
+  const DISCHARGED = 1052647;
   const ongoing = mapCase({ ...base, dealstage: "1310034488" });
-  assert.deepEqual(
-    byNumber(ongoing.requiredLabelIds),
-    byNumber([ALL_CLIENTS, HOME, NY_CLIENT, ACTIVE_CLIENT, STAFFED_97153])
-  );
-  // Paused, Discharged, Disqualified, Closed Lost, Contact Client.
-  for (const dealstage of ["1344955718", "1315313037", "1136629070", "closedlost", "1136629064"]) {
+  const common = [ALL_CLIENTS, HOME, NY_CLIENT, ACTIVE_CLIENT, STAFFED_97153];
+  assert.deepEqual(byNumber(ongoing.requiredLabelIds), byNumber([...common, ONGOING]));
+  // Paused, Discharged (stage label), Disqualified, Closed Lost, Contact Client (no stage label).
+  for (const [dealstage, stageLabels] of [
+    ["1344955718", [PAUSED]],
+    ["1315313037", [DISCHARGED]],
+    ["1136629070", []],
+    ["closedlost", []],
+    ["1136629064", []]
+  ]) {
     const moved = mapCase({ ...base, dealstage });
-    assert.deepEqual(moved.requiredLabelIds, ongoing.requiredLabelIds, dealstage);
+    assert.deepEqual(byNumber(moved.requiredLabelIds), byNumber([...common, ...stageLabels]), dealstage);
     assert.deepEqual(moved.managedLabelIds, ongoing.managedLabelIds, dealstage);
   }
 });
@@ -225,6 +240,8 @@ test("[CL5][4.21] no funding-source label is ever required or managed", () => {
       SERVICES_97151,
       STAFFED_97153,
       X_97153,
+      // 12/04: the stage label group (caseStageLabels.mjs)
+      ...STAGE_LABEL_GROUP,
       ...RETIRED_STAFFING
     ])
   );
@@ -235,11 +252,14 @@ test("[BR19][4.21] every label a Case can require is sendable, the parent label 
   const homes = ["", "Child's House", "More Than One Location", "Other Location"];
   const statuses = ["", "Warm", "Cold"];
   const staffing = ["", "97151 Services", "Staffed 97153", "X 97153", "Pending 97151 Services"];
+  // 12/04: no stage label, an IA stage, an Ongoing child, Paused.
+  const stages = ["", "1213733979", "1216864594", "1278121498", "1344955718"];
   for (const location of locations) {
     for (const specific_home_location of homes) {
       for (const case_status of statuses) {
         for (const staffing_status of staffing) {
-          const mapped = mapCase({ location, specific_home_location, case_status, staffing_status });
+          for (const dealstage of stages) {
+          const mapped = mapCase({ location, specific_home_location, case_status, staffing_status, dealstage });
           assert.equal(mapped.requiredLabelIds.length > 0, true);
           assert.equal(new Set(mapped.requiredLabelIds).size, mapped.requiredLabelIds.length);
           for (const id of mapped.requiredLabelIds) {
@@ -248,6 +268,7 @@ test("[BR19][4.21] every label a Case can require is sendable, the parent label 
           assert.equal(mapped.requiredLabelIds.includes(STAFFING_PARENT), false);
           assert.equal(mapped.managedLabelIds.includes(STAFFING_PARENT), false);
           assert.deepEqual(mapped.labelIds, mapped.requiredLabelIds);
+          }
         }
       }
     }

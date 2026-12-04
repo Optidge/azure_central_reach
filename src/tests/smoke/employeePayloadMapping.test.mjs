@@ -42,7 +42,9 @@ test("[T4][5.9] BT/RBT mapping builds expected safe payload", () => {
     }
   });
 
-  assert.equal(mapped.employeePayload.externalSystemId, "1000001");
+  // 12/04: the create sends the HubSpot record ID; workday_id goes to Workday ID 148668.
+  assert.equal(mapped.employeePayload.externalSystemId, "r1");
+  assert.equal(mapped.metadataValues["148668"], "1000001");
   assert.equal(mapped.employeePayload.firstName, "Alex");
   assert.equal(mapped.employeePayload.lastName, "Rivera");
   assert.equal(mapped.employeePayload.primaryEmail, "alex@example.com");
@@ -73,14 +75,15 @@ test("[B7][5.2] BCBA mapping builds expected payload and metadata", () => {
         state_home: "CO",
         location: "Colorado",
         employee_phone: "5552223333",
-        medicaid_id__ny: "ny1",
-        // B11: no Care Coordinator owner, so 140495 is a blank and raises no warning.
-        coordinator_export_status: "no_owner"
+        medicaid_id__ny: "ny1"
       }
-    }
+    },
+    // B11 (Q-054): the BCBA owner the worker read, so 140495 is sent and raises no warning.
+    careCoordinator: { firstName: "Casey", lastName: "Jordan", email: "casey@example.com" }
   });
 
-  assert.equal(mapped.employeePayload.externalSystemId, "1000002");
+  assert.equal(mapped.employeePayload.externalSystemId, "r2");
+  assert.equal(mapped.metadataValues["148668"], "1000002");
   assert.equal(mapped.employeePayload.primaryEmail, "pat@work.test");
   assert.equal(mapped.employeeFamily, "bcba");
   assert.equal(Object.keys(mapped.metadataValues).length > 0, true);
@@ -215,10 +218,10 @@ test("mapping returns warning when HUBSPOT_PORTAL_ID is missing", () => {
     record: {
       id: "r3",
       properties: {
-        hs_object_id: "r3",
-        coordinator_export_status: "no_owner"
+        hs_object_id: "r3"
       }
-    }
+    },
+    careCoordinator: { firstName: "Casey", lastName: "Jordan", email: "casey@example.com" }
   });
 
   assert.equal(mapped.warnings.length, 1);

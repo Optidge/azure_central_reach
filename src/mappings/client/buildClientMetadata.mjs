@@ -9,6 +9,7 @@ import { HUBSPOT_CASE_OBJECT_TYPE_ID } from "../../constants/hubspot.mjs";
 import { readDate } from "../../lib/dates.mjs";
 import { readCaseStateCode, readStateCode } from "../../lib/fieldFormats.mjs";
 import { careCoordinatorValue } from "../shared/careCoordinator.mjs";
+import { CASE_STAGE_LABEL_GROUP_IDS, stageLabelsFor } from "./caseStageLabels.mjs";
 
 function toTrimmedOrNull(value) {
   if (value === undefined || value === null) {
@@ -469,10 +470,33 @@ export function gradPermitHolderValue(staffNames) {
   return { value: singleSpaced(names).map((name) => `${name} Grad Permit Holder`).join(", ") };
 }
 
-// C10 (item 6, O-17): Care Coordinator 138851. The rule is shared with the BCBA field 140495
-// (B11) and lives in src/mappings/shared/careCoordinator.mjs: status ready sends first name, last
-// name and email, one per line, a blank part skipped; no_owner sends a blank; any other status is
-// left out with the warning care_coordinator_not_ready. Re-exported for clientSyncInputs.mjs.
+// Field 141233 (the referring provider's Medicaid ID and its state; CentralReach has one field for
+// the pair). 12/04 Danny (D-2026-12-04-22): the state comes from the Case property
+// referring_provider_medicaid_id_state (a two-letter code), not from the ID text.
+// Format proposed, not confirmed (D-2026-12-04-06): "<ID> <ST>" when both are filled; the ID alone
+// when the state is blank (what was sent before 12/04, so a Case with no state sends the same);
+// the ID as stored when it already ends with that state code (compared in any case), so the state
+// is never doubled; nothing when the ID is blank. If the format changes, change only this function.
+export const REFERRING_PROVIDER_MEDICAID_ID_PROPERTY = "referring_provider_medicaid_id";
+export const REFERRING_PROVIDER_MEDICAID_ID_STATE_PROPERTY = "referring_provider_medicaid_id_state";
+
+export function medicaidIdWithState(medicaidId, stateCode) {
+  const id = toTrimmedOrNull(medicaidId);
+  const state = toTrimmedOrNull(stateCode);
+  if (id === null || state === null) {
+    return id;
+  }
+  if (id.toUpperCase().endsWith(state.toUpperCase())) {
+    return id;
+  }
+  return `${id} ${state}`;
+}
+
+// C10 (item 6, O-17, Q-054): Care Coordinator 138851. The rule is shared with the BCBA field
+// 140495 (B11) and lives in src/mappings/shared/careCoordinator.mjs: the record owner's first
+// name, last name and email, one per line, a blank part skipped; no owner or a deactivated one
+// (12/04) is blank, which clears a value the integration wrote; an owner not read is left out
+// with the warning care_coordinator_not_ready. Re-exported for clientSyncInputs.mjs.
 export { careCoordinatorValue };
 
 // CL1, row 4.19. The Case `location` stores the state name.
@@ -494,7 +518,8 @@ function ownLabel(labelsByStoredValue, storedValue) {
 }
 
 // Rows 4.19 to 4.21. All Clients is the base label: always required, never managed (CL6).
-function requiredClientLabelIds(dealProps) {
+// 12/04: the stage labels of the current dealstage (caseStageLabels.mjs) follow the main label.
+function requiredClientLabelIds(dealProps, stageLabelIds) {
   const home = HOME_SERVICE_LOCATIONS.includes(toTrimmedOrNull(dealProps.specific_home_location))
     ? CENTRAL_REACH_CLIENT_LABELS.HOME
     : null;
@@ -503,13 +528,15 @@ function requiredClientLabelIds(dealProps) {
     ownLabel(STATE_LABELS, dealProps.location),
     home,
     ownLabel(CASE_STATUS_LABELS, dealProps.case_status),
+    ...stageLabelIds,
     // CL4: a staffing_status equal to one of the three label names; any other value: no label.
     ownLabel(CENTRAL_REACH_CLIENT_STAFFING_LABELS, dealProps.staffing_status)
   ].filter(Boolean);
 }
 
 // Every label the integration maps for a Case. One that is not required is removed (rule 5.6).
-// The three remove-only IDs are the retired staffing labels: managed, never required.
+// The three remove-only IDs are the retired staffing labels: managed, never required. The stage
+// label group (12/04) is managed, so a stage label the current stage does not call for is removed.
 const CLIENT_MANAGED_LABEL_IDS = Object.freeze([
   CENTRAL_REACH_CLIENT_LABELS.NY_CLIENT,
   CENTRAL_REACH_CLIENT_LABELS.NJ_CLIENT,
@@ -517,6 +544,7 @@ const CLIENT_MANAGED_LABEL_IDS = Object.freeze([
   CENTRAL_REACH_CLIENT_LABELS.HOME,
   CENTRAL_REACH_CLIENT_LABELS.ACTIVE_CLIENT,
   CENTRAL_REACH_CLIENT_LABELS.IN_ACTIVE_CLIENT,
+  ...CASE_STAGE_LABEL_GROUP_IDS,
   ...Object.values(CENTRAL_REACH_CLIENT_STAFFING_LABELS),
   ...CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS
 ]);
@@ -533,8 +561,9 @@ function buildHubspotDealUrl(hsObjectId, portalId) {
 // CONTRACT P.5 (a): labels. Every mapper returns two lists of CentralReach label IDs (rule 5.6).
 //   requiredLabelIds  the labels the Case must hold now. All Clients is always in it.
 //   managedLabelIds   every label the integration maps for a Case, required now or not: the
-//                     state, Home, Active / Inactive and staffing labels (rows 4.19 to 4.21), and
-//                     the remove-only IDs, which are never in requiredLabelIds.
+//                     state, Home, Active / Inactive and staffing labels (rows 4.19 to 4.21), the
+//                     stage label group (12/04, caseStageLabels.mjs), and the remove-only IDs,
+//                     which are never in requiredLabelIds.
 //   labelIds          the old name of requiredLabelIds, the same list. Old tests still read it.
 // The worker reads requiredLabelIds and managedLabelIds and passes both to the label sender
 // (contract (e) in src/lib/centralReachClient.mjs). Every ID in requiredLabelIds must be in
@@ -556,11 +585,15 @@ function buildHubspotDealUrl(hsObjectId, portalId) {
 //               staff record with neither a first nor a last name: that field's key is left out
 //               and the answer's `warnings` list names the role ({ code, role, message }), never
 //               a value. A Grad Permit holder with no supervisor leaves 131308 out with the
-//               warning grad_permit_supervisor_missing. A ready Care Coordinator (C10) sends
-//               138851 as first name, last name and email, one per line ("\n"), a blank part
-//               skipped. One that is not ready, or ready with all three blank, leaves 138851 out
-//               with the warning care_coordinator_not_ready ({ code, property, status, message }),
-//               which names the status, never a name or email.
+//               warning grad_permit_supervisor_missing.
+//   careCoordinator  the Case owner (hubspot_owner_id) as the worker read it from the owners API
+//               (Q-054): { firstName, lastName, email }, or null when the Case has no owner, the
+//               owner is not found or is archived. C10 sends 138851 as first name, last name and
+//               email, one per line ("\n"), a blank part skipped. null sends a blank, which
+//               clears a value the integration wrote (12/04 Zeke). undefined (not read) or an
+//               owner with all three blank leaves 138851 out with the warning
+//               care_coordinator_not_ready ({ code, property, status, message }), which names
+//               the reason, never a name or email.
 //
 // CONTRACT P.5 (c): an input that could not be read (rule 5.8) never becomes a blank.
 //   omitFieldIds  CentralReach metadata field IDs whose input could not be read in this run, for
@@ -580,14 +613,15 @@ function buildHubspotDealUrl(hsObjectId, portalId) {
 // link record as it was, and leave the field out of the changed fields. If the saved hash were
 // dropped, a later blank in HubSpot would send no clear and CentralReach would keep the old value.
 // The Case worker maps twice in one run: before the writes, and again after the confirm read.
-// Both mappings get the same staffNames; each gets the omitFieldIds built from its own Case read
-// (the list depends on the Case). If they differ, the two hashes differ and the run ends as
-// "changed during the run" after the CentralReach writes.
+// Both mappings get the same staffNames; each gets the careCoordinator of its own Case read's
+// owner and the omitFieldIds built from that read (the list depends on the Case). If they
+// differ, the two hashes differ and the run ends as "changed during the run" after the
+// CentralReach writes.
 // An input that is not passed at all (undefined) was not read either: the mapper leaves that
 // input's fields out in the same way (a role missing from staffNames: that role's field). A failed
 // association or staff name read is different: it stops the run in the worker and never reaches
 // the mapper.
-export function buildClientMetadata({ deal, portalId, staffNames, omitFieldIds }) {
+export function buildClientMetadata({ deal, portalId, staffNames, careCoordinator, omitFieldIds }) {
   const dealProps = deal?.properties || {};
   const staff = staffNameFields(staffNames);
   // Rule 5.7: reads one date property and notes it when it is filled and unreadable.
@@ -638,8 +672,9 @@ export function buildClientMetadata({ deal, portalId, staffNames, omitFieldIds }
       getServiceLocationAddress2(dealProps),
     [CENTRAL_REACH_CLIENT_METADATA_FIELDS.PHYSICIAN_CREDENTIALS]:
       getPhysicianCredentialsByInsuranceType(dealProps),
-    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.REFERRING_PHYSICIAN_MEDICAID_ID]: toTrimmedOrNull(
-      dealProps.referring_provider_medicaid_id
+    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.REFERRING_PHYSICIAN_MEDICAID_ID]: medicaidIdWithState(
+      dealProps[REFERRING_PROVIDER_MEDICAID_ID_PROPERTY],
+      dealProps[REFERRING_PROVIDER_MEDICAID_ID_STATE_PROPERTY]
     ),
     [CENTRAL_REACH_CLIENT_METADATA_FIELDS.DIAGNOSIS]: getDiagnosis(dealProps),
     // C34, row 4.12: both dates, each to its own field.
@@ -691,7 +726,7 @@ export function buildClientMetadata({ deal, portalId, staffNames, omitFieldIds }
       supervisingBcbaValue(staffNames, dealProps)
     ],
     [CENTRAL_REACH_CLIENT_METADATA_FIELDS.GRAD_PERMIT_HOLDER, gradPermitHolderValue(staffNames)],
-    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR, careCoordinatorValue(dealProps)]
+    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR, careCoordinatorValue(careCoordinator)]
   ]) {
     if (built.warning) {
       warnings.push(built.warning);
@@ -711,7 +746,12 @@ export function buildClientMetadata({ deal, portalId, staffNames, omitFieldIds }
     }
   }
 
-  const requiredLabelIds = requiredClientLabelIds(dealProps);
+  // 12/04 stage labels: a case_status that does not match the stage is logged, never overridden.
+  const stageLabels = stageLabelsFor(dealProps.dealstage, dealProps.case_status);
+  if (stageLabels.warning) {
+    warnings.push(stageLabels.warning);
+  }
+  const requiredLabelIds = requiredClientLabelIds(dealProps, stageLabels.labelIds);
   return {
     requiredLabelIds,
     managedLabelIds: [...CLIENT_MANAGED_LABEL_IDS],

@@ -54,15 +54,17 @@ const CREDENTIAL_LABELS = [NY_MEDICAID, AETNA, CIGNA, CARELON, CO_MEDICAID];
 
 const byNumber = (values) => [...values].sort((left, right) => left - right);
 
-function map(employeeType, properties) {
+function map(employeeType, properties, careCoordinator) {
   return buildEmployeePayload({
     employeeType,
     config: CONFIG,
-    record: { id: "9001", properties: { hs_object_id: "9001", ...properties } }
+    record: { id: "9001", properties: { hs_object_id: "9001", ...properties } },
+    careCoordinator
   });
 }
-// B11: a BCBA with no Care Coordinator owner, so 140495 is a blank and raises no warning.
-const bcba = (properties) => map("bcba", { coordinator_export_status: "no_owner", ...properties });
+// B11 (Q-054): a BCBA whose owner the worker read, so 140495 is sent and raises no warning.
+const BCBA_OWNER = Object.freeze({ firstName: "Casey", lastName: "Jordan", email: "casey@example.com" });
+const bcba = (properties) => map("bcba", properties, BCBA_OWNER);
 const bt = (properties) => map("bt_rbt", properties);
 
 // --- 5.1, B6: BCBA gender ---

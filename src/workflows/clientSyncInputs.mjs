@@ -209,13 +209,15 @@ export async function readGradPermitSupervisors({
 // read; a staff field holding a record with no name (the mapper leaves it out too and warns);
 // 131308 or 136052 when the mapper leaves it out (a Grad Permit holder with no supervisor, a
 // nameless BCBA, the mixed-holder Case of item 9 rule 7, or no supervising BCBA and a blank typed
-// supplier); 138851 when the Care Coordinator is not ready (C10, item 6). `deal` is the Case the
-// mapper is given, for the typed supplier and the coordinator status.
-export function omitFieldIdsFor({ base = [], staffNames, deal }) {
+// supplier); 138851 when the Care Coordinator is not ready (C10: owner not read, or an owner with
+// no name or email; 12/04: no owner or a deactivated one is a clear, not left out). `deal` is the
+// Case the mapper is given, for the typed supplier; `careCoordinator` is the owner the mapper is
+// given (readCareCoordinatorOwner).
+export function omitFieldIdsFor({ base = [], staffNames, deal, careCoordinator }) {
   const ids = new Set((base || []).map((id) => String(id)));
   const { SUPERVISING_BCBA, GRAD_PERMIT_HOLDER, CARE_COORDINATOR } =
     CENTRAL_REACH_CLIENT_METADATA_FIELDS;
-  if (careCoordinatorValue(deal?.properties).omit) {
+  if (careCoordinatorValue(careCoordinator).omit) {
     ids.add(String(CARE_COORDINATOR));
   }
   if (staffNames === undefined) {

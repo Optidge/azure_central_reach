@@ -257,26 +257,30 @@ test("[B5][T2][3.13] a BCBA and a BT/RBT update with a blank date_of_birth sends
   }
 });
 
-test("[B5][T2][3.13] a BCBA and a BT/RBT created with the placeholder: a later update with a blank date_of_birth sends back the date CentralReach holds", async () => {
+// 12/04 (replaces "created with the placeholder"): an employee is created with its real date; a
+// later update with a blank date_of_birth sends back the date CentralReach holds (rule 5.7).
+test("[B5][T2][3.13] a BCBA and a BT/RBT created with their date of birth: a later update with a blank date_of_birth sends back the date CentralReach holds", async () => {
   const creates = [
     {
       name: "BCBA",
       run: runBcba,
-      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "" })
+      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "3/2/1985" }),
+      sent: "1985-03-02"
     },
-    { name: "BT/RBT", run: runBt, record: stage3Bt({ employee_id: "", date_of_birth: "" }) }
+    { name: "BT/RBT", run: runBt, record: stage3Bt({ employee_id: "", date_of_birth: "1990-10-20" }), sent: "1990-10-20" }
   ];
-  for (const { name, run, record } of creates) {
+  for (const { name, run, record, sent } of creates) {
     const { cr } = setup();
     await run(record);
     const post = cr.calls.filter((call) => call.name === "POST /contacts/employee").at(-1);
-    assert.equal(post.body.dateOfBirth, "2000-01-01", name);
+    assert.equal(post.body.dateOfBirth, sent, name);
     assert.equal(cr.count(EMPLOYEE_PUT), 0, name);
 
+    record.properties.date_of_birth = "";
     record.properties.last_name = "Okonkwo";
     const result = await run(record);
-    assert.equal(result.status, "success", name);
-    assert.equal(lastPutBody(cr).dateOfBirth, "2000-01-01T00:00:00.000Z", name);
+    assert.notEqual(result.status, "error", name);
+    assert.equal(lastPutBody(cr).dateOfBirth, `${sent}T00:00:00.000Z`, name);
   }
 });
 

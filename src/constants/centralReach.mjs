@@ -3,11 +3,6 @@ export const CENTRAL_REACH_EMPLOYEE_TYPES = {
   BCBA: "BCBA"
 };
 
-// Central Reach requires a date of birth to create an employee. Placeholder used only on a create
-// when the HubSpot date of birth (date_of_birth on the BT/RBT and the BCBA) is blank (Zeke, 2026-11-16).
-// Temporary: pending a decision with Danny.
-export const EMPLOYEE_CREATE_DEFAULT_DATE_OF_BIRTH = "2000-01-01";
-
 export const CENTRAL_REACH_EMPLOYEE_LABELS = {
   ALL_EMPLOYEES: 1052618,
   BT_NY: 1052630,
@@ -57,7 +52,10 @@ export const CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS = {
   HUBSPOT_LINK_TO_BCBA_RECORD: 138703,
   // B11 (O-17): "Care Coordinator", type `input`, BCBA only (Zeke's read, 2026-11-25). The same
   // three-line value as the Client field 138851 (src/mappings/shared/careCoordinator.mjs).
-  BCBA_CARE_COORDINATOR: 140495
+  BCBA_CARE_COORDINATOR: 140495,
+  // 12/04 Zeke: "Workday ID", type `input`, contactType Employee (live metadata read 2026-12-04).
+  // BCBA and BT/RBT, from HubSpot workday_id; a blank workday_id never clears it.
+  WORKDAY_ID: 148668
 };
 
 export const CENTRAL_REACH_CLIENT_LABELS = {
@@ -68,6 +66,31 @@ export const CENTRAL_REACH_CLIENT_LABELS = {
   HOME: 1052656,
   ACTIVE_CLIENT: 1125427,
   IN_ACTIVE_CLIENT: 1121488
+};
+
+// Client stage labels (workbook rows CL-06 to CL-11, CL-13 to CL-19, CL-22, CL-24; 12/04 Sara via
+// Danny: every workbook label is sent). IDs and parents from the CentralReach label list
+// (org_labels_2026-11-25.json). Parents: Active Client IA under Case Stage 1052614; the IA labels
+// under Active Client IA; Service Ready, Restaffing- Paused (no BT) and Ongoing under Active
+// Client; First three days, Ongoing- 2nd BT needed, Restaffing-BCBA Needed and Reasessment under
+// Ongoing; Paused and Discharged under In-Active Client. Which stage sends which label is in
+// src/mappings/client/caseStageLabels.mjs.
+export const CENTRAL_REACH_CLIENT_STAGE_LABELS = {
+  ACTIVE_CLIENT_IA: 1142656,
+  INITIAL_ASSESSMENT: 1121491,
+  PENDING_IA_AUTH: 1052657,
+  IA_IN_PROCESS: 1082206,
+  IA_COMPLETE: 1132634,
+  PENDING_ONGOING_AUTH: 1121490,
+  SERVICE_READY: 1132635,
+  RESTAFFING_PAUSED_NO_BT: 1052664,
+  ONGOING: 1052646,
+  FIRST_THREE_DAYS: 1132637,
+  ONGOING_2ND_BT_NEEDED: 1132638,
+  RESTAFFING_BCBA_NEEDED: 1052663,
+  REASSESSMENT: 1132640,
+  PAUSED: 1052650,
+  DISCHARGED: 1052647
 };
 
 // Parent label "Staffing Status" in Central Reach. The staffing labels sit under it. It is never
@@ -93,7 +116,8 @@ export const CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS = Object.freeze([
 ]);
 
 // The label IDs a mapper may send (BUILD-PLAN row P.3, rule 5.6): the base and managed labels of
-// BUILD-PLAN section 9, and the New Mexico and Virginia Employee constants. The label sender
+// BUILD-PLAN section 9, the client stage labels (12/04), and the New Mexico and Virginia Employee
+// constants. The label sender
 // (row L.1) posts no ID the integration adds unless it is in this list.
 // The list is written out on purpose: adding a constant above does not make it sendable.
 // Not in the list: the parent label Staffing Status and the remove-only IDs. The Case funding-source
@@ -111,6 +135,22 @@ export const CENTRAL_REACH_SENDABLE_LABEL_IDS = Object.freeze([
   CENTRAL_REACH_CLIENT_STAFFING_LABELS["97151 Services"],
   CENTRAL_REACH_CLIENT_STAFFING_LABELS["Staffed 97153"],
   CENTRAL_REACH_CLIENT_STAFFING_LABELS["X 97153"],
+  // Client, managed: stage labels (12/04, src/mappings/client/caseStageLabels.mjs)
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.ACTIVE_CLIENT_IA,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.INITIAL_ASSESSMENT,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.PENDING_IA_AUTH,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.IA_IN_PROCESS,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.IA_COMPLETE,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.PENDING_ONGOING_AUTH,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.SERVICE_READY,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.RESTAFFING_PAUSED_NO_BT,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.ONGOING,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.FIRST_THREE_DAYS,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.ONGOING_2ND_BT_NEEDED,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.RESTAFFING_BCBA_NEEDED,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.REASSESSMENT,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.PAUSED,
+  CENTRAL_REACH_CLIENT_STAGE_LABELS.DISCHARGED,
   // Employee, base: All Employees and Clinical (BL8, TL4), the BCBA header (BL1), the BT/RBT
   // header (Q-052)
   CENTRAL_REACH_EMPLOYEE_LABELS.ALL_EMPLOYEES,

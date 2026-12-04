@@ -11,6 +11,7 @@ import {
   readPhone,
   readStateCode
 } from "../../lib/fieldFormats.mjs";
+import { workdayIdIsValid } from "../../lib/syncDecisions.mjs";
 import { careCoordinatorValue } from "../shared/careCoordinator.mjs";
 
 // The employee side accepts m / f as well as male / female (kept from before F-1).
@@ -21,22 +22,41 @@ function trimOrNull(value) {
   return stringValue || null;
 }
 
-// Guide [G17]: send workday_id, or the HubSpot record ID when workday_id is blank.
-// A linked update replaces this with the id Central Reach already holds.
-export function externalSystemIdForCreate(properties, recordId) {
-  const workdayId = trimOrNull(properties?.workday_id);
-  if (workdayId) {
-    return workdayId;
-  }
+// 12/04 Zeke (D-2026-12-04-26/-27, Q-070 open with Danny): a create always sends the HubSpot
+// record ID (hs_object_id) as the CentralReach External System ID, whether or not workday_id is
+// filled; workday_id goes to the Workday ID metadata field (148668) instead. An update never sets
+// or changes an External System ID (buildEmployeePayloadForContactId in centralReachClient.mjs).
+export function externalSystemIdForCreate(recordId) {
   return String(recordId ?? "").trim();
+}
+
+// 12/04 Zeke: workday_id (BCBA and BT/RBT) goes to CentralReach employee metadata 148668 "Workday
+// ID" on create and on update, as soon as it is filled. A blank workday_id sends nothing and never
+// clears the field: 148668 is named in keepFieldIds, so the worker leaves it out (not sent, not
+// cleared, saved hash kept). The client's format (7 digits starting with 1 or 2) is not enforced:
+// any other filled value is still sent (production holds one 18-character value) and raises the
+// warning workday_id_unexpected_format, which names the property, never the value.
+function addWorkdayIdField({ properties, metadataValues, keepFieldIds, warnings }) {
+  const workdayId = trimOrNull(properties?.workday_id);
+  if (workdayId === null) {
+    keepFieldIds.push(CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID);
+    return;
+  }
+  metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID] = workdayId;
+  if (!workdayIdIsValid(workdayId)) {
+    warnings.push({
+      code: "workday_id_unexpected_format",
+      message: "workday_id is not 7 digits starting with 1 or 2; it is sent as it is."
+    });
+  }
 }
 
 // The HubSpot property each employee type reads its date of birth from. Both are `date_of_birth`
 // and both are text in production (EMP §1, 2026-11-23): the BT/RBT one is a property sync from the
 // Contact's text `date_of_birth` (item 16), the BCBA one plain text (item 1, O-10; Zeke 2026-11-23
 // "use date_of_birth", replacing `dob` of decision 48). `readTextDate` converts the typed forms to
-// YYYY-MM-DD, the format sent to CentralReach `dateOfBirth`. Blank on a create sends the
-// placeholder (centralReachClient.mjs, create only).
+// YYYY-MM-DD, the format sent to CentralReach `dateOfBirth`. 12/04: blank on a create is a
+// missing required field (validateEmployeePayload); there is no placeholder.
 export const BT_RBT_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
 export const BCBA_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
 
@@ -283,7 +303,7 @@ function buildBtRbtPayload({ record, config }) {
   }
 
   const employeePayload = {
-    externalSystemId: externalSystemIdForCreate(properties, recordId),
+    externalSystemId: externalSystemIdForCreate(recordId),
     firstName: trimOrNull(properties.first_name),
     lastName: trimOrNull(properties.last_name),
     gender: valueOf(readGender, "gender", GENDER_OPTIONS),
@@ -322,6 +342,8 @@ function buildBtRbtPayload({ record, config }) {
 
   // T9 held (2026-11-23): BT/RBT personal email is not sent until the field is confirmed with Danny and the client (O-51).
   const metadataValues = {};
+  const keepFieldIds = [];
+  addWorkdayIdField({ properties, metadataValues, keepFieldIds, warnings });
   if (workAddress) {
     metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORK_ADDRESS] = workAddress;
   }
@@ -341,6 +363,7 @@ function buildBtRbtPayload({ record, config }) {
     employeePayload,
     metadataValues,
     warnings,
+    keepFieldIds,
     requiredLabelIds: requiredBtRbtLabels({ btRbtType, workStates }),
     managedLabelIds: managedBtRbtLabels(btRbtType),
     workStates,
@@ -353,7 +376,7 @@ function buildBtRbtPayload({ record, config }) {
   };
 }
 
-function buildBcbaPayload({ record, config }) {
+function buildBcbaPayload({ record, config, careCoordinator }) {
   const properties = record?.properties || {};
   const recordId = properties.hs_object_id || record?.id;
   const dateFields = employeeDateFields(properties, BCBA_DATE_OF_BIRTH_PROPERTY);
@@ -365,7 +388,7 @@ function buildBcbaPayload({ record, config }) {
   warnings.push(...unmappedCredentialOptionWarnings(properties));
 
   const employeePayload = {
-    externalSystemId: externalSystemIdForCreate(properties, recordId),
+    externalSystemId: externalSystemIdForCreate(recordId),
     firstName: trimOrNull(properties.first_name),
     lastName: trimOrNull(properties.last_name),
     // B6, row 5.1: gender_new, never the archived gender.
@@ -404,6 +427,7 @@ function buildBcbaPayload({ record, config }) {
   // and 138069 is named in keepFieldIds, so the worker omits it (not sent, not cleared, saved
   // hash kept).
   const keepFieldIds = [];
+  addWorkdayIdField({ properties, metadataValues, keepFieldIds, warnings });
   if (trimOrNull(properties[EMPLOYEE_PERSONAL_EMAIL_PROPERTY]) === null) {
     keepFieldIds.push(CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.PERSONAL_EMAIL);
   } else {
@@ -420,9 +444,11 @@ function buildBcbaPayload({ record, config }) {
     warnings.push(buildMissingPortalWarning());
   }
 
-  // B11 (O-17): Care Coordinator 140495, the same rule as the Case 138851. Not ready: the key is
+  // B11 (O-17, Q-054): Care Coordinator 140495, the same rule as the Case 138851: the BCBA owner
+  // the worker read (careCoordinator). No owner, or a deactivated one (null): blank, which clears a
+  // value the integration wrote (12/04 Zeke). Not ready (not read, or no name or email): the key is
   // left out and the worker's omit list names 140495, so it is not sent and not cleared.
-  const coordinator = careCoordinatorValue(properties);
+  const coordinator = careCoordinatorValue(careCoordinator);
   if (coordinator.warning) {
     warnings.push(coordinator.warning);
   }
@@ -478,12 +504,15 @@ function buildBcbaPayload({ record, config }) {
 // field is then not sent and not cleared. Row 3.18: the worker also keeps the field's saved hash
 // in the link record and leaves the field out of the changed fields, so a later blank in HubSpot
 // still sends the clear.
-export function buildEmployeePayload({ record, employeeType, config }) {
+// careCoordinator (BCBA only, B11, Q-054): the record owner as the worker read it from the owners
+// API, { firstName, lastName, email }, or null (no owner, not found, archived: 140495 is cleared).
+// The mapper calls no API. A BT/RBT has no Care Coordinator field.
+export function buildEmployeePayload({ record, employeeType, config, careCoordinator }) {
   if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BT_RBT) {
     return buildBtRbtPayload({ record, config });
   }
   if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA) {
-    return buildBcbaPayload({ record, config });
+    return buildBcbaPayload({ record, config, careCoordinator });
   }
   throw new Error("Unsupported employeeType");
 }

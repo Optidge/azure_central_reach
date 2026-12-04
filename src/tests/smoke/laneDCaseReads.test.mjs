@@ -11,7 +11,7 @@ import { CENTRAL_REACH_CLIENT_METADATA_FIELDS } from "../../constants/centralRea
 import { buildClientMetadata } from "../../mappings/client/buildClientMetadata.mjs";
 import { CASE_PROPERTIES, caseRequestProperties } from "../../mappings/client/clientProperties.mjs";
 import * as hubspotClient from "../../lib/hubspotClient.mjs";
-import { createHubSpotClient, readObjectsBatch } from "../../lib/hubspotClient.mjs";
+import { clearOwnerCache, createHubSpotClient, readObjectsBatch } from "../../lib/hubspotClient.mjs";
 import { answeringPortalCheck, portalCheckedHubSpotConfig } from "./hubspotPortalCheckFake.mjs";
 import { FAILURE_KINDS, classifyFailure } from "../../lib/retry.mjs";
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
@@ -35,7 +35,13 @@ import {
   sentValue,
   caseStaff
 } from "./laneDFakes.mjs";
-import { httpError, hubspotAnswer, timeoutError, workflowConfig } from "./stage2Fakes.mjs";
+import {
+  FAKE_OWNER,
+  fakeOwners,
+  httpError,
+  hubspotAnswer,
+  workflowConfig
+} from "./stage2Fakes.mjs";
 import {
   CASE_LINK,
   METADATA_DELETE,
@@ -366,15 +372,15 @@ test("[C12] a typed supplier filled in between the first read and the confirm re
   assert.equal(metadataWriteCount(cr, FIELD.supervising, "PUT"), 0);
 });
 
-test("[C10] a Care Coordinator that turns ready between the first read and the confirm read ends the run as changed during the run (SYNC_STALE), not success", async () => {
+test("[C10] a Case owner set between the first read and the confirm read ends the run as changed during the run (SYNC_STALE), not success", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan", "refreshing"));
+  const record = linkedCase(cr, ownedBy(""));
   await assert.rejects(
     run(
       record,
-      caseDeps({
+      ownerDeps({
         record,
-        getDealById: changedOnConfirmRead(record, { coordinator_export_status: "ready" })
+        getDealById: changedOnConfirmRead(record, ownedBy("11"))
       })
     ),
     (error) => error.code === "SYNC_STALE"
@@ -383,9 +389,8 @@ test("[C10] a Care Coordinator that turns ready between the first read and the c
 });
 
 test("[BR16][4.14] when the staff cannot be read at all (no object types), the staff fields are omitted, not sent blank", () => {
-  // The Care Coordinator is sent (no_owner), so only the staff fields are in the list.
-  const noOwner = { properties: { coordinator_export_status: "no_owner" } };
-  const omit = omitFieldIdsFor({ base: [], staffNames: undefined, deal: noOwner });
+  // The Care Coordinator is sent (the Case owner was read), so only the staff fields are in the list.
+  const omit = omitFieldIdsFor({ base: [], staffNames: undefined, deal: { properties: {} }, careCoordinator: FAKE_OWNER });
   // Item 9: Supervising BCBA 131308 and Grad Permit Holder 136052 are built from the staff too.
   assert.deepEqual(
     omit.map(Number).sort((a, b) => a - b),
@@ -393,30 +398,31 @@ test("[BR16][4.14] when the staff cannot be read at all (no object types), the s
   );
   // Staff that were read add nothing; the seam's list is kept as it is. (The Case has a typed
   // supplier: with none and no BCBA, 131308 is left out too, insert E.)
-  const deal = {
-    properties: { ongoing_central_reach_provider_supplier: "Jane Doe", coordinator_export_status: "no_owner" }
-  };
-  assert.deepEqual(omitFieldIdsFor({ base: [111], staffNames: EMPTY_STAFF_NAMES, deal }), ["111"]);
+  const deal = { properties: { ongoing_central_reach_provider_supplier: "Jane Doe" } };
+  assert.deepEqual(
+    omitFieldIdsFor({ base: [111], staffNames: EMPTY_STAFF_NAMES, deal, careCoordinator: FAKE_OWNER }),
+    ["111"]
+  );
 });
 
-test("[C10][3.18] the omit list holds 138851 when the Care Coordinator is not ready, whether or not the staff were read, and not when it is ready or no_owner", () => {
-  const caseWith = (properties) => ({ properties });
+// 12/04 Zeke (replaces the Q-054 interim, where no owner was omitted too): no owner, not found or
+// deactivated (null) is a blank that clears, so it is not in the omit list.
+test("[C10][3.18] the omit list holds 138851 when the Case owner was not read or has all parts blank, whether or not the staff were read; not when the owner has a part, and not for no owner (null: a clear)", () => {
   const COORDINATOR = String(FIELD.careCoordinator);
+  const deal = { properties: {} };
   for (const staffNames of [undefined, EMPTY_STAFF_NAMES]) {
-    for (const status of ["missing_match", "refreshing", null]) {
-      const deal = caseWith({ coordinator_export_status: status, care_coordinator_first_name: "Casey" });
-      assert.equal(omitFieldIdsFor({ staffNames, deal }).includes(COORDINATOR), true, String(status));
-    }
-    const readyNoName = caseWith({ coordinator_export_status: "ready" });
-    assert.equal(omitFieldIdsFor({ staffNames, deal: readyNoName }).includes(COORDINATOR), true);
-    for (const properties of [
-      { coordinator_export_status: "ready", care_coordinator_last_name: "Jordan" },
-      { coordinator_export_status: "no_owner" }
-    ]) {
+    for (const careCoordinator of [undefined, { firstName: " ", lastName: "", email: null }]) {
       assert.equal(
-        omitFieldIdsFor({ staffNames, deal: caseWith(properties) }).includes(COORDINATOR),
+        omitFieldIdsFor({ staffNames, deal, careCoordinator }).includes(COORDINATOR),
+        true,
+        JSON.stringify(careCoordinator)
+      );
+    }
+    for (const careCoordinator of [FAKE_OWNER, { firstName: null, lastName: "Jordan", email: null }, null]) {
+      assert.equal(
+        omitFieldIdsFor({ staffNames, deal, careCoordinator }).includes(COORDINATOR),
         false,
-        JSON.stringify(properties)
+        JSON.stringify(careCoordinator)
       );
     }
   }
@@ -504,7 +510,7 @@ test("[C11][4.14] readStaffNames makes no call for a type with no staff and keep
   assert.deepEqual(staffNames.initialAssessmentBcba, []);
 });
 
-// --- 4.16: the Care Coordinator (item 6: the coordinator workflow's fields; was decision 39) ---
+// --- 4.16: the Care Coordinator (Q-054, Zeke 2026-12-02: the Case owner, read through the owners API) ---
 
 // HubSpot's answer to the Case read, every requested key there except `name`.
 function answerWithout(record, name) {
@@ -515,50 +521,66 @@ function answerWithout(record, name) {
   };
 }
 
-// O-17 (11.a, 11.b): 138851 holds first name, last name and email, one per line.
+// O-17 (11.a, 11.b): 138851 holds first name, last name and email, one per line. The owners API
+// fake answers these owner IDs; any other ID answers null, as a 404 or an archived owner does.
 const COORDINATOR_EMAIL = "coordinator@example.com";
-const coordinator = (first, last, status = "ready", email = COORDINATOR_EMAIL) => ({
-  care_coordinator_first_name: first,
-  care_coordinator_last_name: last,
-  care_coordinator_email: email,
-  coordinator_export_status: status
-});
+const owner = (firstName, lastName, email = COORDINATOR_EMAIL) => ({ firstName, lastName, email });
+const OWNERS = {
+  11: owner("Casey", "Jordan"),
+  12: owner("Riley", "Chen"),
+  14: owner("Ann", "Lee", "ann.lee@example.com"),
+  15: owner("  Casey ", " Jordan  "),
+  16: owner(" ", "", null),
+  21: owner("Old", "One"),
+  22: owner("New", "Two"),
+  31: owner("X", "One"),
+  32: owner("Y", "Two")
+};
+const NOT_FOUND = "199";
+const ownedBy = (ownerId) => ({ hubspot_owner_id: ownerId });
+// The worker's dependencies with the owners fake above. `owners` may be passed to count its calls.
+const ownerDeps = ({ owners = fakeOwners(OWNERS), ...args }) =>
+  caseDeps({ getOwnerById: owners.getOwnerById, ...args });
 const lines = (first, last) => `${first}\n${last}\n${COORDINATOR_EMAIL}`;
 const savedCoordinatorHash = (container) =>
   container.get(CASE_LINK.pk, CASE_LINK.id).data.fieldHashes[`metadata.${FIELD.careCoordinator}`];
 
-test("[C10][4.16] a ready Care Coordinator sends \"<first>\\n<last>\\n<email>\", trimmed, to field 138851", async () => {
+test("[C10][4.16] the Case owner sends \"<first>\\n<last>\\n<email>\", trimmed, to field 138851; the owners API is called with the Case's owner ID", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("  Casey ", " Jordan  "));
-  const result = await run(record, caseDeps({ record }));
+  const record = linkedCase(cr, ownedBy("15"));
+  const owners = fakeOwners(OWNERS);
+  const result = await run(record, ownerDeps({ record, owners }));
 
   assert.equal(result.status, "success");
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
+  // The first read and the confirm read each resolve the owner of their own answer.
+  assert.deepEqual(owners.calls, ["15", "15"]);
 });
 
-test("[C10][4.16] a changed Care Coordinator name sends the new value to field 138851", async () => {
+test("[C10][4.16] a changed Case owner sends the new owner's value to field 138851", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan"));
-  await run(record, caseDeps({ record }));
+  const record = linkedCase(cr, ownedBy("11"));
+  await run(record, ownerDeps({ record }));
   const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
 
-  Object.assign(record.properties, coordinator("Riley", "Chen"));
-  const result = await run(record, caseDeps({ record }));
+  Object.assign(record.properties, ownedBy("12"));
+  const result = await run(record, ownerDeps({ record }));
 
   assert.equal(result.status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore + 1);
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Riley", "Chen"));
 });
 
-test("[C10][4.16] a changed Care Coordinator email alone (names the same) sends one PUT to field 138851 with the new three-line value", async () => {
+test("[C10][4.16] the same owner with a changed email (names the same) sends one PUT to field 138851 with the new three-line value", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan"));
-  await run(record, caseDeps({ record }));
+  const record = linkedCase(cr, ownedBy("11"));
+  const directory = { 11: owner("Casey", "Jordan") };
+  await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
   const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
   const writesBefore = cr.writes().length;
 
-  record.properties.care_coordinator_email = "casey.new@example.com";
-  const result = await run(record, caseDeps({ record }));
+  directory[11] = owner("Casey", "Jordan", "casey.new@example.com");
+  const result = await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
 
   assert.equal(result.status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore + 1);
@@ -571,9 +593,9 @@ test("[C10][4.16] a changed Care Coordinator email alone (names the same) sends 
   assert.equal(sentValue(cr, FIELD.careCoordinator), "Casey\nJordan\ncasey.new@example.com");
 });
 
-test("[C10][4.16] a saved hash of the old one-line value \"Ann Lee\": the next ready run sends 138851 once in the three-line form, and the run after that is a noop", async () => {
+test("[C10][4.16] a saved hash of the old one-line value \"Ann Lee\": the next run sends 138851 once in the three-line form, and the run after that is a noop", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Ann", "Lee", "ready", "ann.lee@example.com"));
+  const record = linkedCase(cr, ownedBy("14"));
   // The code before O-17 sent "<first> <last>" and saved that value's hash.
   const oneLineMapper = (input) => {
     const mapped = buildClientMetadata(input);
@@ -581,85 +603,84 @@ test("[C10][4.16] a saved hash of the old one-line value \"Ann Lee\": the next r
     return mapped;
   };
   assert.equal(
-    (await run(record, caseDeps({ record, buildClientMetadata: oneLineMapper }))).status,
+    (await run(record, ownerDeps({ record, buildClientMetadata: oneLineMapper }))).status,
     "success"
   );
   assert.equal(sentValue(cr, FIELD.careCoordinator), "Ann Lee");
   const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
 
-  const result = await run(record, caseDeps({ record }));
+  const result = await run(record, ownerDeps({ record }));
   assert.equal(result.status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore + 1);
   assert.equal(sentValue(cr, FIELD.careCoordinator), "Ann\nLee\nann.lee@example.com");
 
   const writesBefore = cr.writes().length;
-  const next = await run(record, caseDeps({ record }));
+  const next = await run(record, ownerDeps({ record }));
   assert.equal(next.operation, "noop");
   assert.equal(cr.writes().length, writesBefore);
 });
 
-test("[C10][4.16] status no_owner is a real blank: a name written before is cleared", async () => {
-  const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan"));
-  await run(record, caseDeps({ record }));
-  assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
+// 12/04 Zeke (Q-069; replaces the Q-054 interim "no write, no clear"): "the care coordinator needs
+// to reflect what is in HubSpot"; a removed or deactivated owner clears the field.
+test("[C10][3.18] 12/04: after a name was written, a blank owner, a removed owner (null key) and an owner the owners API does not find (404: deactivated or unknown) clear 138851 once; the run is success with no warning", async () => {
+  for (const ownerId of ["", null, NOT_FOUND]) {
+    const { cr } = setup();
+    const record = linkedCase(cr, ownedBy("11"));
+    await run(record, ownerDeps({ record }));
+    assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
 
-  record.properties.coordinator_export_status = "no_owner";
-  const result = await run(record, caseDeps({ record }));
+    Object.assign(record.properties, ownedBy(ownerId));
+    const logs = [];
+    const result = await run(record, ownerDeps({ record, logs }));
+    const label = String(ownerId);
 
-  assert.equal(result.status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
+    assert.equal(result.status, "success", label);
+    assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1, label);
+    assert.deepEqual(logged(logs, "Client metadata mapper warning."), [], label);
+
+    // Cleared once: the next run with no owner sends nothing more.
+    const writesBefore = cr.writes().length;
+    const next = await run(record, ownerDeps({ record }));
+    assert.equal(next.operation, "noop", label);
+    assert.equal(cr.writes().length, writesBefore, label);
+  }
 });
 
-test("[C10][3.18] a Care Coordinator that is not ready (missing_match) after a name was written: no write, no clear, the saved hash stays, the warning names the status only; a later no_owner still sends the clear", async () => {
+test("[C10][3.18] an owner with all parts blank is still left out: no write, no clear, the saved hash stays, the warning names the reason only", async () => {
   const { container, cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan"));
-  await run(record, caseDeps({ record }));
+  const record = linkedCase(cr, ownedBy("11"));
+  await run(record, ownerDeps({ record }));
   const savedHash = savedCoordinatorHash(container);
   assert.ok(savedHash);
 
-  // The workflow is refreshing the coordinator: the names may be stale or blank.
-  Object.assign(record.properties, coordinator("Riley", null, "missing_match"));
+  Object.assign(record.properties, ownedBy("16"));
   const logs = [];
   const writesBefore = cr.writes().length;
-  const result = await run(record, caseDeps({ record, logs }));
+  const result = await run(record, ownerDeps({ record, logs }));
 
   assert.equal(result.operation, "noop");
   assert.equal(cr.writes().length, writesBefore);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
   assert.equal(savedCoordinatorHash(container), savedHash);
   const warnings = logged(logs, "Client metadata mapper warning.");
   assert.deepEqual(
     warnings.map(({ meta }) => [meta.code, meta.property, meta.status]),
-    [["care_coordinator_not_ready", "coordinator_export_status", "missing_match"]]
+    [["care_coordinator_not_ready", "hubspot_owner_id", "owner_incomplete"]]
   );
-  assert.equal(/Riley|Casey|Jordan|coordinator@/.test(JSON.stringify(warnings)), false);
-
-  record.properties.coordinator_export_status = "no_owner";
-  const cleared = await run(record, caseDeps({ record }));
-  assert.equal(cleared.status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
+  assert.equal(/Casey|Jordan|coordinator@/.test(JSON.stringify(warnings)), false);
 });
 
-test("[C10][3.18] a Case whose Care Coordinator was never written and is not ready (blank status) sends nothing to field 138851", async () => {
+test("[C10][3.18] a Case whose Care Coordinator was never written and has no owner sends nothing to field 138851, so a value entered in CentralReach stays; the old workflow-set properties are not read", async () => {
   const { cr } = setup();
-  // care_coordinator_name (decision 39's source) is no longer read.
-  const record = linkedCase(cr, { ...coordinator("Casey", "Jordan", null), care_coordinator_name: "Casey Jordan" });
-  const result = await run(record, caseDeps({ record }));
-
-  assert.equal(result.status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), 0);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
-});
-
-test("[C10][3.18] a linked Case with no_owner and no saved copy of 138851 sends no PUT and no DELETE to 138851, so a value entered in CentralReach stays", async () => {
-  const { container, cr } = setup();
-  // A clean run while the coordinator is not ready: a saved copy with no hash for 138851.
-  const record = linkedCase(cr, coordinator("Casey", "Jordan", "missing_match"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-  assert.equal(savedCoordinatorHash(container), undefined);
-
-  record.properties.coordinator_export_status = "no_owner";
-  const result = await run(record, caseDeps({ record }));
+  const record = linkedCase(cr, {
+    ...ownedBy(""),
+    care_coordinator_name: "Casey Jordan",
+    care_coordinator_first_name: "Casey",
+    care_coordinator_last_name: "Jordan",
+    care_coordinator_email: COORDINATOR_EMAIL,
+    coordinator_export_status: "ready"
+  });
+  const result = await run(record, ownerDeps({ record }));
 
   assert.equal(result.status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), 0);
@@ -668,201 +689,118 @@ test("[C10][3.18] a linked Case with no_owner and no saved copy of 138851 sends 
 
 const isStale = (error) => error.code === "SYNC_STALE";
 
-test("[C10][3.18] a name sent by a run that then went stale is sent again once the coordinator is ready, also when it is back to the last clean value", async () => {
+test("[C10][3.18] a name sent by a run that then went stale is sent again once the owner is back, also when it is back to the last clean value", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Old", "One"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
+  const record = linkedCase(cr, ownedBy("21"));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
 
-  // The run sends "New Two"; the confirm read finds the workflow refreshing the old name.
-  Object.assign(record.properties, coordinator("New", "Two"));
-  const refreshingOld = changedOnConfirmRead(record, coordinator("Old", "One", "refreshing"));
-  await assert.rejects(run(record, caseDeps({ record, getDealById: refreshingOld })), isStale);
+  // The run sends "New Two"; the confirm read finds the owner removed.
+  Object.assign(record.properties, ownedBy("22"));
+  const removed = changedOnConfirmRead(record, ownedBy(""));
+  await assert.rejects(run(record, ownerDeps({ record, getDealById: removed })), isStale);
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("New", "Two"));
 
-  // The retry while refreshing: 138851 is left out and the run ends clean.
-  Object.assign(record.properties, coordinator("Old", "One", "refreshing"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
+  // The retry with no owner: 138851 is cleared (12/04) and the run ends clean.
+  Object.assign(record.properties, ownedBy(""));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
   const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
 
-  // Ready with the old name: CentralReach may still hold "New Two", so the name is sent.
-  record.properties.coordinator_export_status = "ready";
-  const result = await run(record, caseDeps({ record }));
+  // The old owner again: CentralReach may still hold "New Two", so the name is sent.
+  Object.assign(record.properties, ownedBy("21"));
+  const result = await run(record, ownerDeps({ record }));
   assert.equal(result.status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore + 1);
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Old", "One"));
 });
 
-test("[C10][3.18] a name first written by a run that then went stale is still cleared by a later no_owner, after a not-ready run in between", async () => {
+test("[C10][3.18] two stale runs in a row (\"X One\", then \"Y Two\"), then a run with no owner: a later \"X One\" is sent again", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("A", "B"));
-  const notReady = changedOnConfirmRead(record, { coordinator_export_status: "missing_match" });
-  await assert.rejects(run(record, caseDeps({ record, getDealById: notReady })), isStale);
-  assert.equal(sentValue(cr, FIELD.careCoordinator), lines("A", "B"));
+  const record = linkedCase(cr, ownedBy("21"));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
 
-  record.properties.coordinator_export_status = "missing_match";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-
-  record.properties.coordinator_export_status = "no_owner";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
-});
-
-test("[C10][3.18] a no_owner run that failed before its clear was sent, then a not-ready run: a later no_owner still sends the clear", async () => {
-  const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Old", "One"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-
-  record.properties.coordinator_export_status = "no_owner";
-  cr.fail("PUT /contacts/client/{id}", timeoutError());
-  await assert.rejects(run(record, caseDeps({ record })));
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
-
-  record.properties.coordinator_export_status = "refreshing";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-
-  record.properties.coordinator_export_status = "no_owner";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
-});
-
-test("[C10][3.18] two stale runs in a row (\"X One\", then \"Y Two\"), then a not-ready run: a later ready \"X One\" is sent again", async () => {
-  const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Old", "One"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-
-  const refreshing = { coordinator_export_status: "refreshing" };
-  for (const [first, last] of [["X", "One"], ["Y", "Two"]]) {
-    Object.assign(record.properties, coordinator(first, last));
-    const getDealById = changedOnConfirmRead(record, refreshing);
-    await assert.rejects(run(record, caseDeps({ record, getDealById })), isStale);
+  for (const ownerId of ["31", "32"]) {
+    Object.assign(record.properties, ownedBy(ownerId));
+    const getDealById = changedOnConfirmRead(record, ownedBy(""));
+    await assert.rejects(run(record, ownerDeps({ record, getDealById })), isStale);
   }
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Y", "Two"));
 
-  Object.assign(record.properties, refreshing);
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
+  Object.assign(record.properties, ownedBy(""));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
 
-  Object.assign(record.properties, coordinator("X", "One"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
+  Object.assign(record.properties, ownedBy("31"));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("X", "One"));
 });
 
-// keepOmittedFieldHashes (src/lib/mappedState.mjs) after an unfinished run: the unsettled hash
-// is kept only when the saved copy or the unfinished run holds a written value for 138851.
-test("[C10][3.18] 138851 never written: a no_owner run that goes stale, then a refreshing run that ends clean: a later no_owner sends no DELETE, so a value entered in CentralReach stays", async () => {
+test("[C10][3.18] clean \"Old One\"; a stale run with no owner (138851 cleared from 12/04), then a stale run that sends \"New Two\", then a run with no owner that ends clean: a later \"Old One\" is sent again", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan", "missing_match"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
+  const record = linkedCase(cr, ownedBy("21"));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
 
-  record.properties.coordinator_export_status = "no_owner";
-  const backToNotReady = changedOnConfirmRead(record, { coordinator_export_status: "missing_match" });
-  await assert.rejects(run(record, caseDeps({ record, getDealById: backToNotReady })), isStale);
+  // Another field changed while the Case had no owner; the confirm read finds the owner back.
+  Object.assign(record.properties, ownedBy(""), { severity_level_clinical: "Level 2" });
+  const ownerBack = changedOnConfirmRead(record, ownedBy("21"));
+  await assert.rejects(run(record, ownerDeps({ record, getDealById: ownerBack })), isStale);
 
-  record.properties.coordinator_export_status = "refreshing";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-
-  record.properties.coordinator_export_status = "no_owner";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), 0);
-});
-
-test("[C10][3.18] clean \"Old One\"; a no_owner run sends the DELETE and goes stale; a refreshing run ends clean: a later ready \"Old One\" is sent again", async () => {
-  const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Old", "One"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-  const putsAfterFirst = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
-
-  record.properties.coordinator_export_status = "no_owner";
-  const backToReady = changedOnConfirmRead(record, { coordinator_export_status: "ready" });
-  await assert.rejects(run(record, caseDeps({ record, getDealById: backToReady })), isStale);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
-
-  record.properties.coordinator_export_status = "refreshing";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-
-  // CentralReach holds no name after the DELETE, so the ready name is sent again.
-  record.properties.coordinator_export_status = "ready";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsAfterFirst + 1);
-  assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Old", "One"));
-});
-
-test("[C10][3.18] clean \"Old One\"; a stale run with 138851 omitted, then a stale run that sends \"New Two\", then a refreshing run that ends clean: a later ready \"Old One\" is sent again", async () => {
-  const { cr } = setup();
-  const record = linkedCase(cr, coordinator("Old", "One"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
-
-  // Another field changed while the coordinator was refreshing; the confirm read turns ready.
-  Object.assign(record.properties, coordinator("Old", "One", "refreshing"), {
-    severity_level_clinical: "Level 2"
-  });
-  const turnsReady = changedOnConfirmRead(record, { coordinator_export_status: "ready" });
-  await assert.rejects(run(record, caseDeps({ record, getDealById: turnsReady })), isStale);
-
-  Object.assign(record.properties, coordinator("New", "Two"));
-  const refreshing = changedOnConfirmRead(record, { coordinator_export_status: "refreshing" });
-  await assert.rejects(run(record, caseDeps({ record, getDealById: refreshing })), isStale);
+  Object.assign(record.properties, ownedBy("22"));
+  const removed = changedOnConfirmRead(record, ownedBy(""));
+  await assert.rejects(run(record, ownerDeps({ record, getDealById: removed })), isStale);
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("New", "Two"));
 
-  Object.assign(record.properties, coordinator("Old", "One", "refreshing"));
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
+  Object.assign(record.properties, ownedBy(""));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
   const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
 
-  record.properties.coordinator_export_status = "ready";
-  assert.equal((await run(record, caseDeps({ record }))).status, "success");
+  Object.assign(record.properties, ownedBy("21"));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore + 1);
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Old", "One"));
 });
 
-test("[BR16][4.18] an answer without the coordinator_export_status key ends as error with no CentralReach call", async () => {
+test("[BR16][4.18] an answer without the hubspot_owner_id key ends as error with no owners call and no CentralReach call", async () => {
   const { container, cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan"));
+  const record = linkedCase(cr, ownedBy("11"));
+  const owners = fakeOwners(OWNERS);
   const result = await run(
     record,
-    caseDeps({ record, getDealById: answerWithout(record, "coordinator_export_status") })
+    ownerDeps({ record, owners, getDealById: answerWithout(record, "hubspot_owner_id") })
   );
 
   assert.equal(result.status, "error");
   assert.deepEqual(cr.calls, []);
-  assert.equal(
-    record.properties.last_sync_error,
-    "Missing from the HubSpot answer: coordinator_export_status"
-  );
+  assert.deepEqual(owners.calls, []);
+  assert.equal(record.properties.last_sync_error, "Missing from the HubSpot answer: hubspot_owner_id");
   assert.equal(container.get(CASE_LINK.pk, CASE_LINK.id)?.data?.fieldHashes, undefined);
 });
 
-test("[C10][4.18] an answer without the care_coordinator_email key ends as error with no CentralReach call", async () => {
-  const { container, cr } = setup();
-  const record = linkedCase(cr, coordinator("Casey", "Jordan"));
-  const result = await run(
-    record,
-    caseDeps({ record, getDealById: answerWithout(record, "care_coordinator_email") })
-  );
-
-  assert.equal(result.status, "error");
-  assert.deepEqual(cr.calls, []);
-  assert.equal(
-    record.properties.last_sync_error,
-    "Missing from the HubSpot answer: care_coordinator_email"
-  );
-  assert.equal(container.get(CASE_LINK.pk, CASE_LINK.id)?.data?.fieldHashes, undefined);
-});
-
-test("[C10][4.16] the Case run never calls the owners API (/crm/v3/owners) and requests neither hubspot_owner_id nor care_coordinator_name; it requests care_coordinator_email (O-17 11.a)", async () => {
-  const { cr } = setup();
-  // Every HubSpot request the worker makes outside the fakes reaches this adapter.
+// The real HubSpot client behind a fake HTTP adapter: the owners read is a real GET.
+function realOwnersClient(answer) {
+  clearOwnerCache();
   const hubspotRequests = [];
   const client = createHubSpotClient(portalCheckedHubSpotConfig());
   client.defaults.adapter = answeringPortalCheck(async (requestConfig) => {
     hubspotRequests.push(`${requestConfig.method} ${requestConfig.url}`);
-    throw httpError(599);
+    return answer(requestConfig);
   });
-  const record = linkedCase(cr, { ...coordinator("Casey", "Jordan"), hubspot_owner_id: "9001" });
+  return hubspotRequests;
+}
+
+test("[C10][4.16] the Case run reads the owner through GET /crm/v3/owners/{hubspot_owner_id} and requests hubspot_owner_id, not the old coordinator properties (Q-054)", async () => {
+  const { cr } = setup();
+  const hubspotRequests = realOwnersClient((requestConfig) => ({
+    status: 200,
+    headers: {},
+    config: requestConfig,
+    data: { id: "9001", firstName: "Casey", lastName: "Jordan", email: COORDINATOR_EMAIL, archived: false }
+  }));
+  const record = linkedCase(cr, ownedBy("9001"));
   const requested = [];
   const result = await run(
     record,
     caseDeps({
       record,
+      getOwnerById: hubspotClient.getOwnerById,
       getDealById: async (_id, properties) => {
         requested.push(...properties);
         return hubspotAnswer(record.read(), properties);
@@ -871,19 +809,51 @@ test("[C10][4.16] the Case run never calls the owners API (/crm/v3/owners) and r
   );
 
   assert.equal(result.status, "success");
-  assert.deepEqual(hubspotRequests, []);
-  assert.equal(Object.hasOwn(hubspotClient, "getOwnerById"), false);
-  assert.equal(requested.includes("coordinator_export_status"), true);
-  assert.equal(requested.includes("hubspot_owner_id"), false);
-  assert.equal(requested.includes("care_coordinator_name"), false);
-  assert.equal(requested.includes("care_coordinator_email"), true);
+  // One owners call: the confirm read's lookup of the same owner is answered from the cache.
+  assert.deepEqual(hubspotRequests, ["get /crm/v3/owners/9001"]);
+  assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
+  assert.equal(requested.includes("hubspot_owner_id"), true);
+  for (const old of [
+    "coordinator_export_status",
+    "care_coordinator_first_name",
+    "care_coordinator_last_name",
+    "care_coordinator_email",
+    "care_coordinator_name"
+  ]) {
+    assert.equal(requested.includes(old), false, old);
+  }
+});
+
+test("[C10] a refused owners read (403: scope crm.objects.owners.read missing) fails the run as a temporary HUBSPOT_READ_FAILED with an error log naming the scope; nothing is sent to CentralReach and it is never read as no owner", async () => {
+  const { cr } = setup();
+  realOwnersClient(() => {
+    throw httpError(403);
+  });
+  const record = linkedCase(cr, ownedBy("9001"));
+  const logs = [];
+  let thrown;
+  await assert.rejects(
+    run(record, caseDeps({ record, logs, getOwnerById: hubspotClient.getOwnerById })),
+    (error) => {
+      thrown = error;
+      return error.code === "HUBSPOT_READ_FAILED";
+    }
+  );
+  assert.equal(classifyFailure(thrown), FAILURE_KINDS.TEMPORARY);
+  assert.match(thrown.message, /crm\.objects\.owners\.read/);
+  assert.deepEqual(cr.writes(), []);
+  const refusedLog = logs.find((entry) => entry.level === "error" && entry.message.includes("crm.objects.owners.read"));
+  assert.ok(refusedLog, "the refused owners read is logged as an error naming the scope");
+  assert.equal(refusedLog.meta.requiredScope, "crm.objects.owners.read");
 });
 
 // --- 4.18: a requested key that is missing from the answer ---
 
 test("[BR16][4.18] a mapped property that is not a key of the HubSpot answer ends the run as error with no CentralReach write", async () => {
   // Every mapped property, one at a time: the real mapper, hash and CentralReach client run.
-  for (const name of CASE_PROPERTIES.mapped) {
+  // A mapped property the gate also reads (dealstage, 12/04) stops the run earlier as a failed
+  // read; that is the decision-key test below.
+  for (const name of CASE_PROPERTIES.mapped.filter((property) => !DECISION_PROPERTIES.includes(property))) {
     const { container, cr } = setup();
     const record = linkedCase(cr);
     const logs = [];
@@ -1118,10 +1088,122 @@ test("[BR16][3.18] dependencies.omitFieldIds still works with the new reads: the
   assert.equal(metadataWriteCount(cr, SEVERITY, "PUT"), 0);
 });
 
-test("[BR16][4.18] the mapped list and the request list are what row 4.18 checks: coordinator_export_status and care_coordinator_email are mapped properties; hubspot_owner_id is not requested", () => {
-  assert.equal(CASE_PROPERTIES.mapped.includes("coordinator_export_status"), true);
-  assert.equal(CASE_PROPERTIES.mapped.includes("care_coordinator_email"), true);
-  assert.equal(caseRequestProperties().includes("hubspot_owner_id"), false);
+test("[BR16][4.18] the mapped list and the request list are what row 4.18 checks: hubspot_owner_id is a mapped and requested property; the old coordinator properties are neither (Q-054)", () => {
+  assert.equal(CASE_PROPERTIES.mapped.includes("hubspot_owner_id"), true);
+  assert.equal(caseRequestProperties().includes("hubspot_owner_id"), true);
+  for (const old of ["coordinator_export_status", "care_coordinator_email"]) {
+    assert.equal(CASE_PROPERTIES.mapped.includes(old), false, old);
+    assert.equal(caseRequestProperties().includes(old), false, old);
+  }
   assert.deepEqual(missingMappedProperties({}), [...CASE_PROPERTIES.mapped]);
   assert.deepEqual(missingMappedProperties(null), [...CASE_PROPERTIES.mapped]);
+});
+
+// --- 12/04 review fix pass (case review item 5): Care Coordinator clear edge cases ---
+
+test("[C10][12/04] a Case create with no owner sends nothing to field 138851: no PUT and no clear", async () => {
+  const { cr } = setup();
+  const record = stage3Case(ownedBy(""));
+  const result = await run(record, ownerDeps({ record }));
+  assert.equal(result.operation, "create");
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+});
+
+test("[C10][12/04] a 404 is cached as no owner for OWNER_CACHE_TTL_MS, then the owner is read again; a run with the owner back sends the name again (the next sync repairs)", async () => {
+  let status = 404;
+  const hubspotRequests = realOwnersClient((requestConfig) => {
+    if (status === 404) {
+      throw httpError(404);
+    }
+    return {
+      status: 200,
+      headers: {},
+      config: requestConfig,
+      data: { id: "9001", firstName: "Casey", lastName: "Jordan", email: COORDINATOR_EMAIL, archived: false }
+    };
+  });
+  let nowMs = Date.parse("2026-12-04T12:00:00.000Z");
+  const now = () => nowMs;
+  assert.equal(await hubspotClient.getOwnerById("9001", { now }), null);
+  status = 200;
+  assert.equal(await hubspotClient.getOwnerById("9001", { now }), null, "inside the TTL the 404 is kept");
+  nowMs += hubspotClient.OWNER_CACHE_TTL_MS + 1;
+  assert.deepEqual(await hubspotClient.getOwnerById("9001", { now }), {
+    firstName: "Casey",
+    lastName: "Jordan",
+    email: COORDINATOR_EMAIL
+  });
+  assert.equal(hubspotRequests.filter((request) => request.includes("/crm/v3/owners/")).length, 2);
+  clearOwnerCache();
+
+  // Run level: cleared while the owner reads as not found, sent again once it resolves.
+  const { cr } = setup();
+  const record = linkedCase(cr, ownedBy("11"));
+  const directory = { 11: owner("Casey", "Jordan") };
+  await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
+  delete directory[11];
+  await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
+  directory[11] = owner("Casey", "Jordan");
+  const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
+  assert.equal((await run(record, ownerDeps({ record, owners: fakeOwners(directory) }))).status, "success");
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore + 1);
+  assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
+});
+
+test("[C10][12/04] a 400 from the owners API ends the Case run as a permanent error: no clear, no write to 138851", async () => {
+  const { cr } = setup();
+  const record = linkedCase(cr, ownedBy("11"));
+  await run(record, ownerDeps({ record }));
+  const writesBefore = cr.writes().length;
+  Object.assign(record.properties, ownedBy("12"));
+  const rejected = Object.assign(httpError(400), { provider: "hubspot" });
+  assert.equal(classifyFailure(rejected), FAILURE_KINDS.PERMANENT);
+  const result = await run(record, caseDeps({ record, getOwnerById: async () => { throw rejected; } }));
+  assert.equal(result.status, "error");
+  assert.equal(record.properties.last_sync_status, "error");
+  assert.deepEqual(cr.writes().slice(writesBefore), []);
+});
+
+// HEAD scenario "a value first written by a run that then went stale is still cleared by a later
+// no_owner", in its 12/04 form (owner IDs instead of coordinator statuses).
+test("[C10][3.18][12/04] a name first sent by a run that then went stale is cleared by a later run with no owner", async () => {
+  const { cr } = setup();
+  const record = linkedCase(cr, ownedBy(""));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), 0);
+
+  Object.assign(record.properties, ownedBy("11"));
+  const removed = changedOnConfirmRead(record, ownedBy(""));
+  await assert.rejects(run(record, ownerDeps({ record, getDealById: removed })), isStale);
+  assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
+
+  Object.assign(record.properties, ownedBy(""));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
+});
+
+// HEAD scenario "a no_owner run failed before its clear, then not ready: a later no_owner still
+// clears", in its 12/04 form.
+test("[C10][3.18][12/04] a clear that failed before it was sent, then an owner with no name (left out), then no owner: the clear is still sent", async () => {
+  const { cr } = setup();
+  const record = linkedCase(cr, ownedBy("11"));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
+
+  // The owner is removed, and the run fails at the label read (a 400, not retried), before any
+  // metadata write.
+  Object.assign(record.properties, ownedBy(""));
+  cr.fail("GET /contacts/{id}/labels", httpError(400), { times: 1 });
+  const failed = await run(record, ownerDeps({ record })).catch((error) => ({ status: "thrown", error }));
+  assert.notEqual(failed.status, "success");
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+
+  Object.assign(record.properties, ownedBy("16"));
+  await run(record, ownerDeps({ record }));
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+
+  Object.assign(record.properties, ownedBy(NOT_FOUND));
+  assert.equal((await run(record, ownerDeps({ record }))).status, "success");
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
 });

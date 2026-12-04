@@ -31,11 +31,15 @@ export const CASE_EXCLUDED_STAGE_IDS = Object.freeze([
   "1332962645" // Lost in the Shuffle
 ]);
 
-// Guide Requirement 1 entry gate. Case is a multi-checkbox that must contain Yes.
-// BCBA and BT/RBT store exactly Yes (BT/RBT "Yes - Generic" and "No- Made Inactive" do not count).
+// Guide Requirement 1 entry gate (the create signal). Case is a multi-checkbox that must contain Yes.
+// Employees (Zeke 2026-12-04, Q-068, D-2026-12-04-17): BCBA and BT/RBT are created when
+// `send_to_credentialing` (enumeration, options Yes / No, on both objects in production and the
+// sandbox) is exactly Yes. It replaces `entered_in_centralreach`, which the integration no longer
+// reads. Updates to a linked employee do not depend on it (Requirement 2).
 export const CASE_ENTRY_PROPERTY = "enter_in_central_reach";
-export const EMPLOYEE_ENTRY_PROPERTY = "entered_in_centralreach";
+export const EMPLOYEE_ENTRY_PROPERTY = "send_to_credentialing";
 export const ENTRY_YES_VALUE = "Yes";
+export const EMPLOYEE_ENTRY_YES_VALUE = "Yes";
 // Sandbox rounds are named in docs/workstreams/architecture-update/SANDBOX-TEST-PLAN.md.
 // sandbox_test_field = true. test_record stays blank. npm test does not create those records.
 export const TEST_RECORD_PROPERTY = "test_record";

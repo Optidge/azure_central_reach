@@ -4,6 +4,7 @@
 // stay true while the mappings change.
 import { getState, useStateContainer } from "../../lib/cosmosState.mjs";
 import {
+  FAKE_OWNER_ID,
   SANDBOX_PORTAL,
   clientWorkflowDeps,
   employeeWorkflowDeps,
@@ -42,19 +43,19 @@ export function stage3Case(properties = {}) {
     phi_gender: "male",
     severity_level_clinical: "Level 1",
     policy_holder_name: "Jordan Rivera",
-    // C10 (item 6): no Care Coordinator owner, so 138851 is a blank like any blank text field.
-    coordinator_export_status: "no_owner",
+    // C10 (Q-054): the Case owner is the fake owners API's owner, so 138851 is sent.
+    hubspot_owner_id: FAKE_OWNER_ID,
     last_sync_status: "",
     last_sync_error: "",
     ...properties
   });
 }
 
-// Guide stored value: entered_in_centralreach "Yes - Active" stores Yes.
+// 12/04 Zeke (Q-068): the employee create signal send_to_credentialing stores Yes or No.
 export function stage3Bt(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS1",
-    entered_in_centralreach: "Yes",
+    send_to_credentialing: "Yes",
     employee_id: "",
     first_name: "Alex",
     last_name: "Rivera",
@@ -73,7 +74,7 @@ export function stage3Bt(properties = {}) {
 export function stage3Bcba(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS2",
-    entered_in_centralreach: "Yes",
+    send_to_credentialing: "Yes",
     employee_id: "5002",
     first_name: "Pat",
     last_name: "Morgan",

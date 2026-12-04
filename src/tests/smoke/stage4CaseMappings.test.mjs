@@ -11,15 +11,22 @@ import { buildClientPayload } from "../../mappings/client/buildClientPayload.mjs
 
 const PORTAL = "52311591";
 
-// coordinator_export_status no_owner: the Care Coordinator is sent blank (C10, item 6) unless a
-// test sets the status.
+// C10 (Q-054): the Case owner the worker read from the owners API. Every Case here has this owner,
+// so 138851 raises no warning, unless a test passes another careCoordinator.
+const READY_COORDINATOR = Object.freeze({
+  firstName: " Casey ",
+  lastName: "Jordan ",
+  email: " casey.jordan@example.com"
+});
+
 function mapCase(properties, inputs = {}) {
   return buildClientMetadata({
     deal: {
       id: "9001",
-      properties: { hs_object_id: "9001", coordinator_export_status: "no_owner", ...properties }
+      properties: { hs_object_id: "9001", ...properties }
     },
     portalId: PORTAL,
+    careCoordinator: READY_COORDINATOR,
     ...inputs
   });
 }
@@ -611,22 +618,26 @@ test("[C12][4.15] with no BCBA in a supervising role, Supervising BCBA is the ty
   assert.equal(Object.prototype.hasOwnProperty.call(blank, 131308), false);
 });
 
-// --- 4.16, C10: Care Coordinator (item 6: the coordinator workflow's fields; was decision 39) ---
+// --- 4.16, C10: Care Coordinator (Q-054, Zeke 2026-12-02: the Case owner; was the workflow fields) ---
 
-const READY_COORDINATOR = Object.freeze({
-  coordinator_export_status: "ready",
-  care_coordinator_first_name: " Casey ",
-  care_coordinator_last_name: "Jordan ",
-  care_coordinator_email: " casey.jordan@example.com"
-});
-
-test("[C10][4.16] Care Coordinator is \"<first>\\n<last>\\n<email>\" in field 138851 when the status is ready; care_coordinator_name and hubspot_owner_id are not read", () => {
-  assert.equal(meta(READY_COORDINATOR)[138851], "Casey\nJordan\ncasey.jordan@example.com");
-  assert.equal(meta({ care_coordinator_name: "Riley Chen", hubspot_owner_id: "77" })[138851], null);
+test("[C10][4.16] Care Coordinator is \"<first>\\n<last>\\n<email>\" of the Case owner in field 138851; the old workflow-set properties are not read", () => {
+  assert.equal(meta({})[138851], "Casey\nJordan\ncasey.jordan@example.com");
+  const noOwner = mapCase(
+    {
+      care_coordinator_name: "Riley Chen",
+      care_coordinator_first_name: "Riley",
+      care_coordinator_last_name: "Chen",
+      coordinator_export_status: "ready"
+    },
+    { careCoordinator: null }
+  );
+  // 12/04 Zeke: no owner is a blank (a clear of what the integration wrote), with no warning.
+  assert.equal(noOwner.metadataValues[138851], null);
+  assert.deepEqual(noOwner.warnings.map((warning) => warning.code), []);
 });
 
 test("[BR16][4.16] field 138851 named in omitFieldIds is left out even when the Care Coordinator is ready", () => {
-  const values = meta(READY_COORDINATOR, { omitFieldIds: [138851] });
+  const values = meta({}, { omitFieldIds: [138851] });
   assert.equal(has(values, 138851), false);
 });
 
@@ -821,7 +832,7 @@ test("[C23][4.8] rule 5.7: a blank date stays a blank with its key present, and 
 test("[BR16][4.16] omitFieldIds null or undefined is an empty list, not a crash", () => {
   for (const omitFieldIds of [null, undefined]) {
     const values = meta(
-      { referral_source: "Pediatrician", ...READY_COORDINATOR },
+      { referral_source: "Pediatrician" },
       { omitFieldIds }
     );
     assert.equal(values[126222], "Pediatrician");

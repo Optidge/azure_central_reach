@@ -141,6 +141,8 @@ export function createHubSpotClient(config) {
   );
   if (portalCheck?.key !== checkKey) {
     portalCheck = { key: checkKey, configuredPortalId, verified: false, pending: null };
+    // Owners belong to a portal: new settings start with no cached owner.
+    ownerCache.clear();
   }
   hubSpotHttpClient = axios.create({
     baseURL: config.hubspot.baseUrl,
@@ -395,6 +397,65 @@ export async function findHubSpotRecordsByEmployeeId({
   return found;
 }
 
+// 12/04 (review fix, duplicate protection): from 12/04 a created employee holds its HubSpot record
+// ID as the CentralReach External System ID and its Workday ID only in field 148668, so the
+// CentralReach lookup by Workday ID no longer finds it. The other BCBA and BT/RBT records that hold
+// this workday_id are found here instead, each with its CR ID (employeeIdProperty) as HubSpot
+// holds it. The current record (same object type and ID) is left out. A blank workday_id searches
+// nothing. Rule 5.8: an answer with no results list is a failed read, never "no other record".
+// Returns [{ id, objectTypeId, employeeId }].
+const WORKDAY_ID_PROPERTY = "workday_id";
+
+export async function findHubSpotRecordsByWorkdayId({
+  bcbaObjectTypeId,
+  btRbtObjectTypeId,
+  workdayId,
+  excludeRecordId,
+  excludeObjectTypeId,
+  employeeIdProperty = "employee_id"
+}) {
+  const wanted = String(workdayId ?? "").trim();
+  if (!wanted) {
+    return [];
+  }
+  await readyHubSpotClient();
+  const excludedId = String(excludeRecordId ?? "").trim();
+  const excludedType = String(excludeObjectTypeId ?? "").trim();
+  const found = [];
+  for (const objectTypeId of [bcbaObjectTypeId, btRbtObjectTypeId]) {
+    const typeId = String(objectTypeId || "").trim();
+    if (!typeId) {
+      continue;
+    }
+    // Read every page: a holder on a later page must still block the create.
+    let after;
+    do {
+      const searchResult = await runSearch(`/crm/v3/objects/${typeId}/search`, {
+        filterGroups: [{ filters: [{ propertyName: WORKDAY_ID_PROPERTY, operator: "EQ", value: wanted }] }],
+        properties: [WORKDAY_ID_PROPERTY, employeeIdProperty, "hs_object_id"],
+        limit: 100,
+        ...(after ? { after } : {})
+      });
+      if (!Array.isArray(searchResult?.results)) {
+        throw new HubSpotReadError(`search:${typeId}`);
+      }
+      for (const row of searchResult.results) {
+        const id = String(row?.id ?? row?.properties?.hs_object_id ?? "").trim();
+        if (!id || (id === excludedId && typeId === excludedType)) {
+          continue;
+        }
+        found.push({
+          id,
+          objectTypeId: typeId,
+          employeeId: String(row?.properties?.[employeeIdProperty] ?? "").trim() || null
+        });
+      }
+      after = String(searchResult?.paging?.next?.after ?? "").trim() || undefined;
+    } while (after);
+  }
+  return found;
+}
+
 // Returns one row per associated record: { toObjectId, types: [{ typeId, category }] }.
 export async function listAssociations({ fromObjectType, fromId, toObjectType, maxPages = 20 }) {
   await readyHubSpotClient();
@@ -496,6 +557,91 @@ export async function readObjectsBatch({ objectTypeId, ids, properties }) {
     }
   }
   return found;
+}
+
+// Q-054 (Zeke 2026-12-02): the Care Coordinator is the record owner. GET /crm/v3/owners/{ownerId}
+// (active owners only: archived=false is HubSpot's default). Needs the private app scope
+// crm.objects.owners.read.
+// Returns { firstName, lastName, email }, or null when there is no owner to send: a blank owner
+// ID, a 404 (no such active owner; a deactivated owner is archived and answers 404), or an
+// answer marked archived. A 401 or 403 is a failed read that names the scope (temporary, like
+// every other HubSpot 401/403 read: retried on the schedule, then dead-lettered); 429 and 5xx go
+// through withRetry and are then thrown as they are.
+// Each owner is read once per OWNER_CACHE_TTL_MS in this process, so a poller sweep does not call
+// the API for every record with the same owner. Failed reads are not kept.
+export const OWNERS_READ_SCOPE = "crm.objects.owners.read";
+export const OWNER_CACHE_TTL_MS = 5 * 60 * 1000;
+const ownerCache = new Map();
+
+export function ownersReadRefusedError(status) {
+  const error = new HubSpotReadError("owners", status);
+  error.message = `HubSpotReadFailed:owners. HubSpot refused GET /crm/v3/owners with ${status}: the private app needs the scope ${OWNERS_READ_SCOPE}.`;
+  error.requiredScope = OWNERS_READ_SCOPE;
+  return error;
+}
+
+function ownerOf(answer) {
+  if (!answer || answer.archived === true) {
+    return null;
+  }
+  return {
+    firstName: answer.firstName ?? null,
+    lastName: answer.lastName ?? null,
+    email: answer.email ?? null
+  };
+}
+
+// A 404 (empty body or not) is no owner. A 400 (an owner ID HubSpot cannot parse) is thrown as it
+// is: permanent, like every HubSpot 400 (src/lib/retry.mjs), so the run ends as `error`.
+async function readOwner(ownerId) {
+  await readyHubSpotClient();
+  let response;
+  try {
+    response = await withRetry(
+      () => hubSpotHttpClient.get(`/crm/v3/owners/${encodeURIComponent(ownerId)}`),
+      { maxAttempts: 3, baseDelayMs: 400, maxDelayMs: 5000 }
+    );
+  } catch (error) {
+    const status = error?.response?.status;
+    if (status === 404) {
+      return null;
+    }
+    if (status === 401 || status === 403) {
+      throw ownersReadRefusedError(status);
+    }
+    throw error;
+  }
+  // Rule 5.8: a success with no owner in it is a failed read, never "no owner".
+  const answer = response?.data;
+  if (!answer || typeof answer !== "object" || !String(answer.id ?? "").trim()) {
+    throw new HubSpotReadError("owners", response?.status);
+  }
+  return ownerOf(answer);
+}
+
+export async function getOwnerById(ownerId, { now = Date.now } = {}) {
+  const id = String(ownerId ?? "").trim();
+  if (!id) {
+    return null;
+  }
+  const cached = ownerCache.get(id);
+  if (cached && cached.expiresAt > now()) {
+    return cached.owner;
+  }
+  const owner = readOwner(id);
+  ownerCache.set(id, { owner, expiresAt: now() + OWNER_CACHE_TTL_MS });
+  try {
+    return await owner;
+  } catch (error) {
+    if (ownerCache.get(id)?.owner === owner) {
+      ownerCache.delete(id);
+    }
+    throw error;
+  }
+}
+
+export function clearOwnerCache() {
+  ownerCache.clear();
 }
 
 export async function writeEmployeeIdToObject({

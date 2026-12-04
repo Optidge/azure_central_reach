@@ -56,7 +56,9 @@ test("[Q-018][3.7] 12/02 Zeke (Q-018): a tick of External System ID (Workday) on
     employeeType: "bt_rbt",
     config: workflowConfig()
   }).employeePayload;
-  assert.equal(externalSystemId, WORKDAY_ID);
+  // 12/04: the mapped External System ID is the record ID (create only); an older employee in
+  // CentralReach keeps its Workday ID there, and an update sends it back untouched.
+  assert.equal(externalSystemId, "HS1");
   seedStoredEmployee(cr, CONTACT_ID, WORKDAY_ID, core);
 
   // The record is in sync before the tick (the first run may write metadata and labels).

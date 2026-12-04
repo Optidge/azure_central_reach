@@ -41,7 +41,8 @@ const mapEmployee = (employeeType, properties) =>
     config: workflowConfig()
   });
 const bt = (properties) => mapEmployee("bt_rbt", properties);
-const bcba = (properties) => mapEmployee("bcba", properties);
+// 12/04: workday_id filled, so the Workday ID field 148668 is sent and only 138069 can be kept.
+const bcba = (properties) => mapEmployee("bcba", { workday_id: "1000009", ...properties });
 
 // Distinctive filled values that no reader accepts. None may appear in a status or a log (BR21).
 const BAD = Object.freeze({

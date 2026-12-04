@@ -44,7 +44,7 @@ test("[BR18][3.10] the expected list is built from mapped, signalOnly and mustTr
   }
   for (const list of [expected.bcba, expected.btRbt]) {
     assert.equal(list.includes("workday_id"), true);
-    assert.equal(list.includes("entered_in_centralreach"), true);
+    assert.equal(list.includes("send_to_credentialing"), true);
   }
   assert.equal(expected.btRbt.includes("btrbt_in_cr_checklist"), true);
   assert.equal(expected.bcba.includes("bcba_in_cr_checklist"), true);

@@ -226,7 +226,7 @@ for (const [employeeType, makeRecord] of [
   [HUBSPOT_EMPLOYEE_TYPES.BCBA, (cr) => linkedBcba(cr, { [GATE_PROPERTY]: "true" })]
 ]) {
   for (const key of [
-    "entered_in_centralreach",
+    "send_to_credentialing",
     "test_record",
     "last_sync_status",
     "last_sync_error",

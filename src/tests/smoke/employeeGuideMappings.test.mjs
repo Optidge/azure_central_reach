@@ -3,14 +3,17 @@ import { describe, it } from "node:test";
 import axios from "axios";
 import { buildEmployeePayload } from "../../mappings/employees/buildEmployeePayload.mjs";
 import { validateEmployeePayload } from "../../mappings/employees/validateEmployeePayload.mjs";
+import { FAILURE_KINDS, classifyFailure, permanentFailureReason } from "../../lib/retry.mjs";
 import {
   buildEmployeePayloadForContactId,
   createCentralReachClient,
   createOrUpdateEmployee
 } from "../../lib/centralReachClient.mjs";
 
-// Guide [G17], [GER-BCBA] and [GER-BT]: a filled workday_id is the External System ID.
-// A blank workday_id sends the HubSpot record ID as a temporary External System ID.
+// 12/04 Zeke (D-2026-12-04-26/-27, Q-070): a create always sends the HubSpot record ID as the
+// External System ID, whether or not workday_id is filled; workday_id goes to field 148668. An
+// update never sets or changes an External System ID. (Replaces guide [G17]: "a filled workday_id
+// is the External System ID; a blank one sends the record ID as a temporary one".)
 const config = { hubspot: { hubspotPortalId: "1", btRbtObjectTypeId: "2-a", bcbaObjectTypeId: "2-b" } };
 
 function mapEmployee(employeeType, properties) {
@@ -22,17 +25,17 @@ function mapEmployee(employeeType, properties) {
 }
 
 describe("employee External System ID", () => {
-  it("BT/RBT sends workday_id, not the HubSpot record id", () => {
+  it("[12/04] BT/RBT sends the HubSpot record id on a create, even with a filled workday_id", () => {
     const payload = mapEmployee("bt_rbt", { workday_id: " 1234567 ", bt_name: "Alex Rivera" });
-    assert.equal(payload.externalSystemId, "1234567");
+    assert.equal(payload.externalSystemId, "9001");
   });
 
-  it("BCBA sends workday_id, not the HubSpot record id", () => {
-    const payload = mapEmployee("bcba", { workday_id: "7654321", bcba_name: "Pat Morgan" });
-    assert.equal(payload.externalSystemId, "7654321");
+  it("[12/04] BCBA sends the HubSpot record id on a create, even with a filled workday_id", () => {
+    const payload = mapEmployee("bcba", { workday_id: "1654321", bcba_name: "Pat Morgan" });
+    assert.equal(payload.externalSystemId, "9001");
   });
 
-  it("[G17] a blank workday_id sends the HubSpot record ID for either type", () => {
+  it("[12/04] a blank workday_id sends the HubSpot record ID for either type", () => {
     for (const type of ["bt_rbt", "bcba"]) {
       const payload = mapEmployee(type, {
         workday_id: "  ",
@@ -67,37 +70,28 @@ describe("employee External System ID", () => {
   });
 
   // Central Reach returns 400 when an update sends a different External System ID (tested
-  // 2026-11-16), so a linked update always sends the id CR already holds.
-  it("on a linked update the id Central Reach holds is sent, even when workday_id differs", () => {
-    const result = buildEmployeePayloadForContactId(
-      { externalSystemId: "1234567", firstName: "Alex" },
-      { externalSystemId: "9001" }
-    );
-    assert.equal(result.payload.externalSystemId, "9001");
-    assert.equal(result.preservedExternalSystemId, true);
-    assert.equal(result.externalSystemIdMismatch, true);
+  // 2026-11-16), and 12/04 Zeke: an update never changes one. The id CR holds is sent back.
+  it("on a linked update the id Central Reach holds is sent back, whatever the payload holds", () => {
+    for (const held of ["9001", "1234567"]) {
+      const result = buildEmployeePayloadForContactId(
+        { externalSystemId: "9001", firstName: "Alex" },
+        { externalSystemId: held }
+      );
+      assert.equal(result.payload.externalSystemId, held);
+      assert.equal(result.preservedExternalSystemId, true);
+    }
   });
 
-  it("on a linked update a matching workday_id is not a mismatch", () => {
-    const result = buildEmployeePayloadForContactId(
-      { externalSystemId: "1234567" },
-      { externalSystemId: "1234567" }
-    );
-    assert.equal(result.payload.externalSystemId, "1234567");
-    assert.equal(result.externalSystemIdMismatch, false);
+  it("[12/04] on a linked update with no id in Central Reach, no External System ID is sent", () => {
+    const result = buildEmployeePayloadForContactId({ externalSystemId: "9001", firstName: "Alex" }, {});
+    assert.equal(Object.hasOwn(result.payload, "externalSystemId"), false);
+    assert.equal(result.preservedExternalSystemId, false);
   });
 
-  it("on a linked update the workday_id is sent when Central Reach holds no id", () => {
-    const result = buildEmployeePayloadForContactId({ externalSystemId: "1234567" }, {});
-    assert.equal(result.payload.externalSystemId, "1234567");
-    assert.equal(result.externalSystemIdMismatch, false);
-  });
-
-  it("on a linked update a blank workday_id keeps the id Central Reach holds", () => {
+  it("on a linked update a payload with no External System ID keeps the id Central Reach holds", () => {
     const result = buildEmployeePayloadForContactId({ firstName: "Alex" }, { externalSystemId: "1234567" });
     assert.equal(result.payload.externalSystemId, "1234567");
     assert.equal(result.preservedExternalSystemId, true);
-    assert.equal(result.externalSystemIdMismatch, false);
   });
 
   it("an unlinked employee with no External System ID makes no Central Reach call", async () => {
@@ -180,9 +174,10 @@ describe("employee date of birth", () => {
   });
 });
 
-// Zeke, 2026-11-16: a blank date of birth must not block a create, so the create call sends the
-// placeholder 2000-01-01. Temporary, pending a decision with Danny. An update never sends it.
-describe("employee create date of birth placeholder", () => {
+// 12/04 (replaces Zeke 2026-11-16, the create placeholder 2000-01-01): Danny, no placeholder; Zeke,
+// "Assume moving forward, any employees in HubSpot that are not in CentralReach will have a date of
+// birth value." A create with a blank date of birth is an explicit permanent error before the POST.
+describe("employee create date of birth (no placeholder)", () => {
   async function runWithCentralReach(handler, run) {
     const originalAdapter = axios.defaults.adapter;
     const requests = [];
@@ -243,14 +238,33 @@ describe("employee create date of birth placeholder", () => {
       putOnlyMode: false
     });
 
-  it("a create with a blank date of birth sends 2000-01-01 and reports it", async () => {
-    const { result, requests } = await runWithCentralReach(handler, () =>
-      create({ externalSystemId: "1234567", firstName: "Pat", lastName: "Morgan", dateOfBirth: null })
+  it("[12/04] the validator: a create needs a date of birth (named by its property), an update does not", () => {
+    const payload = { firstName: "Pat", lastName: "Morgan", primaryEmail: "pat@work.test", dateOfBirth: null };
+    assert.deepEqual(validateEmployeePayload(payload, { linked: false }).errors, [
+      "Missing required field: date_of_birth"
+    ]);
+    assert.equal(validateEmployeePayload(payload, { linked: true }).isValid, true);
+    assert.equal(
+      validateEmployeePayload({ ...payload, dateOfBirth: "1990-10-20" }, { linked: false }).isValid,
+      true
     );
-    const post = requests.find((item) => item.method === "POST" && item.url.endsWith("/contacts/employee"));
-    assert.equal(post.body.dateOfBirth, "2000-01-01");
-    assert.equal(result.operation, "create");
-    assert.equal(result.usedDefaultDateOfBirth, true);
+  });
+
+  it("[12/04] a create with a blank date of birth throws CR_EMPLOYEE_DOB_REQUIRED (permanent) and sends nothing", async () => {
+    for (const dateOfBirth of [null, "", "  ", undefined]) {
+      const { requests } = await runWithCentralReach(handler, () =>
+        assert.rejects(
+          create({ externalSystemId: "1234567", firstName: "Pat", lastName: "Morgan", dateOfBirth }),
+          (error) => {
+            assert.equal(error.code, "CR_EMPLOYEE_DOB_REQUIRED");
+            assert.equal(classifyFailure(error), FAILURE_KINDS.PERMANENT);
+            assert.equal(permanentFailureReason(error), "Missing required field: date_of_birth");
+            return true;
+          }
+        )
+      );
+      assert.equal(requests.some((item) => item.method === "POST"), false, String(dateOfBirth));
+    }
   });
 
   it("a create with a date of birth sends that date", async () => {
@@ -264,15 +278,15 @@ describe("employee create date of birth placeholder", () => {
     );
     const post = requests.find((item) => item.method === "POST" && item.url.endsWith("/contacts/employee"));
     assert.equal(post.body.dateOfBirth, "1990-10-20");
-    assert.equal(result.usedDefaultDateOfBirth, false);
+    assert.equal(result.operation, "create");
   });
 
   it("[G17] an employee create does not use PUT as a lookup", async () => {
     const { requests } = await runWithCentralReach(handler, () =>
-      create({ externalSystemId: "1234567", firstName: "Pat", lastName: "Morgan", dateOfBirth: null })
+      create({ externalSystemId: "1234567", firstName: "Pat", lastName: "Morgan", dateOfBirth: "1990-10-20" })
     );
     assert.equal(requests.some((item) => item.method === "PUT"), false);
     const post = requests.find((item) => item.method === "POST" && item.url.endsWith("/contacts/employee"));
-    assert.equal(post.body.dateOfBirth, "2000-01-01");
+    assert.equal(post.body.dateOfBirth, "1990-10-20");
   });
 });

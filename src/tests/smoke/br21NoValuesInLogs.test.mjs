@@ -26,6 +26,7 @@ import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mj
 import { caseDeps, caseStaff, roleRow, ROLE_TYPE } from "./laneDFakes.mjs";
 import {
   employeeWorkflowDeps,
+  fakeOwners,
   httpError,
   hubspotAnswer,
   workflowConfig
@@ -58,9 +59,6 @@ const CASE_VALUES = Object.freeze({
   guardian_first_name: "Mortimer",
   guardian_last_name: "Fenwickson",
   policy_holder_name: "Wilhelmina Fitzgibbon",
-  care_coordinator_first_name: "Ottoline",
-  care_coordinator_last_name: "Brightwater",
-  care_coordinator_email: "ottoline.bright@coordinator.example",
   insurance_id_1: "INS-7Q4X9Z",
   insurance_id_2: "INS-2R8K5W",
   referring_provider_medicaid_id: "MCD-6T3V1B",
@@ -70,11 +68,27 @@ const CASE_VALUES = Object.freeze({
   referral_other: "Referred by Gwendolyn Featherstonehaugh"
 });
 
-// The Case record: the values above, with the Care Coordinator ready so its name is sent (C10),
-// and the referral source Other so the referral text is sent (C36).
+// C10 / B11 (Q-054): the Care Coordinator is the record owner, answered by the owners API fake.
+// Its lines are sent to 138851 / 140495 and must never be logged.
+const CASE_OWNER_ID = "7101";
+const CASE_OWNER = Object.freeze({
+  firstName: "Ottoline",
+  lastName: "Brightwater",
+  email: "ottoline.bright@coordinator.example"
+});
+const BCBA_OWNER_ID = "7102";
+const BCBA_OWNER = Object.freeze({
+  firstName: "Rosamund",
+  lastName: "Pettigrewson",
+  email: "rosamund.petti@coordinator.example"
+});
+const owners = () => fakeOwners({ [CASE_OWNER_ID]: CASE_OWNER, [BCBA_OWNER_ID]: BCBA_OWNER });
+
+// The Case record: the values above, with an owner so the Care Coordinator is sent (C10), and the
+// referral source Other so the referral text is sent (C36).
 const CASE_RECORD = Object.freeze({
   ...CASE_VALUES,
-  coordinator_export_status: "ready",
+  hubspot_owner_id: CASE_OWNER_ID,
   referral_source: "Other"
 });
 
@@ -116,11 +130,7 @@ const BCBA_VALUES = Object.freeze({
   employee_phone: "(646) 555-0187",
   medicaid_id__ny: "NYM-4D7H2P",
   medicaid_id__nj: "NJM-9C5F3L",
-  medicaid_id__co: "COM-1B6G8S",
-  // B11: the Care Coordinator lines sent to 140495.
-  care_coordinator_first_name: "Rosamund",
-  care_coordinator_last_name: "Pettigrewson",
-  care_coordinator_email: "rosamund.petti@coordinator.example"
+  medicaid_id__co: "COM-1B6G8S"
 });
 const BCBA_CONTACT_EMAIL = "evangelina.personal@contact.example";
 
@@ -172,7 +182,9 @@ function withForms(values) {
   return [...forms];
 }
 
-const caseValues = (...objects) => withForms(objects.flatMap((object) => Object.values(object)));
+// Every Case value list holds the Care Coordinator's lines too.
+const caseValues = (...objects) =>
+  withForms([...objects, CASE_OWNER].flatMap((object) => Object.values(object)));
 
 // --- the sink ------------------------------------------------------------------------------
 
@@ -264,6 +276,7 @@ function runCase(sink, record, { source = "hubspotWorkflow", lastAttempt = false
     record,
     logs,
     staff: staff || staffOnCase(),
+    getOwnerById: owners().getOwnerById,
     labelReadBackDelayMs: 0,
     ...overrides
   });
@@ -287,7 +300,12 @@ function runCase(sink, record, { source = "hubspotWorkflow", lastAttempt = false
 
 function runEmployee(sink, record, employeeType, { source = "hubspotWorkflow", lastAttempt = false, overrides = {} } = {}) {
   const logs = [];
-  const deps = { ...employeeWorkflowDeps({ record, logs }), labelReadBackDelayMs: 0, ...overrides };
+  const deps = {
+    ...employeeWorkflowDeps({ record, logs }),
+    getOwnerById: owners().getOwnerById,
+    labelReadBackDelayMs: 0,
+    ...overrides
+  };
   return guarded(sink, async () => {
     try {
       return await runEmployeeSyncWorkflow(
@@ -453,10 +471,11 @@ const BCBA_RECORD_VALUES = Object.freeze({
   gender_new: "Female",
   state_home: "NJ",
   location: "New York;New Jersey",
-  coordinator_export_status: "ready"
+  hubspot_owner_id: BCBA_OWNER_ID
 });
 
-const bcbaValues = () => withForms([...Object.values(BCBA_VALUES), BCBA_CONTACT_EMAIL]);
+const bcbaValues = () =>
+  withForms([...Object.values(BCBA_VALUES), ...Object.values(BCBA_OWNER), BCBA_CONTACT_EMAIL]);
 
 test("[BR21][3.9] BCBA run, create and update: no person value in any log, status or message", async () => {
   const { cr } = setup();
@@ -517,12 +536,17 @@ test("[BR21][3.9][BL6] BCBA run, mapper warning (a credential option with no map
   assertNoValues(sink, record, bcbaValues());
 });
 
-test("[BR21][3.9][B11] BCBA run, Care Coordinator not ready: the warning names a code, never the coordinator's name or email", async () => {
+// 12/04: an owner that is not found is now a clear, not a warning; the warning is shown with an
+// owner whose name and email are all blank (still left out).
+test("[BR21][3.9][B11] BCBA run, Care Coordinator not ready (an owner with no name or email): the warning names a code, never the coordinator's name or email", async () => {
   const { cr } = setup();
   const sink = newSink();
-  const record = linkedBcba(cr, { ...BCBA_RECORD_VALUES, coordinator_export_status: "missing_match" });
+  const record = linkedBcba(cr, { ...BCBA_RECORD_VALUES, hubspot_owner_id: "7199" });
   const result = await runEmployee(sink, record, HUBSPOT_EMPLOYEE_TYPES.BCBA, {
-    overrides: bcbaContact()
+    overrides: {
+      ...bcbaContact(),
+      getOwnerById: async () => ({ firstName: " ", lastName: "", email: null })
+    }
   });
   assert.equal(result.status, "success");
   const warning = sink.logs.find((entry) => entry.message === "Employee mapping warnings.");
@@ -632,7 +656,9 @@ test("[BR21][3.9] BT/RBT run, create and update: no person value in any log, sta
   assertNoValues(sink, record, [...btValues(), ...withForms(Object.values(BT_CHANGED_VALUES))]);
 });
 
-test("[BR21][3.9] BT/RBT run, create with no date of birth (placeholder warning) and a mapper warning", async () => {
+// 12/04 (replaces "create with no date of birth (placeholder warning)"): a blank date of birth stops
+// the create with an error that names the property only.
+test("[BR21][3.9] BT/RBT run, create with no date of birth (missing required field, no POST) and a mapper warning", async () => {
   const { cr } = setup();
   const sink = newSink();
   const record = stage3Bt({
@@ -643,13 +669,11 @@ test("[BR21][3.9] BT/RBT run, create with no date of birth (placeholder warning)
     bt_rbt_type: "Technician"
   });
   const result = await runEmployee(sink, record, HUBSPOT_EMPLOYEE_TYPES.BT_RBT);
-  assert.equal(result.status, "success");
+  assert.equal(result.status, "error");
+  assert.equal(record.properties.last_sync_error, "Missing required field: date_of_birth");
+  assert.equal(cr.count("POST /contacts/employee"), 0);
   const warning = sink.logs.find((entry) => entry.message === "Employee mapping warnings.");
   assert.ok(warning, "the mapping warning was logged");
-  assert.equal(
-    sink.logs.some((entry) => entry.message.startsWith("Employee created in Central Reach with the placeholder")),
-    true
-  );
   assertNoValues(sink, record, btValues());
 });
 

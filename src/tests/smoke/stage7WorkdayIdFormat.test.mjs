@@ -1,18 +1,19 @@
-// Item 15 (R-8, O-8, row 3.17; BR2, BR8): a filled workday_id must be exactly 7 digits once
-// trimmed. Pending final confirmation of the Workday ID format by United Care (O-8). A filled
-// value that fails the check ends the run as error with a fixed sentence and the code
-// WORKDAY_ID_INVALID, before any CentralReach call of either path: no create lock, no lookup, no
-// create, no GET and no update. A blank workday_id is unchanged (temporary ID, waiting).
+// 12/04 Zeke (D-2026-12-04-26/-27; replaces item 15 of 2026-11, R-8 / O-8 / row 3.17, which ended
+// the run as error WORKDAY_ID_INVALID for a workday_id that was not exactly 7 digits): workday_id
+// (BCBA and BT/RBT) goes to CentralReach employee metadata field 148668 "Workday ID", on create and
+// on update, as soon as it is filled. A create always sends the HubSpot record ID as the External
+// System ID; an update never sets or changes one. The client's format is 7 digits starting with 1
+// or 2; another filled value is NOT rejected (production holds one 18-character value): it is sent
+// and the mapper warns workday_id_unexpected_format, never with the value. A blank workday_id sends
+// nothing to 148668 and never clears it.
 // Only HubSpot is faked. The mapper, the validator, the hash, cosmosState.mjs (in-memory
 // container), centralReachClient.mjs (fake HTTP adapter) and syncRunSummary.mjs are real. No live
 // call.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS } from "../../constants/centralReach.mjs";
 import { HUBSPOT_EMPLOYEE_TYPES } from "../../constants/hubspot.mjs";
-import { WORKDAY_ID_NOT_SEVEN_DIGITS } from "../../constants/syncReasons.mjs";
 import { workdayIdIsValid } from "../../lib/syncDecisions.mjs";
-import { fieldHashes } from "../../lib/mappedState.mjs";
-import { SYNC_RUN_SUMMARY_MESSAGE } from "../../lib/syncRunSummary.mjs";
 import { buildEmployeePayload } from "../../mappings/employees/buildEmployeePayload.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import { employeeWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
@@ -27,15 +28,26 @@ import {
   stage3Bt
 } from "./stage3WorkerFakes.mjs";
 
-// The shapes of the five malformed production values (EMP §4), and 6 and 8 digits.
-const BAD_WORKDAY_IDS = ["123456", "12345678", "999-99-9999", "ID 7654321", "AZTEST-1-BT"];
+const WORKDAY_FIELD = CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID;
+const EMPLOYEE_POST = "POST /contacts/employee";
+const EMPLOYEE_PUT = "PUT /contacts/employee/{id}";
+// Values outside the client's format: the shapes of the malformed production values (EMP §4),
+// 6 and 8 digits, a first digit that is not 1 or 2, and an 18-character value.
+const OFF_FORMAT_WORKDAY_IDS = [
+  "123456",
+  "12345678",
+  "999-99-9999",
+  "ID 7654321",
+  "AZTEST-1-BT",
+  "3000001",
+  "WD00000000000ZQ123"
+];
 
 const TYPES = [
   {
     name: HUBSPOT_EMPLOYEE_TYPES.BT_RBT,
     recordId: "HS1",
     contactId: "5001",
-    workdayId: "1000001",
     key: BT_LINK,
     unlinked: (properties) => stage3Bt({ employee_id: "", ...properties }),
     linked: (cr, properties) => linkedBt(cr, properties)
@@ -44,7 +56,6 @@ const TYPES = [
     name: HUBSPOT_EMPLOYEE_TYPES.BCBA,
     recordId: "HS2",
     contactId: "5002",
-    workdayId: "1000002",
     key: BCBA_LINK,
     unlinked: (properties) =>
       stage3Bcba({
@@ -57,158 +68,178 @@ const TYPES = [
   }
 ];
 
-function run(type, record, { logs = [], extra = {} } = {}) {
+function run(type, record, { logs = [], sync = {} } = {}) {
   return runEmployeeSyncWorkflow(
     { recordId: type.recordId, employeeType: type.name, source: "hubspotWorkflow" },
-    { ...employeeWorkflowDeps({ record, logs }), labelReadBackDelayMs: 0, ...extra }
+    {
+      ...employeeWorkflowDeps({ record, logs, config: workflowConfig({ sync }) }),
+      labelReadBackDelayMs: 0
+    }
   );
 }
 
-function link(container, key) {
-  return container.get(key.pk, key.id)?.data || null;
+function workdayFieldCalls(cr) {
+  return cr.calls.filter((call) => call.url.endsWith(`/metadata/${WORKDAY_FIELD}`));
 }
 
-// The run ended on the Workday ID check: error, the fixed sentence, the code, no CentralReach call,
-// and the value is in no log line and not in the sentence.
-function assertStoppedByCheck({ result, record, logs, cr, badValue }) {
-  assert.equal(result.status, "error");
-  assert.equal(record.properties.last_sync_status, "error");
-  assert.equal(record.properties.last_sync_error, WORKDAY_ID_NOT_SEVEN_DIGITS);
-  assert.equal(record.properties.last_sync_error.includes(badValue.trim()), false);
-  assert.deepEqual(cr.calls, [], "no CentralReach call");
-  const summary = logs.filter((entry) => entry.message === SYNC_RUN_SUMMARY_MESSAGE);
-  assert.equal(summary.length, 1);
-  assert.equal(summary[0].meta.outcome, "error");
-  assert.equal(summary[0].meta.reasonCode, "WORKDAY_ID_INVALID");
-  assert.deepEqual(summary[0].meta.crCalls, []);
-  assert.equal(JSON.stringify(logs).includes(badValue.trim()), false, "the value is never logged");
+function mapped(type, properties) {
+  return buildEmployeePayload({
+    employeeType: type.name,
+    config: workflowConfig(),
+    record: { id: type.recordId, properties: { hs_object_id: type.recordId, ...properties } }
+  });
 }
 
-test("[BR8][3.17] workdayIdIsValid: exactly 7 digits once trimmed", () => {
-  assert.equal(workdayIdIsValid("1234567"), true);
-  assert.equal(workdayIdIsValid(" 1234567 "), true);
-  for (const value of [...BAD_WORKDAY_IDS, "", null, undefined]) {
+test("[B2][T2][12/04] workdayIdIsValid: 7 digits starting with 1 or 2, once trimmed", () => {
+  for (const value of ["1234567", " 2000001 ", "1000001"]) {
+    assert.equal(workdayIdIsValid(value), true, value);
+  }
+  for (const value of [...OFF_FORMAT_WORKDAY_IDS, "0123456", "", null, undefined]) {
     assert.equal(workdayIdIsValid(value), false, JSON.stringify(value));
   }
 });
 
 for (const type of TYPES) {
-  test(`[BR8][3.17] ${type.name}: an unlinked record with a filled workday_id that is not 7 digits is error with no CentralReach call`, async () => {
-    for (const badValue of BAD_WORKDAY_IDS) {
-      const { container, cr } = setup();
-      const record = type.unlinked({ workday_id: badValue });
+  test(`[B2][T2][12/04] ${type.name} mapper: a filled workday_id goes to 148668, the External System ID is the record ID; blank keeps 148668 out`, () => {
+    const filled = mapped(type, { workday_id: " 1234567 " });
+    assert.equal(filled.metadataValues[WORKDAY_FIELD], "1234567");
+    assert.equal(filled.employeePayload.externalSystemId, type.recordId);
+    assert.equal(filled.keepFieldIds.includes(WORKDAY_FIELD), false);
+    assert.equal(filled.warnings.some((item) => item.code === "workday_id_unexpected_format"), false);
+
+    for (const blank of ["", "   ", null]) {
+      const none = mapped(type, { workday_id: blank });
+      assert.equal(Object.hasOwn(none.metadataValues, WORKDAY_FIELD), false, JSON.stringify(blank));
+      assert.equal(none.keepFieldIds.includes(WORKDAY_FIELD), true, JSON.stringify(blank));
+      assert.equal(none.employeePayload.externalSystemId, type.recordId);
+    }
+  });
+
+  test(`[B2][T2][12/04] ${type.name} mapper: a workday_id outside the format is sent as it is, with a warning that holds no value`, () => {
+    for (const value of OFF_FORMAT_WORKDAY_IDS) {
+      const result = mapped(type, { workday_id: value });
+      assert.equal(result.metadataValues[WORKDAY_FIELD], value.trim(), value);
+      const warning = result.warnings.find((item) => item.code === "workday_id_unexpected_format");
+      assert.ok(warning, value);
+      assert.equal(JSON.stringify(warning).includes(value), false, value);
+    }
+  });
+
+  test(`[B2][T2][12/04] ${type.name}: a create with a filled workday_id POSTs the record ID as External System ID and writes the Workday ID to 148668`, async () => {
+    const { cr } = setup();
+    const record = type.unlinked({ workday_id: "1234567" });
+    const result = await run(type, record);
+    assert.equal(result.status, "success");
+    const create = cr.calls.find((call) => call.name === EMPLOYEE_POST);
+    assert.equal(create.body.externalSystemId, type.recordId);
+    const writes = workdayFieldCalls(cr);
+    assert.equal(writes.length, 1);
+    assert.equal(writes[0].method, "PUT");
+    assert.equal(JSON.stringify(writes[0].body).includes("1234567"), true);
+  });
+
+  test(`[B2][T2][12/04] ${type.name}: a workday_id outside the format is not rejected: the create is sent, 148668 gets it, and no log or status holds the value`, async () => {
+    for (const value of ["WD00000000000ZQ123", "3000001", "123456"]) {
+      const { cr } = setup();
+      const record = type.unlinked({ workday_id: value });
       const logs = [];
       const result = await run(type, record, { logs });
-
-      assertStoppedByCheck({ result, record, logs, cr, badValue });
-      assert.equal(record.properties.employee_id, "");
-      assert.equal(link(container, type.key)?.pendingCreateExternalId ?? null, null);
+      assert.equal(result.status, "success", value);
+      assert.equal(cr.count(EMPLOYEE_POST), 1, value);
+      assert.equal(workdayFieldCalls(cr).length, 1, value);
+      const warned = logs.find((entry) => entry.message === "Employee mapping warnings.");
+      assert.equal(warned.meta.warningCodes.includes("workday_id_unexpected_format"), true, value);
+      assert.equal(JSON.stringify(logs).includes(value), false, `${value} is never logged`);
+      assert.equal(String(record.properties.last_sync_error).includes(value), false, value);
     }
   });
 
-  test(`[BR8][3.17] ${type.name}: an unlinked record with a pending-create marker and a workday_id that is not 7 digits is error with no lookup and keeps the marker`, async () => {
-    const { container, cr } = setup();
-    await container.items.upsert({
-      id: type.key.id,
-      pk: type.key.pk,
-      type: "link",
-      ttl: -1,
-      data: { pendingCreateExternalId: "1000001", pendingCreateSentAt: "2026-11-20T15:00:00.000Z" }
-    });
-    const record = type.unlinked({ workday_id: "123456" });
-    const logs = [];
-    const result = await run(type, record, { logs });
-
-    assertStoppedByCheck({ result, record, logs, cr, badValue: "123456" });
-    assert.equal(link(container, type.key).pendingCreateExternalId, "1000001");
-  });
-
-  test(`[BR8][3.17] ${type.name}: a linked record whose workday_id changes to a value that is not 7 digits is error with no GET and no update`, async () => {
-    const { container, cr } = setup();
-    const record = type.linked(cr, {});
-    assert.equal((await run(type, record)).status, "success");
-    const savedHashes = { ...link(container, type.key).fieldHashes };
-    cr.calls.length = 0;
-
-    record.write({ workday_id: "ID 7654321" });
-    const logs = [];
-    const result = await run(type, record, { logs });
-
-    assertStoppedByCheck({ result, record, logs, cr, badValue: "ID 7654321" });
-    assert.equal(link(container, type.key).crContactId, type.contactId);
-    assert.deepEqual(link(container, type.key).fieldHashes, savedHashes);
-  });
-
-  // The 5 production records that synced before item 15: the saved hashes already hold their
-  // malformed value, so nothing changed. The mapper is fed the value the hashes were built from,
-  // and the saved identity hash is the malformed value's own hash (identity.workdayId is read
-  // from the HubSpot property, not from the mapper). So the record is truly unchanged: without
-  // the check, or with the check after the "nothing changed" return, the run is a noop.
-  test(`[BR8][3.17] ${type.name}: a linked record with nothing changed and a workday_id that is not 7 digits is still error with no call`, async () => {
-    const { container, cr } = setup();
-    const record = type.linked(cr, {});
-    assert.equal((await run(type, record)).status, "success");
-    const sameMappedState = {
-      buildEmployeePayload: (input) =>
-        buildEmployeePayload({
-          ...input,
-          record: {
-            ...input.record,
-            properties: { ...input.record.properties, workday_id: type.workdayId }
-          }
-        })
-    };
-    cr.calls.length = 0;
-    assert.equal((await run(type, record, { extra: sameMappedState })).status, "noop");
-    assert.deepEqual(cr.calls, []);
-
-    const badValue = "999-99-9999";
-    const saved = structuredClone(container.get(type.key.pk, type.key.id));
-    saved.data.fieldHashes["identity.workdayId"] = fieldHashes({
-      identity: { workdayId: badValue, checklistTicked: false }
-    })["identity.workdayId"];
-    await container.items.upsert(saved);
-    record.write({ workday_id: badValue });
-    const logs = [];
-    const result = await run(type, record, { logs, extra: sameMappedState });
-
-    assertStoppedByCheck({ result, record, logs, cr, badValue });
-  });
-
-  // Item 15's check comes after the record gate (BR4): a record the gate holds is skipped, whatever
-  // its Workday ID.
-  test(`[BR8][BR4][3.17] ${type.name}: the record gate false with a workday_id that is not 7 digits is skipped (record_gate), with no HubSpot write and no CentralReach call`, async () => {
-    const { cr } = setup();
-    const record = type.unlinked({ workday_id: "123456", [GATE]: "false" });
-    const result = await runEmployeeSyncWorkflow(
-      { recordId: type.recordId, employeeType: type.name, source: "hubspotWorkflow" },
-      employeeWorkflowDeps({ record, config: workflowConfig({ sync: { recordGateProperty: GATE } }) })
-    );
-
-    assert.equal(result.status, "skipped");
-    assert.equal(result.reason, "record_gate");
-    assert.deepEqual(record.writes, []);
-    assert.deepEqual(cr.calls, []);
-  });
-
-  test(`[BR8][3.17] ${type.name}: 7 digits, also with spaces around them, is created with the trimmed Workday ID; a blank or spaces-only workday_id still sends the record ID and waits`, async () => {
-    for (const workday of ["1234567", " 1234567 "]) {
-      const { cr } = setup();
-      const record = type.unlinked({ workday_id: workday });
-      const result = await run(type, record);
-      assert.equal(result.status, "success");
-      const create = cr.calls.find((call) => call.name === "POST /contacts/employee");
-      assert.equal(create.body.externalSystemId, "1234567");
-    }
-
-    // Blank, or only spaces, is blank: not checked, and the create sends the record ID.
+  test(`[B2][T2][12/04] ${type.name}: a create with a blank workday_id sends nothing to 148668 and is success (12/04: no wait for the Workday ID)`, async () => {
     for (const blank of ["", "   "]) {
       const { cr } = setup();
       const record = type.unlinked({ workday_id: blank });
       const result = await run(type, record);
-      assert.equal(result.status, "waiting", JSON.stringify(blank));
-      const create = cr.calls.find((call) => call.name === "POST /contacts/employee");
-      assert.equal(create.body.externalSystemId, type.recordId, JSON.stringify(blank));
+      assert.equal(result.status, "success", JSON.stringify(blank));
+      assert.equal(record.properties.last_sync_error, "", JSON.stringify(blank));
+      assert.deepEqual(workdayFieldCalls(cr), [], JSON.stringify(blank));
+      const create = cr.calls.find((call) => call.name === EMPLOYEE_POST);
+      assert.equal(create.body.externalSystemId, type.recordId);
+    }
+  });
+
+  // A new employee (created from 12/04: CentralReach holds the record ID) and an older one
+  // (CentralReach holds its Workday ID, the same as HubSpot's once filled).
+  const linkedHolding = (cr, heldId) => {
+    const record = type.linked(cr, { workday_id: "" });
+    cr.employees.get(type.contactId).externalSystemId = heldId;
+    return record;
+  };
+  const HELD = [
+    ["the record ID", type.recordId, "2000009"],
+    ["a Workday ID", "1000077", "1000077"]
+  ];
+
+  for (const [heldName, heldId, workday] of HELD) {
+    test(`[B2][T2][12/04] ${type.name} holding ${heldName}: filling workday_id later is a change: 148668 is written, and the External System ID CentralReach holds is not changed`, async () => {
+      const { cr } = setup();
+      const record = linkedHolding(cr, heldId);
+      await run(type, record);
+      assert.deepEqual(workdayFieldCalls(cr), []);
+
+      record.write({ workday_id: workday });
+      cr.calls.length = 0;
+      const result = await run(type, record);
+      assert.equal(result.status, "success");
+      assert.notEqual(result.operation, "noop");
+      const writes = workdayFieldCalls(cr);
+      assert.equal(writes.length, 1);
+      assert.equal(writes[0].method, "PUT");
+      assert.equal(JSON.stringify(writes[0].body).includes(workday), true);
+      for (const put of cr.calls.filter((call) => call.name === EMPLOYEE_PUT)) {
+        assert.equal(put.body.externalSystemId, heldId);
+      }
+      assert.equal(cr.employees.get(type.contactId).externalSystemId, heldId);
+    });
+
+    test(`[B2][T2][12/04] ${type.name} holding ${heldName}: a blank workday_id never clears 148668, also after the integration wrote it`, async () => {
+      const { cr } = setup();
+      const record = linkedHolding(cr, heldId);
+      record.write({ workday_id: workday });
+      await run(type, record);
+      assert.equal(workdayFieldCalls(cr).length, 1);
+
+      record.write({ workday_id: "" });
+      cr.calls.length = 0;
+      await run(type, record);
+      assert.deepEqual(workdayFieldCalls(cr), [], "no PUT and no DELETE of 148668");
+    });
+  }
+
+  test(`[B2][T2][12/04] ${type.name}: an update never sends an External System ID when CentralReach holds none, with or without a Workday ID`, async () => {
+    for (const workday of ["", "2000009"]) {
+      const { cr } = setup();
+      const record = type.linked(cr, { workday_id: workday, last_name: "Okonkwo" });
+      cr.employees.get(type.contactId).externalSystemId = "";
+      await run(type, record);
+      const puts = cr.calls.filter((call) => call.name === EMPLOYEE_PUT);
+      assert.equal(puts.length > 0, true, workday);
+      for (const put of puts) {
+        assert.equal(Object.hasOwn(put.body, "externalSystemId"), false, workday);
+      }
+      assert.equal(cr.employees.get(type.contactId).externalSystemId, "", workday);
+    }
+  });
+
+  // The record gate comes first (BR4): a record it holds is skipped, whatever its Workday ID.
+  test(`[BR4][12/04] ${type.name}: the record gate false is skipped (record_gate), with no HubSpot write and no CentralReach call, whatever the workday_id`, async () => {
+    for (const workday of ["123456", "1234567", ""]) {
+      const { cr } = setup();
+      const record = type.unlinked({ workday_id: workday, [GATE]: "false" });
+      const result = await run(type, record, { sync: { recordGateProperty: GATE } });
+      assert.equal(result.status, "skipped");
+      assert.equal(result.reason, "record_gate");
+      assert.deepEqual(record.writes, []);
+      assert.deepEqual(cr.calls, []);
     }
   });
 }

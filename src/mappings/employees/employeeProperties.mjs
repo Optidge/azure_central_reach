@@ -26,7 +26,7 @@ import {
   BT_RBT_DATE_OF_BIRTH_PROPERTY,
   EMPLOYEE_PERSONAL_EMAIL_PROPERTY
 } from "./buildEmployeePayload.mjs";
-import { CARE_COORDINATOR_PROPERTIES } from "../shared/careCoordinator.mjs";
+import { CARE_COORDINATOR_OWNER_PROPERTY } from "../shared/careCoordinator.mjs";
 
 export const BT_RBT_PROPERTIES = Object.freeze({
   mapped: Object.freeze([
@@ -104,10 +104,9 @@ export const BCBA_PROPERTIES = Object.freeze({
     "nj_insurance_labels",
     "work_status",
     "cr_billing_hold_label",
-    // Care Coordinator, Meta 140495 (B11, O-17): the fields Zeke's BCBA coordinator workflow
-    // keeps on the record. Sandbox only (production 404, 2026-11-25): a portal without them ends
-    // every BCBA run HUBSPOT_PROPERTY_MISSING (row 4.18).
-    ...CARE_COORDINATOR_PROPERTIES
+    // Care Coordinator, Meta 140495 (B11, O-17, Q-054 Zeke 2026-12-02): the BCBA record owner,
+    // read through the owners API. The workflow-set coordinator properties are no longer read.
+    CARE_COORDINATOR_OWNER_PROPERTY
   ]),
   signalOnly: Object.freeze([]),
   mustTrigger: Object.freeze([EMPLOYEE_ENTRY_PROPERTY, BCBA_CHECKLIST_PROPERTY]),
@@ -145,13 +144,15 @@ export function employeeRequestProperties(employeeType) {
 
 // The CentralReach metadata fields the integration maps for each employee type. The worker
 // compares and sends every field in this list: a field the mapper leaves out is sent as blank,
-// unless the worker names it in its omit list (140495 when the Care Coordinator is not ready).
+// unless the worker names it in its omit list (140495 when the Care Coordinator is not ready;
+// 148668 when workday_id is blank; 138069 when the BCBA personal_email is blank).
 export function knownMetadataFieldIds(employeeType) {
   if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BT_RBT) {
     return [
       CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORK_ADDRESS,
       CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.ACTIVE_CASE_COUNT,
-      CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.HUBSPOT_LINK_TO_BT_RBT_RECORD
+      CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.HUBSPOT_LINK_TO_BT_RBT_RECORD,
+      CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID
     ];
   }
   return [
@@ -160,6 +161,7 @@ export function knownMetadataFieldIds(employeeType) {
     CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_MEDICAID_ID_NJ,
     CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_MEDICAID_ID_CO,
     CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.HUBSPOT_LINK_TO_BCBA_RECORD,
-    CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_CARE_COORDINATOR
+    CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.BCBA_CARE_COORDINATOR,
+    CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID
   ];
 }

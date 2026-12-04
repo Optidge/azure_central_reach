@@ -381,8 +381,8 @@ test(`[BR10][3.5] ${REQ}: the daily sweep queues an unlinked Case with Entered =
 test(`[BR1][3.2] ${REQ}: employees are unchanged: their searches keep the linked and Entered = Yes groups, they get no backup search and are queued as before`, async () => {
   const poller = setupPoller({ now: "2026-12-02T06:00:00.000Z" });
   const recent = poller.minutesAgo(30);
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ entered_in_centralreach: "Yes", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ entered_in_centralreach: "Yes", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
 
   await poller.run();
 

@@ -118,6 +118,27 @@ export function answersLikeHubSpot(read) {
   return async (id, type, names) => hubspotAnswer(await read(id, type, names), names);
 }
 
+// Q-054: the owners API (getOwnerById). An owner ID in `owners` answers that owner; any other ID
+// answers null, as a 404 does. A blank ID answers null with no call, as the real reader does.
+export const FAKE_OWNER_ID = "9001";
+export const FAKE_OWNER = Object.freeze({
+  firstName: "Casey",
+  lastName: "Jordan",
+  email: "coordinator@example.com"
+});
+export function fakeOwners(owners = { [FAKE_OWNER_ID]: FAKE_OWNER }) {
+  const calls = [];
+  const getOwnerById = async (ownerId) => {
+    const id = String(ownerId ?? "").trim();
+    if (!id) {
+      return null;
+    }
+    calls.push(id);
+    return owners[id] ?? null;
+  };
+  return { calls, getOwnerById };
+}
+
 export function hubspotRecord(properties) {
   const state = { ...properties };
   const writes = [];
@@ -434,7 +455,13 @@ export function workflowConfig({ portalId = SANDBOX_PORTAL, features, sync = {} 
 
 // Only HubSpot is faked. The mapper, the validator, the hash, cosmosState.mjs (through the
 // in-memory container) and centralReachClient.mjs (through the fake HTTP adapter) are real.
-export function employeeWorkflowDeps({ record, logs = [], config = workflowConfig(), holders = [] }) {
+export function employeeWorkflowDeps({
+  record,
+  logs = [],
+  config = workflowConfig(),
+  holders = [],
+  workdayHolders = []
+}) {
   return {
     getConfig: () => config,
     createHubSpotClient: () => {},
@@ -442,9 +469,12 @@ export function employeeWorkflowDeps({ record, logs = [], config = workflowConfi
     createStateClient: () => {},
     getBtRbtRecordById: async (id, type, names) => hubspotAnswer(record.read(), names),
     getBcbaRecordById: async (id, type, names) => hubspotAnswer(record.read(), names),
+    getOwnerById: fakeOwners().getOwnerById,
     // Row 6.4 (lane E): the BCBA's Contact. By default no Contact is linked.
     listAssociations: async () => [],
     findHubSpotRecordsByEmployeeId: async () => holders,
+    // 12/04 review fix: the other BCBA / BT/RBT records holding the same workday_id. None by default.
+    findHubSpotRecordsByWorkdayId: async () => workdayHolders,
     writeEmployeeWriteback: async ({ properties }) => {
       record.write(properties);
       return { fallbackUsed: false, removedProperties: [] };
@@ -468,6 +498,7 @@ export function clientWorkflowDeps({
     createCentralReachClient: () => {},
     createStateClient: () => {},
     getDealById: async (dealId, requested) => hubspotAnswer(record.read(), requested),
+    getOwnerById: fakeOwners().getOwnerById,
     listAssociations: associations,
     updateDealProperties: async (dealId, properties) => {
       record.write(properties);
@@ -482,7 +513,7 @@ export function clientWorkflowDeps({
 export function btRecord(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS1",
-    entered_in_centralreach: "Yes",
+    send_to_credentialing: "Yes",
     employee_id: "",
     first_name: "Alex",
     last_name: "Rivera",

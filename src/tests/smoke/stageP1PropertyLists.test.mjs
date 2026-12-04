@@ -80,11 +80,11 @@ for (const { name, lists, request } of OBJECTS) {
   });
 }
 
-test("[BR18][P.1] Case: dealstage and the five staffing-name signals are change signals only, and the entry property is in mustTrigger", () => {
+test("[BR18][P.1] Case: the five staffing-name signals are change signals only, dealstage is mapped (12/04 stage labels), and the entry property is in mustTrigger", () => {
+  assert.equal(CASE_PROPERTIES.mapped.includes("dealstage"), true);
   assert.deepEqual(
     [...CASE_PROPERTIES.signalOnly],
     [
-      "dealstage",
       "supervising_bcba_name",
       "ia_bcba_name",
       "reassessment_bcba_name",
@@ -114,8 +114,8 @@ test("[P.1] Case: gate, status, link and ID properties are in system", () => {
 });
 
 test("[P.1] BT/RBT and BCBA: the entry property and the checklist property are in mustTrigger", () => {
-  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), ["btrbt_in_cr_checklist", "entered_in_centralreach"]);
-  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "entered_in_centralreach"]);
+  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), ["btrbt_in_cr_checklist", "send_to_credentialing"]);
+  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "send_to_credentialing"]);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
   assert.deepEqual([...BCBA_PROPERTIES.signalOnly], []);
 });
@@ -142,11 +142,11 @@ test("[P.1] workday_id is mapped on both employee objects, so the trigger check 
   assert.equal(BCBA_PROPERTIES.mapped.includes("workday_id"), true);
 });
 
-test("[B13][P.1] knownMetadataFieldIds: the BT/RBT fields hold no 138069 (T9 held) and no 140495 (B11), and the BCBA fields no longer hold 134444 (row 5.3)", () => {
-  assert.deepEqual(knownMetadataFieldIds(HUBSPOT_EMPLOYEE_TYPES.BT_RBT), [133819, 147882, 138703]);
+test("[B13][P.1] knownMetadataFieldIds: the BT/RBT fields hold no 138069 (T9 held) and no 140495 (B11), and the BCBA fields no longer hold 134444 (row 5.3); both hold Workday ID 148668 (12/04)", () => {
+  assert.deepEqual(knownMetadataFieldIds(HUBSPOT_EMPLOYEE_TYPES.BT_RBT), [133819, 147882, 138703, 148668]);
   assert.deepEqual(
     knownMetadataFieldIds(HUBSPOT_EMPLOYEE_TYPES.BCBA),
-    [138069, 126216, 138112, 138113, 138703, 140495]
+    [138069, 126216, 138112, 138113, 138703, 140495, 148668]
   );
 });
 
@@ -196,7 +196,7 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
       employeeType: "bcba",
       record: hubspotRecord({
         hs_object_id: "HS1",
-        entered_in_centralreach: "Yes",
+        send_to_credentialing: "Yes",
         employee_id: "",
         first_name: "Sam",
         last_name: "Lee",

@@ -2,8 +2,9 @@
 // records and queue their IDs; the workers decide what, if anything, is written.
 //
 // - Hourly poll, per object (Case, BT/RBT, BCBA): records that are linked, or (employees only)
-//   whose Entered in CentralReach is Yes, changed at or after that object's saved checkpoint,
-//   oldest first. The checkpoint moves forward only after a whole page was queued.
+//   whose Send to Credentialing is Yes (12/04 Zeke; it was Entered in CentralReach), changed at
+//   or after that object's saved checkpoint, oldest first. The checkpoint moves forward only
+//   after a whole page was queued.
 // - Daily sweep, in the first run at or after 08:00 UTC: every linked record, and every unlinked
 //   employee record whose status is waiting. It catches values that change with no edit.
 // - 11/26 Zeke: the Case's changed-since search and its sweep branch find linked Cases.
@@ -37,6 +38,7 @@ import {
   CASE_ENTRY_PROPERTY,
   CASE_EXCLUDED_STAGE_IDS,
   EMPLOYEE_ENTRY_PROPERTY,
+  EMPLOYEE_ENTRY_YES_VALUE,
   ENTRY_YES_VALUE,
   HUBSPOT_EMPLOYEE_TYPES
 } from "../constants/hubspot.mjs";
@@ -90,7 +92,11 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
     objectTypeId,
     idProperty: config.hubspot.employeeIdProperty,
     stageFilters: [],
-    entryFilter: { propertyName: EMPLOYEE_ENTRY_PROPERTY, operator: "EQ", value: ENTRY_YES_VALUE },
+    entryFilter: {
+      propertyName: EMPLOYEE_ENTRY_PROPERTY,
+      operator: "EQ",
+      value: EMPLOYEE_ENTRY_YES_VALUE
+    },
     pollSource: "employeePoller",
     send: (recordId, message) =>
       sendEmployee({ workflow: "employeeSync", employeeType, recordId, ...message })

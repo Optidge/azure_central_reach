@@ -128,7 +128,7 @@ test("[BR14][3.2] the real poller path: each search result becomes one queue mes
   const bcbaTime = poller.minutesAgo(10);
   // A linked Case, an unlinked BT/RBT with Entered in CentralReach = Yes, a linked BCBA.
   poller.hubspot.add(CASE_TYPE, "101", gated({ client_id_number: "5001", hs_lastmodifieddate: caseTime }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "201", gated({ entered_in_centralreach: "Yes", hs_lastmodifieddate: btTime }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "201", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: btTime }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "301", gated({ employee_id: "7001", hs_lastmodifieddate: bcbaTime }));
 
   const summary = await poller.run();
@@ -437,12 +437,12 @@ test("[BR1][3.2] an unlinked record whose Entered in CentralReach is not Yes is 
   poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "No", hs_lastmodifieddate: recent }));
   poller.hubspot.add(CASE_TYPE, "3", gated({ hs_lastmodifieddate: recent }));
   // BT/RBT and BCBA: the value must equal Yes.
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ entered_in_centralreach: "Yes", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ entered_in_centralreach: "Yes - Generic", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ entered_in_centralreach: "No- Made Inactive", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ send_to_credentialing: "Yes - Generic", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ send_to_credentialing: "No- Made Inactive", hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "14", gated({ hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ entered_in_centralreach: "Yes", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", gated({ entered_in_centralreach: "No", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", gated({ send_to_credentialing: "No", hs_lastmodifieddate: recent }));
 
   await poller.run();
 
@@ -457,8 +457,8 @@ test("[BR5][3.2] a linked record is queued whatever Entered in CentralReach says
   const recent = poller.minutesAgo(30);
   poller.hubspot.add(CASE_TYPE, "1", gated({ client_id_number: "5001", hs_lastmodifieddate: recent }));
   poller.hubspot.add(CASE_TYPE, "2", gated({ client_id_number: "5002", enter_in_central_reach: "No", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ employee_id: "7001", entered_in_centralreach: "No- Made Inactive", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ employee_id: "7002", entered_in_centralreach: "Yes - Generic", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ employee_id: "7001", send_to_credentialing: "No- Made Inactive", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ employee_id: "7002", send_to_credentialing: "Yes - Generic", hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ employee_id: "7003", hs_lastmodifieddate: recent }));
 
   await poller.run();
@@ -485,8 +485,8 @@ test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke), link
     assert.deepEqual(branch(objectTypeId, "employee_id"), [
       { propertyName: "employee_id", operator: "HAS_PROPERTY" }
     ]);
-    assert.deepEqual(branch(objectTypeId, "entered_in_centralreach"), [
-      { propertyName: "entered_in_centralreach", operator: "EQ", value: "Yes" }
+    assert.deepEqual(branch(objectTypeId, "send_to_credentialing"), [
+      { propertyName: "send_to_credentialing", operator: "EQ", value: "Yes" }
     ]);
     assert.equal(poller.hubspot.requestsFor(objectTypeId)[0].body.filterGroups.length, 2);
   }
@@ -652,8 +652,8 @@ test("[BR4][3.4] with the record gate set, every poller search carries \"the gat
   poller.hubspot.add(CASE_TYPE, "1", { [GATE]: "true", client_id_number: "5001", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "3", { [GATE]: "false", enter_in_central_reach: "Yes", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { [GATE]: "true", entered_in_centralreach: "Yes", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { entered_in_centralreach: "Yes", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { [GATE]: "true", send_to_credentialing: "Yes", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", { [GATE]: "true", employee_id: "7001", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [GATE]: "false", employee_id: "7002", hs_lastmodifieddate: recent });
 
@@ -676,7 +676,7 @@ test("[BR4][3.4] with the gate set to none, no poller search carries a gate filt
   const poller = setupPoller({ config, now: NOW });
   const recent = poller.minutesAgo(30);
   poller.hubspot.add(CASE_TYPE, "1", { client_id_number: "5001", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { entered_in_centralreach: "Yes", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { send_to_credentialing: "Yes", hs_lastmodifieddate: recent });
 
   await poller.run();
 

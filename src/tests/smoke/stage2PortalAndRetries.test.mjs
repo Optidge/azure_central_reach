@@ -740,7 +740,8 @@ test("[2.7] employee worker, unknown create: thrown for a retry, HubSpot unchang
 
   assert.equal(cr.count(EMPLOYEE_POST), 1);
   assert.equal(record.writes.length, 0);
-  assert.equal(container.get(EMPLOYEE_LINK_PK, BT_LINK_ID).data.pendingCreateExternalId, "1000001");
+  // 12/04: the pending ID is the ID the create sent, the HubSpot record ID.
+  assert.equal(container.get(EMPLOYEE_LINK_PK, BT_LINK_ID).data.pendingCreateExternalId, "HS1");
 });
 
 test("[2.7] Case worker, temporary: the run is thrown for a retry and HubSpot keeps its last status", async () => {

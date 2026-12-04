@@ -42,7 +42,7 @@ function buildDeps(overrides = {}) {
         hs_lastmodifieddate: "2026-05-06T10:00:00.000Z",
         integration_last_write: "2026-05-06T09:00:00.000Z",
         bcba_name: "Pat Morgan",
-        entered_in_centralreach: "Yes"
+        send_to_credentialing: "Yes"
       }
     }),
     buildEmployeePayload: () => ({
@@ -164,7 +164,7 @@ test("hash match does not noop when employee_id is missing", async () => {
         bt_name: "Alex Rivera",
         last_sync_hash: "hash-2",
         employee_id: "",
-        entered_in_centralreach: "Yes"
+        send_to_credentialing: "Yes"
       }
     }),
     createOrUpdateEmployee: async () => {
@@ -187,7 +187,7 @@ test("workflow returns waiting when creation is turned off", async () => {
         hs_object_id: "1",
         hs_lastmodifieddate: "2026-05-06T10:00:00.000Z",
         bt_name: "Alex Rivera",
-        entered_in_centralreach: "Yes"
+        send_to_credentialing: "Yes"
       }
     }),
     createOrUpdateEmployee: async () => ({
@@ -362,10 +362,10 @@ function unlinkedBtRbt(extra = {}) {
 }
 
 for (const entry of ["", "Yes - Generic", "No- Made Inactive"]) {
-  test(`gate skips an unlinked BT/RBT when entered_in_centralreach is "${entry}"`, async () => {
+  test(`gate skips an unlinked BT/RBT when send_to_credentialing is "${entry}"`, async () => {
     let upsertCalled = false;
     const { deps, calls } = buildDeps({
-      getBtRbtRecordById: unlinkedBtRbt({ entered_in_centralreach: entry }),
+      getBtRbtRecordById: unlinkedBtRbt({ send_to_credentialing: entry }),
       createOrUpdateEmployee: async () => {
         upsertCalled = true;
         return { operation: "create", crContactId: "300" };
@@ -384,7 +384,7 @@ test("gate keeps syncing a linked BT/RBT in No- Made Inactive", async () => {
   const { deps } = buildDeps({
     getBtRbtRecordById: unlinkedBtRbt({
       employee_id: "100",
-      entered_in_centralreach: "No- Made Inactive"
+      send_to_credentialing: "No- Made Inactive"
     }),
     createOrUpdateEmployee: async () => {
       upsertCalled = true;
@@ -398,7 +398,7 @@ test("gate keeps syncing a linked BT/RBT in No- Made Inactive", async () => {
 
 test("gate skips test_record = true unless test records are included", async () => {
   const { deps } = buildDeps({
-    getBtRbtRecordById: unlinkedBtRbt({ entered_in_centralreach: "Yes", test_record: "true" })
+    getBtRbtRecordById: unlinkedBtRbt({ send_to_credentialing: "Yes", test_record: "true" })
   });
   const skipped = await runEmployeeSyncWorkflow({ recordId: "1", employeeType: "bt_rbt" }, deps);
   assert.equal(skipped.status, "skipped");
