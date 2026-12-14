@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { HUBSPOT_EMPLOYEE_TYPES } from "../../constants/hubspot.mjs";
 import { BCBA_PROPERTIES, BT_RBT_PROPERTIES } from "../../mappings/employees/employeeProperties.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
-import { employeeWorkflowDeps, hubspotAnswer, workflowConfig } from "./stage2Fakes.mjs";
+import { CREATES_BOX, employeeConfig, employeeWorkflowDeps, hubspotAnswer } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
   BT_LINK,
@@ -175,7 +175,7 @@ function runWith(record, employeeType, missing, { sync = {} } = {}) {
   return runEmployeeSyncWorkflow(
     { recordId: record.properties.hs_object_id, employeeType },
     {
-      ...employeeWorkflowDeps({ record, config: workflowConfig({ sync }) }),
+      ...employeeWorkflowDeps({ record, config: employeeConfig({ sync }) }),
       getBtRbtRecordById: reader,
       getBcbaRecordById: reader
     }
@@ -225,8 +225,9 @@ for (const [employeeType, makeRecord] of [
   [HUBSPOT_EMPLOYEE_TYPES.BT_RBT, (cr) => linkedBt(cr, { [GATE_PROPERTY]: "true" })],
   [HUBSPOT_EMPLOYEE_TYPES.BCBA, (cr) => linkedBcba(cr, { [GATE_PROPERTY]: "true" })]
 ]) {
+  // 12/11 Zeke: the create gate box (the employee create signal) replaces the trigger property.
   for (const key of [
-    "send_to_credentialing",
+    CREATES_BOX,
     "test_record",
     "last_sync_status",
     "last_sync_error",

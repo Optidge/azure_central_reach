@@ -14,6 +14,7 @@ import { runContactFanOutWorkflow } from "../../workflows/contactFanOutWorkflow.
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import {
   SANDBOX_PORTAL,
+  employeeConfig,
   employeeWorkflowDeps,
   httpError,
   hubspotAnswer,
@@ -364,7 +365,7 @@ for (const type of TYPES) {
         ...employeeWorkflowDeps({
           record,
           logs,
-          config: workflowConfig({ features: { allowEmployeeCreate: false, putOnlyMode: true } })
+          config: employeeConfig({ features: { allowEmployeeCreate: false, putOnlyMode: true } })
         }),
         ...contactDeps
       }

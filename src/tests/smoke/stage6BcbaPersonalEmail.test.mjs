@@ -3,7 +3,8 @@
 // `personal_email` ("Personal Email (backup only, never emailed)"); `email` stays the primary
 // email only (decision 49). The linked Contact is not read for it (decision 42), and the portal
 // table holds no BCBA -> Contact type. A blank `personal_email` never clears 138069 (11/26 Zeke:
-// left out, not sent, not cleared, saved hash kept); a filled one that fails the format check is `error` (decision 43); a
+// left out, not sent, not cleared, saved hash kept); a filled one that fails the format check is
+// kept the same way and named in last_sync_error (Q8, 12/09; was `error`, decision 43); a
 // missing `personal_email` key is a failed read (row 4.18,
 // src/tests/smoke/stage4EmployeeMissingKeys.test.mjs covers every mapped key).
 // Only HubSpot is faked. The mapper, the validator, the hash, cosmosState.mjs (in-memory
@@ -225,7 +226,7 @@ for (const side of SIDES) {
     assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
   });
 
-  test(`[${side.id}][6.4] ${side.label}: a badly formed personal_email ends as error with no CentralReach call`, async () => {
+  test(`[${side.id}][6.4] Q8 ${side.label}: a badly formed personal_email the integration wrote before is skipped: no PUT and no DELETE of 138069 (nothing else changed, so no CentralReach call), status success naming the property`, async () => {
     const { container, cr } = setup();
     const record = side.linked(cr, { personal_email: "pat.personal@example.com" });
     await side.run(record);
@@ -236,9 +237,13 @@ for (const side of SIDES) {
     const result = await side.run(record);
     const done = count.since(start);
 
-    assert.equal(result.status, "error");
+    assert.notEqual(result.status, "error");
     assert.deepEqual(done.crCalls, []);
-    assert.equal(record.properties.last_sync_error, "Unreadable value: personal_email");
+    assert.equal(record.properties.last_sync_status, "success");
+    assert.equal(
+      record.properties.last_sync_error,
+      "Synced; not sent (unreadable value): personal_email"
+    );
   });
 
   test(`[${side.id}][6.4] ${side.label}: an answer without the personal_email key is a failed read: error, no CentralReach call, no clear`, async () => {
@@ -262,11 +267,9 @@ for (const side of SIDES) {
   });
 }
 
-test("[B9][6.4] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: the BCBA worker requests and maps personal_email and ucaba_email_address once each, and not email", () => {
+test("[B9][6.4] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: the BCBA worker requests and maps personal_email, ucaba_email_address and (Zeke 12/14, the fall back) email once each", () => {
   const type = HUBSPOT_EMPLOYEE_TYPES.BCBA;
-  assert.equal(employeeMappedProperties(type).includes("email"), false);
-  assert.equal(employeeRequestProperties(type).includes("email"), false);
-  for (const name of ["ucaba_email_address", "personal_email"]) {
+  for (const name of ["ucaba_email_address", "email", "personal_email"]) {
     assert.equal(employeeMappedProperties(type).includes(name), true, `${type} maps ${name}`);
     assert.equal(
       employeeRequestProperties(type).filter((requested) => requested === name).length,

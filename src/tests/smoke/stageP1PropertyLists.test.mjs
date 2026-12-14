@@ -22,9 +22,11 @@ import {
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import {
+  CREATES_BOX,
   btRecord,
   caseRecord,
   clientWorkflowDeps,
+  employeeConfig,
   employeeWorkflowDeps,
   fakeCentralReach,
   hubspotAnswer,
@@ -113,9 +115,19 @@ test("[P.1] Case: gate, status, link and ID properties are in system", () => {
   );
 });
 
-test("[P.1] BT/RBT and BCBA: the entry property and the checklist property are in mustTrigger", () => {
-  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), ["btrbt_in_cr_checklist", "send_to_credentialing"]);
-  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "send_to_credentialing"]);
+test("[P.1] BT/RBT and BCBA: the checklist property, the start dates (Danny item 4) and the Inactive signal (Zeke 12/11) are in mustTrigger; no create trigger property (12/11 Zeke: the HubSpot workflow owns it)", () => {
+  // Danny item 4 (12/11): the start dates that set a placeholder employee Active (names pending Sara).
+  // Zeke 12/11 (S6): `inactive`, the Inactive signal.
+  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), [
+    "btrbt_in_cr_checklist",
+    "final_confirmed_start_date_1",
+    "final_confirmed_start_date_2",
+    "inactive"
+  ]);
+  // Zeke 12/14: the BCBA activation property is ucaba_email_address, which is mapped, so it is a
+  // trigger through the mapped list, not mustTrigger.
+  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "inactive"]);
+  assert.equal(BCBA_PROPERTIES.mapped.includes("ucaba_email_address"), true);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
   assert.deepEqual([...BCBA_PROPERTIES.signalOnly], []);
 });
@@ -196,7 +208,7 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
       employeeType: "bcba",
       record: hubspotRecord({
         hs_object_id: "HS1",
-        send_to_credentialing: "Yes",
+        [CREATES_BOX]: "true",
         employee_id: "",
         first_name: "Sam",
         last_name: "Lee",
@@ -218,7 +230,7 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
       {
         ...employeeWorkflowDeps({
           record,
-          config: workflowConfig({ sync: { recordGateProperty: "sandbox_test_field" } })
+          config: employeeConfig({ sync: { recordGateProperty: "sandbox_test_field" } })
         }),
         [reader]: async (recordId, objectTypeId, properties) => {
           requested.push(properties);
@@ -235,7 +247,7 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
       // employee_id is listed and is also the configured CR ID property, as before the move.
       assert.deepEqual(
         sorted(properties),
-        sorted([...employeeRequestProperties(employeeType), "employee_id", "sandbox_test_field"]),
+        sorted([...employeeRequestProperties(employeeType), "employee_id", "sandbox_test_field", CREATES_BOX]),
         employeeType
       );
     }

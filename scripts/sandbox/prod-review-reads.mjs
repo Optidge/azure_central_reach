@@ -18,16 +18,45 @@ const KEY = "HUBSPOT_PRIVATE_APP_TOKEN_PROD";
 const BASE = "https://api.hubapi.com";
 const [envPath] = process.argv.slice(2);
 if (!envPath) { console.error("Usage: node scripts/sandbox/prod-review-reads.mjs <path-to-.env>"); process.exit(1); }
+// The script's own stops (fixed text) print their message; any other error is one fixed line: never a raw
+// stack or cause, which could quote the request headers (the token) or an answer body.
+class Stop extends Error {}
+process.on("uncaughtException", (e) => {
+  console.error(e instanceof Stop ? `STOPPED: ${e.message}` : "STOPPED: an unexpected error (not printed: it could quote the token or an answer).");
+  process.exit(1);
+});
 
+// A bearer token is RFC 6750 b64token characters only (the create-test-records.mjs check). Anything else
+// (CR, LF, NUL, a space, a quote) is refused before fetch, whose invalid-header error quotes the whole
+// "Bearer <token>" value. The messages name the variable only, never the value.
+const TOKEN_FORMAT = /^[A-Za-z0-9\-._~+/]+=*$/;
+const ASSIGNMENT = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/;
+const BROKEN = Symbol("value cut by a line break");
 function loadToken() {
-  for (const line of readFileSync(envPath, "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$/);
-    if (m && m[1] === KEY) return m[2].replace(/^["']|["']$/g, "").trim();
+  let lines;
+  try {
+    lines = readFileSync(envPath, "utf8").split(/\r?\n/);
+  } catch {
+    return "";
+  }
+  for (const [i, line] of lines.entries()) {
+    const m = line.match(ASSIGNMENT);
+    if (m && m[1] === KEY) {
+      // A value cut by a line break: an unclosed quote, or a next line that is not blank, a comment or an assignment.
+      const raw = m[2].trim();
+      const next = lines[i + 1] ?? "";
+      if ((/^["']/.test(raw) && (raw.length < 2 || raw.at(-1) !== raw[0])) || (next.trim() && !/^\s*#/.test(next) && !ASSIGNMENT.test(next))) return BROKEN;
+      return m[2].replace(/^["']|["']$/g, "").trim();
+    }
   }
   return "";
 }
 const token = loadToken();
 if (!token) { console.error(`${KEY} not loaded. Nothing was called.`); process.exit(1); }
+if (token === BROKEN || !TOKEN_FORMAT.test(token)) {
+  console.error(`${KEY} has a character outside a bearer token (a line break, NUL, space, quote or other): fix the value; it is not printed. Nothing was called.`);
+  process.exit(1);
+}
 
 const SEARCH = /^\/crm\/v3\/objects\/[A-Za-z0-9_-]+\/search$/;
 const GETS = [
@@ -41,20 +70,29 @@ let calls = 0;
 async function send(method, path, body) {
   const pathname = path.split("?")[0];
   const allowed = (method === "GET" && GETS.some((re) => re.test(pathname))) || (method === "POST" && SEARCH.test(pathname));
-  if (!allowed) throw new Error(`REFUSED before sending: ${method} ${pathname}`);
+  if (!allowed) throw new Stop(`REFUSED before sending: ${method} ${pathname}`);
   for (let attempt = 0; attempt < 6; attempt++) {
     calls++;
-    const res = await fetch(BASE + path, {
-      method,
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: body ? JSON.stringify(body) : undefined
-    });
-    let json = null; try { json = await res.json(); } catch { /* no body */ }
+    let res;
+    let json = null;
+    try {
+      res = await fetch(BASE + path, {
+        method,
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: body ? JSON.stringify(body) : undefined
+      });
+    } catch {
+      // Rebuilt with no cause: a fetch error (an invalid header value, a network or proxy error) can
+      // quote the request headers, so neither its message nor its cause is passed on.
+      throw new Stop(`${method} ${pathname} got no answer (network, proxy or token format).`);
+    }
+    try { json = await res.json(); } catch { /* no body, or not JSON: the error is not kept */ }
     if (res.status === 429 || res.status >= 500) { await sleep(1000 * 2 ** attempt); continue; }
     await sleep(150);
-    return { status: res.status, json };
+    // An error answer (401 / 403 included) is reported by its status only: its body is dropped here.
+    return { status: res.status, json: res.ok ? json : null };
   }
-  throw new Error(`gave up: ${method} ${pathname}`);
+  throw new Stop(`gave up: ${method} ${pathname}`);
 }
 
 const account = await send("GET", "/account-info/v3/details");

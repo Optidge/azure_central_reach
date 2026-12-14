@@ -5,6 +5,8 @@ function blank(value) {
 }
 
 // linked: an update checks names only. A create also requires a readable date of birth.
+// Q8 (Zeke 12/09, Q8-2 a): an unreadable date of birth still fails a create; on an update it is
+// not an error here: the worker skips it and the client PUT sends back CentralReach's date.
 export function validateClientPayload(payload, { linked = false } = {}) {
   if (!payload || typeof payload !== "object") {
     return { isValid: false, missing: [], errors: ["Payload must be an object"] };
@@ -19,7 +21,7 @@ export function validateClientPayload(payload, { linked = false } = {}) {
   }
 
   const dateStatus = payload.dateOfBirthStatus || "blank";
-  if (dateStatus === "unreadable") {
+  if (!linked && dateStatus === "unreadable") {
     return {
       isValid: false,
       missing,

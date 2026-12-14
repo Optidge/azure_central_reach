@@ -31,9 +31,15 @@ import {
   isBackupPathSource,
   isStateClientUnavailable,
   keepOmittedFieldHashes,
+  keepSavedFieldHashes,
   metadataClearFieldIds,
   writtenFieldHashes
 } from "../lib/mappedState.mjs";
+import {
+  CASE_STATE_WARNINGS,
+  UNREADABLE_SKIP_WARNINGS,
+  UNREADABLE_SKIPPED_REASON_CODE
+} from "../lib/fieldFormats.mjs";
 import {
   NO_IN_PROGRESS,
   NO_PENDING_CREATE,
@@ -75,8 +81,7 @@ import {
   RETRIES_USED_UP,
   crIdNotDigits,
   missingPropertiesReason,
-  unreadableDate,
-  unreadableValue
+  unreadableValuesSkipped
 } from "../constants/syncReasons.mjs";
 import {
   SKIP_REASONS,
@@ -110,8 +115,6 @@ const FALLBACK_CR_CONTACT_ID_PROPERTY = "client_id_number";
 const DECIDED_CODES = Object.freeze({
   CR_ID_NOT_DIGITS: "CR_ID_NOT_DIGITS",
   VALIDATION_FAILED: "VALIDATION_FAILED",
-  UNREADABLE_DATE: "UNREADABLE_DATE",
-  UNREADABLE_VALUE: "UNREADABLE_VALUE",
   CASE_CLIENT_ID_MISMATCH: "CASE_CLIENT_ID_MISMATCH"
 });
 
@@ -185,13 +188,21 @@ function buildCentralReachContactUrl(contactId) {
   return `https://members.centralreach.com/#contacts/details/?id=${id}`;
 }
 
-// dateOfBirthStatus, unreadableValueProperties and warnings are notes for the worker. They are not
+// Q8: the warning codes whose property the success sentence names (Q8-1 a; the Case state
+// fallback too, Q8-3 a). Other mapper warnings (staff names, Care Coordinator) are log-only.
+const SKIP_REASON_WARNING_CODES = new Set([
+  ...Object.values(UNREADABLE_SKIP_WARNINGS),
+  ...Object.values(CASE_STATE_WARNINGS)
+]);
+
+// dateOfBirthStatus, unreadableValueProperties, unreadableCoreFields and warnings are notes for the worker. They are not
 // CentralReach fields, so they are kept out of the request and out of the hash on every read of
 // the Case.
 function centralReachPayload(mapped) {
   const payload = { ...(mapped || {}) };
   delete payload.dateOfBirthStatus;
   delete payload.unreadableValueProperties;
+  delete payload.unreadableCoreFields;
   delete payload.warnings;
   return payload;
 }
@@ -523,18 +534,23 @@ export async function runClientSyncWorkflow(
         DECIDED_CODES.VALIDATION_FAILED
       );
     }
-    // F-1 (rule 5.8): a filled phone, email or gender that cannot be converted to the
-    // CentralReach format. It is never sent as a blank: the run ends as `error`, nothing is sent.
-    // An unreadable state is not an error (item 5): it falls back and is logged below.
-    if ((mappedPayload.unreadableValueProperties || []).length > 0) {
-      return await decidedError(
-        unreadableValue(mappedPayload.unreadableValueProperties.join(", ")),
-        DECIDED_CODES.UNREADABLE_VALUE
-      );
-    }
-    // Item 5: an unreadable stateregion fell back to location (or to no state). Code and property
-    // only, never the value (BR21). Logged once per run, not again for the confirm read.
-    for (const warning of mappedPayload.warnings || []) {
+    // Q8 (Zeke 12/09, D-2026-12-09-18): a filled phone, email or gender that cannot be converted
+    // to the CentralReach format, and on an update an unreadable date of birth (a create with one
+    // was stopped by the validator above, Q8-2 a), is skipped: sent as nothing on a create, the
+    // held value on an update (keepHeldClientCoreFields), and the rest of the record syncs. Item 5:
+    // an unreadable stateregion fell back to location (or to no state). Each is logged with its
+    // code and property only, never the value (BR21), once per run, not again for the confirm read.
+    const payloadWarnings = [
+      ...(mappedPayload.warnings || []),
+      ...(mappedPayload.unreadableValueProperties || []).map((property) => ({
+        code: UNREADABLE_SKIP_WARNINGS.VALUE,
+        property
+      })),
+      ...(mappedPayload.dateOfBirthStatus === "unreadable"
+        ? [{ code: UNREADABLE_SKIP_WARNINGS.DATE, property: "phi_date_of_birth" }]
+        : [])
+    ];
+    for (const warning of payloadWarnings) {
       logger("warn", "Client payload mapper warning.", {
         workflow: "clientSync",
         recordId: normalizedDealId,
@@ -650,21 +666,17 @@ export async function runClientSyncWorkflow(
         invocationId: context?.invocationId || null
       });
     }
-    // Rule 5.7 (C-R1): a filled date that is not a real date. The field is left out by the
-    // mapper; the run ends as `error` and nothing is sent to CentralReach.
-    if ((metadata.unreadableDateProperties || []).length > 0) {
-      return await decidedError(
-        unreadableDate(metadata.unreadableDateProperties.join(", ")),
-        DECIDED_CODES.UNREADABLE_DATE
-      );
-    }
-    // F-1: a filled metadata input that is not a value of its format (C20 hours, row 4.6).
-    if ((metadata.unreadableValueProperties || []).length > 0) {
-      return await decidedError(
-        unreadableValue(metadata.unreadableValueProperties.join(", ")),
-        DECIDED_CODES.UNREADABLE_VALUE
-      );
-    }
+    // Rule 5.7 (C-R1) and F-1 (C20 hours): a filled date that is not a real date, or an hours
+    // input that is not a number. Q8: the mapper left the field out (not sent, not cleared) and
+    // logged the skip above. The success sentence names every skipped property, and the Case
+    // state warning too (Q8-3 a); "" when nothing was skipped (as before Q8). Q8-1 a: the run
+    // stays `success`; the same text on every success path, so the status does not flip.
+    const skippedReason = unreadableValuesSkipped(
+      [...payloadWarnings, ...(metadata.warnings || [])]
+        .filter((warning) => SKIP_REASON_WARNING_CODES.has(warning?.code))
+        .map((warning) => warning.property)
+    );
+    const successCode = skippedReason ? UNREADABLE_SKIPPED_REASON_CODE : null;
 
     const comparable = buildComparableState({
       core: payload,
@@ -676,10 +688,17 @@ export async function runClientSyncWorkflow(
     const payloadHash = digestPayload(comparable);
     // Row 3.18: an omitted field keeps its saved hash and is not a changed field. After a run
     // that did not finish clean it may keep the unsettled hash instead (keepOmittedFieldHashes).
-    const nextFieldHashes = keepOmittedFieldHashes(
-      fieldHashes(comparable),
+    // Q8: a field skipped for an unreadable value keeps its saved hash the same way: the
+    // metadata fields the mapper left out, and the core fields sent as nothing.
+    const nextFieldHashes = keepSavedFieldHashes(
+      keepOmittedFieldHashes(
+        fieldHashes(comparable),
+        savedAnyVersion,
+        [...omitFieldIds, ...(metadata.skippedFieldIds || [])],
+        unfinishedFieldHashes
+      ),
       savedAnyVersion,
-      omitFieldIds,
+      (mappedPayload.unreadableCoreFields || []).map((field) => `core.${field}`),
       unfinishedFieldHashes
     );
     const changedFields = changedNamesFromHashes(savedFieldHashes, nextFieldHashes);
@@ -694,7 +713,9 @@ export async function runClientSyncWorkflow(
       // Row 3.7: no CentralReach call, no confirm read and no Cosmos write. HubSpot is written
       // only when it does not show what this run would write: the status, or the CR id.
       const patch = {
-        ...(statusIsShown(shown, "success", "") ? {} : statusProperties("success", "")),
+        ...(statusIsShown(shown, "success", skippedReason)
+          ? {}
+          : statusProperties("success", skippedReason)),
         ...(hubspotContactId ? {} : linkProperties(crContactIdProperty, existingContactId))
       };
       if (Object.keys(patch).length > 0) {
@@ -710,7 +731,7 @@ export async function runClientSyncWorkflow(
         invocationId: context?.invocationId || null
       });
       // `noop` is a log value only; HubSpot was written `success` above when it needed it.
-      summary.setOutcome("noop");
+      summary.setOutcome("noop", successCode);
       return {
         ok: true,
         dealId: normalizedDealId,
@@ -983,7 +1004,7 @@ export async function runClientSyncWorkflow(
     });
 
     await writeback({
-      ...statusProperties(status, ""),
+      ...statusProperties(status, skippedReason),
       last_sync_hash: payloadHash,
       ...linkProperties(crContactIdProperty, syncResult.crContactId)
     });
@@ -1010,7 +1031,7 @@ export async function runClientSyncWorkflow(
       metadataUpdatedCount: metadataSyncSummary?.updatedCount ?? null,
       metadataFailedCount: metadataSyncSummary?.failedCount ?? null
     });
-    summary.setOutcome("success");
+    summary.setOutcome("success", successCode);
 
     return {
       ok: true,

@@ -41,6 +41,7 @@ import {
   isBackupPathSource,
   isStateClientUnavailable,
   keepOmittedFieldHashes,
+  keepSavedFieldHashes,
   keepUnwrittenCoreFields,
   mappedKeysMatchRead,
   metadataClearFieldIds,
@@ -67,6 +68,23 @@ import {
   savedHashesForContact
 } from "../lib/linkRecord.mjs";
 import { unreadableAnswerError } from "../lib/unreadableAnswer.mjs";
+import {
+  INACTIVE_SIGNAL_CODES,
+  NO_PLACEHOLDER,
+  PLACEHOLDER_STATUS,
+  hasInactiveSignal,
+  holdsPendingCreate,
+  inactiveSignalDue,
+  inactiveSignalFieldsAfter,
+  placeholderCreateFields,
+  placeholderFailureCode,
+  placeholderFieldsAfter,
+  placeholderIsActive,
+  placeholderLogCode,
+  placeholderStatusAtCreate,
+  placeholderStatusFor,
+  startDateProperties
+} from "../lib/placeholderActivation.mjs";
 import { createSyncRunSummary, reasonCodeOfError } from "../lib/syncRunSummary.mjs";
 import {
   FAILURE_KINDS,
@@ -89,7 +107,7 @@ import { STATE_TYPES } from "../constants/state.mjs";
 import {
   BCBA_CHECKLIST_PROPERTY,
   BT_RBT_CHECKLIST_PROPERTY,
-  EMPLOYEE_ENTRY_PROPERTY,
+  EMPLOYEE_INACTIVE_SIGNAL,
   HUBSPOT_EMPLOYEE_TYPES,
   TEST_RECORD_PROPERTY
 } from "../constants/hubspot.mjs";
@@ -101,9 +119,11 @@ import {
   RETRIES_USED_UP,
   unreadableDate,
   unreadableValue,
+  unreadableValuesSkipped,
   WORKDAY_ALREADY_IN_CENTRALREACH,
   WORKDAY_ID_MISMATCH
 } from "../constants/syncReasons.mjs";
+import { UNREADABLE_SKIP_WARNINGS, UNREADABLE_SKIPPED_REASON_CODE } from "../lib/fieldFormats.mjs";
 import {
   CHECKLIST_TICKED_WORKDAY_BLANK,
   RECORD_ID_WITH_CHECKLIST_TICKED,
@@ -151,6 +171,16 @@ const Q070_NOTE_MESSAGES = new Map([
   ],
   [CHECKLIST_TICKED_WORKDAY_BLANK, "The checklist is ticked and the Workday ID is blank in HubSpot (Q-070)."]
 ]);
+
+// 12/11 Zeke (BB4 follow-up 1, BB5 QA a): the CentralReach ContactId is written into employee_id
+// after a create, and on a later run only while employee_id is blank. A different value already in
+// HubSpot is never overwritten: this warning is logged (names and codes only, never either value,
+// BR21) and the run goes on with HubSpot's value, as before.
+export const CR_ID_DIFFERS_WARNING = Object.freeze({
+  message:
+    "Employee CR ID in HubSpot differs from the CentralReach ContactId the integration saved; HubSpot's value is kept, not overwritten.",
+  code: "CR_ID_DIFFERS_FROM_SAVED_LINK"
+});
 
 function identityCode(reason) {
   return IDENTITY_CODES.get(reason) ?? null;
@@ -225,7 +255,9 @@ function buildCentralReachContactUrl(contactId) {
   return `https://members.centralreach.com/#contacts/details/?id=${id}`;
 }
 
-function linkProperties({ employeeType, employeeIdProperty, contactId }) {
+// includeCrId false: the link URL only. Used when HubSpot already holds a CR ID, which is never
+// written over (12/11 Zeke, BB5 QA a).
+function linkProperties({ employeeType, employeeIdProperty, contactId, includeCrId = true }) {
   if (!contactId) {
     return {};
   }
@@ -234,7 +266,7 @@ function linkProperties({ employeeType, employeeIdProperty, contactId }) {
       ? "central_reach_link_to_rt_rbt"
       : "central_reach_record_link";
   return {
-    [employeeIdProperty]: String(contactId),
+    ...(includeCrId ? { [employeeIdProperty]: String(contactId) } : {}),
     [linkProperty]: buildCentralReachContactUrl(contactId)
   };
 }
@@ -245,6 +277,7 @@ function buildWritebackPropertyPatch({
   payloadHash,
   status,
   contactId,
+  includeCrId = true,
   errorMessage
 }) {
   const now = new Date().toISOString();
@@ -259,7 +292,10 @@ function buildWritebackPropertyPatch({
   if (payloadHash && status !== "error") {
     base.last_sync_hash = payloadHash;
   }
-  return { ...base, ...linkProperties({ employeeType, employeeIdProperty, contactId }) };
+  return {
+    ...base,
+    ...linkProperties({ employeeType, employeeIdProperty, contactId, includeCrId })
+  };
 }
 
 // Row 3.7: does HubSpot already show the status and the reason this run would write?
@@ -282,10 +318,10 @@ function missingMappedProperties(employeeType, properties) {
 }
 
 // The requested properties, besides the mapped ones, that the gate and the status check read
-// before anything is mapped (rule 5.1, row 3.7). The configured record gate property is added by
-// the worker. The CR ID property and the checklist are checked after the gate.
+// before anything is mapped (rule 5.1, row 3.7). The configured gate properties (record gate and
+// the create gate box that is also the create signal) are added by the worker. No trigger property
+// is read (Zeke 12/11). The CR ID property and the checklist are checked after the gate.
 const EMPLOYEE_GATE_AND_STATUS_PROPERTIES = Object.freeze([
-  EMPLOYEE_ENTRY_PROPERTY,
   TEST_RECORD_PROPERTY,
   "last_sync_status",
   "last_sync_error"
@@ -480,6 +516,10 @@ export async function runEmployeeSyncWorkflow(
   // Contract P.5 (e): true once this run created the employee or linked the record to its own
   // earlier create. The catch block then saves labelsPending with the CR id.
   let ownCreateThisRun = false;
+  // Danny item 4 (review N1): true once this run's link is to a create whose placeholder status was
+  // saved before it had a CR ID (this run created it, or CentralReach holds its pending create ID).
+  // Only then is that status bound to the CR ID, in saveLink and in the catch block.
+  let placeholderOwnedThisRun = false;
   try {
     prepareRun();
     lease = await claimRecordLock(claimLock, {
@@ -537,7 +577,8 @@ export async function runEmployeeSyncWorkflow(
       linked: Boolean(existingContactId),
       hubspotHasCrId: hubspotHasContactId,
       includeTestRecords: Boolean(config.sync?.includeTestRecords),
-      gates
+      gates,
+      createGateProperty: config.sync?.createGateProperty || null
     });
     if (!eligibility.eligible) {
       // No Central Reach call and no HubSpot writeback for a skipped employee.
@@ -568,7 +609,7 @@ export async function runEmployeeSyncWorkflow(
     // handles the creates. The pollers are for back ups only." An unlinked employee queued by the
     // poller or the daily sweep is a backup create, allowed only once its clock, read in this run,
     // is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES old. The clock is hs_lastmodifieddate (no
-    // stamp property exists for Send to Credentialing; config.mjs employeeBackupCreateSettings).
+    // stamp property exists for the create box being ticked; config.mjs employeeBackupCreateSettings).
     // Otherwise it is skipped: no CentralReach call and no HubSpot write (a write would move the
     // clock). An unreadable clock is skipped with a warning, never created early.
     if (!existingContactId && isBackupPathSource(source)) {
@@ -670,10 +711,19 @@ export async function runEmployeeSyncWorkflow(
       });
     }
 
-    // The mapped properties, and the checklist the identity check reads (rule 5.4).
+    // The mapped properties, the checklist the identity check reads (rule 5.4), the start dates
+    // that decide a placeholder's isActive (Danny item 4) and the Inactive signal (Zeke 12/11): a
+    // key not read decides nothing. Each named once (the BCBA activation property, Zeke 12/14
+    // `ucaba_email_address`, is also mapped).
     const missingProperties = [
-      ...missingMappedProperties(normalizedEmployeeType, hubspotProps),
-      ...missingKeys(hubspotProps, [checklistProperty])
+      ...new Set([
+        ...missingMappedProperties(normalizedEmployeeType, hubspotProps),
+        ...missingKeys(hubspotProps, [
+          checklistProperty,
+          ...startDateProperties(normalizedEmployeeType),
+          EMPLOYEE_INACTIVE_SIGNAL.property
+        ])
+      ])
     ];
     if (missingProperties.length > 0) {
       logger("warn", "Employee HubSpot answer is missing requested properties.", {
@@ -707,11 +757,22 @@ export async function runEmployeeSyncWorkflow(
             }
           })
         : null;
+    // Zeke 12/14 (review S1, "for when we are creating employees"): the BCBA primary email falls
+    // back to `email` only on a create (no CR ID yet) and on a placeholder this integration created
+    // and still holds Inactive: a placeholder status saved for this CR ID, or saved before the CR
+    // ID was known while Cosmos still holds this record's pending create (review B2-S4). Decided
+    // once, so the confirm mapping below hashes the same way.
+    const allowEmailFallback =
+      !existingContactId ||
+      placeholderStatusFor(prior, existingContactId, {
+        ownCreate: String(prior.pendingCreateExternalId ?? "").trim() !== ""
+      }) !== null;
     const mapped = mapPayload({
       record: hubspotRecord,
       employeeType: normalizedEmployeeType,
       config,
-      careCoordinator: await careCoordinatorOf(hubspotRecord)
+      careCoordinator: await careCoordinatorOf(hubspotRecord),
+      allowEmailFallback
     });
     const mappingWarnings = Array.isArray(mapped.warnings) ? mapped.warnings : [];
     if (mappingWarnings.length > 0) {
@@ -735,28 +796,74 @@ export async function runEmployeeSyncWorkflow(
         fail: true
       });
     }
+    // 12/11 (BB5 QA a): HubSpot holds a CR ID that is not the one the integration saved for this
+    // record. HubSpot's value stays (nothing writes over it); a warning says so, without values.
+    const savedContactId = String(prior.crContactId || "").trim();
+    if (hubspotContactId && savedContactId && savedContactId !== hubspotContactId) {
+      logger("warn", CR_ID_DIFFERS_WARNING.message, {
+        workflow: "employeeSync",
+        recordId: normalizedRecordId,
+        employeeType: normalizedEmployeeType,
+        property: employeeIdProperty,
+        code: CR_ID_DIFFERS_WARNING.code,
+        invocationId: context?.invocationId || null
+      });
+    }
 
-    if (mapped.dateOfBirthStatus === "unreadable") {
+    // Q8 (Zeke 12/09, D-2026-12-09-18; Q8-2 a): a create cannot be sent without a readable date
+    // of birth or primary email (CentralReach requires both), so an unreadable one still ends a
+    // create as `error`, nothing sent, with today's reason. Checked before the validator, so a
+    // filled bad email on a create is "unreadable", not "missing"; a blank one is still "missing".
+    const unreadableValueProperties = mapped.unreadableValueProperties || [];
+    const emailField = mapped.emailField || "email";
+    const dateOfBirthField = mapped.dateOfBirthField || "date_of_birth";
+    if (!existingContactId && mapped.dateOfBirthStatus === "unreadable") {
       return await decided({
         status: "error",
-        reason: unreadableDate(mapped.dateOfBirthField || "date_of_birth"),
+        reason: unreadableDate(dateOfBirthField),
         code: DECIDED_CODES.UNREADABLE_DATE,
         fail: true
       });
     }
-
-    // F-1 (rule 5.8): a filled phone, email, state or gender that cannot be converted to the
-    // CentralReach format is never sent as a blank or as it is: error, no CentralReach write.
-    // Checked before the validator, so a filled bad email on a create is "unreadable", not
-    // "missing"; a blank email on a create is still "missing".
-    if ((mapped.unreadableValueProperties || []).length > 0) {
+    if (!existingContactId && unreadableValueProperties.includes(emailField)) {
       return await decided({
         status: "error",
-        reason: unreadableValue(mapped.unreadableValueProperties.join(", ")),
+        reason: unreadableValue(unreadableValueProperties.join(", ")),
         code: DECIDED_CODES.UNREADABLE_VALUE,
         fail: true
       });
     }
+    // Q8: every other filled value that cannot be converted (and, on an update, the date of birth
+    // and primary email too) is skipped: not sent, CentralReach keeps its value, the rest of the
+    // record syncs. One warning per property, name only (BR21). The run ends `success` with
+    // skippedReason in last_sync_error, on every success path (no flip between runs).
+    const skippedProperties = [
+      ...unreadableValueProperties.map((property) => ({
+        code: UNREADABLE_SKIP_WARNINGS.VALUE,
+        property
+      })),
+      ...(mapped.dateOfBirthStatus === "unreadable"
+        ? [{ code: UNREADABLE_SKIP_WARNINGS.DATE, property: dateOfBirthField }]
+        : [])
+    ];
+    for (const { code, property } of skippedProperties) {
+      logger("warn", "Employee unreadable value skipped.", {
+        workflow: "employeeSync",
+        recordId: normalizedRecordId,
+        employeeType: normalizedEmployeeType,
+        code,
+        property,
+        invocationId: context?.invocationId || null
+      });
+    }
+    const skippedReason = unreadableValuesSkipped(skippedProperties.map((item) => item.property));
+    const skippedCoreFields = mapped.unreadableCoreFields || [];
+    // The reason a success run writes: the identity reason when there is one, else the skip text.
+    const successReasonOf = (status, reason) =>
+      reason || (status === "success" ? skippedReason : "");
+    const successCodeOf = (status, reason) =>
+      identityCode(reason) ??
+      (status === "success" && skippedReason ? UNREADABLE_SKIPPED_REASON_CODE : null);
 
     // 12/04: a workday_id outside the client's format no longer stops the run (item 15 of
     // 2026-11 did, when workday_id was the External System ID). The mapper sends it to 148668 and
@@ -764,8 +871,8 @@ export async function runEmployeeSyncWorkflow(
 
     const validation = validatePayload(mapped.employeePayload, {
       linked: Boolean(existingContactId),
-      emailField: mapped.emailField || "email",
-      dateOfBirthField: mapped.dateOfBirthField || "date_of_birth"
+      emailField,
+      dateOfBirthField
     });
     if (!validation.isValid) {
       return await decided({
@@ -783,8 +890,38 @@ export async function runEmployeeSyncWorkflow(
     let identity = null;
     let syncResult = null;
     let createdThisRun = false;
+    // Danny item 4: the placeholder status this run's create saved (null: none, or no create).
+    let placeholderAtCreate = null;
+    // Zeke 12/11: the Inactive signal was on when this run's create was sent.
+    let signalAtCreate = false;
     // True when this run linked the record to its own earlier create (rule 5.3).
     let linkedToOwnCreate = false;
+    // Danny item 4 (review B2-S3, B2-S4, N1): true only when the CentralReach employee holds the ID
+    // this record's pending create was sent with. Only then does a placeholder status saved before
+    // the create had a CR ID count on this run, and only then (or after this run's own create) is
+    // that status bound to the CR ID, so a link found any other way (the record-ID lookup) never
+    // sends an isActive to an employee the integration did not create, on this run or later.
+    let crHoldsPendingCreate = false;
+    // Names and codes only, never a value (BR21). Logged on every run whose isActive PUT fails;
+    // the caller rethrows, so the failure is classified as before (permanent: error; temporary:
+    // retried by the queue).
+    // code: placeholderFailureCode(isActive), or INACTIVE_SIGNAL_CODES.DEACTIVATE_FAILED.
+    const warnIsActiveNotSet = (error, crContactId, code) => {
+      logger(
+        "warn",
+        "Employee isActive was not set in CentralReach; the next run sends it again.",
+        {
+          workflow: "employeeSync",
+          recordId: normalizedRecordId,
+          employeeType: normalizedEmployeeType,
+          crContactId: String(crContactId),
+          code,
+          errorCode: error?.code ?? null,
+          status: error?.response?.status ?? null,
+          invocationId: context?.invocationId || null
+        }
+      );
+    };
     // Contract P.5 (e): a contact the integration created, or its own earlier create that a run
     // linked to, may show an empty label read until a label read confirms its labels.
     let labelsPending = labelsPendingFor(prior, existingContactId);
@@ -799,6 +936,7 @@ export async function runEmployeeSyncWorkflow(
       if (ownCreate) {
         labelsPending = true;
         ownCreateThisRun = true;
+        placeholderOwnedThisRun = createdThisRun || crHoldsPendingCreate;
       }
       await saveLinkFields({
         workflow: "employeeSync",
@@ -809,7 +947,15 @@ export async function runEmployeeSyncWorkflow(
         ...NO_PENDING_CREATE,
         // The in-progress hashes a create saved before it had a CR id belong to this contact.
         ...(ownCreate
-          ? { ...labelsPendingFields(contactId), inProgressContactId: String(contactId) }
+          ? {
+              ...labelsPendingFields(contactId),
+              inProgressContactId: String(contactId),
+              // Danny item 4: a placeholder status saved before the create belongs to this ID,
+              // only when this run created it or CentralReach holds its pending ID (review N1).
+              // Otherwise the placeholder fields are left as they are: a blank-ID status stays
+              // unbound and never counts.
+              ...(placeholderOwnedThisRun ? { placeholderContactId: String(contactId) } : {})
+            }
           : {})
       });
       linkSaved = true;
@@ -986,6 +1132,7 @@ export async function runEmployeeSyncWorkflow(
               crContactId: String(byPending.crContactId),
               externalSystemId: pendingId
             };
+            crHoldsPendingCreate = true;
           } else if (pendingCreateIsRecent(prior, now())) {
             // A marker with no readable time is stamped now; the 15 minutes run from here.
             if (!pendingCreateHasTime(prior)) {
@@ -993,7 +1140,9 @@ export async function runEmployeeSyncWorkflow(
             }
             throw createStillPendingError();
           } else {
-            await saveLinkFields(NO_PENDING_CREATE);
+            // Nothing was created, so the placeholder status saved with that create goes too
+            // (review B2-S3, as for a rejected create below).
+            await saveLinkFields({ ...NO_PENDING_CREATE, ...NO_PLACEHOLDER });
           }
         }
         if (!decision) {
@@ -1053,6 +1202,10 @@ export async function runEmployeeSyncWorkflow(
           }
           const createAllowed =
             Boolean(config.features?.allowEmployeeCreate) && config.features?.putOnlyMode === false;
+          // Danny item 4 (QX a): no start date at create, so the employee is set Inactive after it.
+          placeholderAtCreate = placeholderStatusAtCreate(normalizedEmployeeType, hubspotProps);
+          // Zeke 12/11: the Inactive signal already on at create sets it Inactive after it too.
+          signalAtCreate = hasInactiveSignal(hubspotProps);
           if (createAllowed) {
             // Rows 2.3, 2.4 and 3.15: the ID about to be used is saved with the time, and the
             // record is marked in progress, before the create is sent. If this save fails, no
@@ -1062,6 +1215,8 @@ export async function runEmployeeSyncWorkflow(
               employeeType: normalizedEmployeeType,
               portalId,
               ...pendingCreateFields(externalId, now()),
+              // Saved with the pending create, so a run that fails after the POST still knows.
+              ...placeholderCreateFields(placeholderAtCreate),
               // If the run fails after the create, the next run still knows what was sent.
               ...inProgressFields(
                 writtenFieldHashes(inProgressHashesFor(prior, null), comparedFieldHashes),
@@ -1092,7 +1247,7 @@ export async function runEmployeeSyncWorkflow(
           }
           if (syncResult?.operation === "create_rejected") {
             // CentralReach said no (400 or 409): nothing was created, so nothing is pending.
-            await saveLinkFields(NO_PENDING_CREATE);
+            await saveLinkFields({ ...NO_PENDING_CREATE, ...NO_PLACEHOLDER });
             return await decided({
               status: "error",
               reason: syncResult.reason,
@@ -1120,6 +1275,72 @@ export async function runEmployeeSyncWorkflow(
       }
     }
 
+    // Danny item 4 (QW a): an employee this run created with no start date is set Inactive right
+    // after the create, before labels and metadata. The PUT is built as an update is: the read of
+    // the new employee with the mapped keys laid over it, plus isActive false. If it fails, the
+    // create stands (its CR ID is already saved in Cosmos and written to HubSpot employee_id), the
+    // status stays DEACTIVATE_PENDING and the run fails like any CentralReach write (R1 to R4):
+    // retried when temporary, `error` on the record when permanent. The next run sends it again.
+    // Zeke 12/11: the same PUT when the Inactive signal is on at create (start date or not); the
+    // next run sends it again while the signal is on (inactiveSignalDue).
+    if (
+      createdThisRun &&
+      (placeholderAtCreate === PLACEHOLDER_STATUS.DEACTIVATE_PENDING || signalAtCreate)
+    ) {
+      const createdId = String(syncResult.crContactId);
+      try {
+        const createdRead = await fetchCrEmployeeById(createdId, { onCall });
+        const createdContact = heldEmployeeContact(createdRead?.contact, createdId);
+        const preserved = preserveIdentifiers(mapped.employeePayload, createdRead);
+        await upsertEmployee({
+          payload: { ...preserved.payload, isActive: false },
+          heldContact: createdContact,
+          employeeType: normalizedEmployeeType,
+          existingContactId: createdId,
+          allowEmployeeCreate: Boolean(config.features?.allowEmployeeCreate),
+          putOnlyMode: config.features?.putOnlyMode !== false,
+          onCall
+        });
+      } catch (error) {
+        // The create stands (its CR ID is saved); the next run sends the Inactive PUT again.
+        warnIsActiveNotSet(
+          error,
+          createdId,
+          signalAtCreate ? INACTIVE_SIGNAL_CODES.DEACTIVATE_FAILED : placeholderFailureCode(false)
+        );
+        throw error;
+      }
+      await saveLinkFields(
+        signalAtCreate ? inactiveSignalFieldsAfter(createdId) : placeholderFieldsAfter(false, createdId)
+      );
+      logger("info", "Employee isActive is set in CentralReach.", {
+        workflow: "employeeSync",
+        recordId: normalizedRecordId,
+        employeeType: normalizedEmployeeType,
+        crContactId: createdId,
+        code: signalAtCreate ? INACTIVE_SIGNAL_CODES.DEACTIVATED : placeholderLogCode(false),
+        invocationId: context?.invocationId || null
+      });
+    }
+    // Danny item 4: the isActive a placeholder the integration created needs on this run (true,
+    // false, or null: not sent). Only a status saved for this CR ID counts, so an employee the
+    // integration did not create is never touched. A create run has already sent its own.
+    const placeholderActiveFor = (ownCreate) =>
+      createdThisRun
+        ? null
+        : placeholderIsActive({
+            status: placeholderStatusFor(prior, existingContactId, { ownCreate }),
+            employeeType: normalizedEmployeeType,
+            properties: hubspotProps
+          });
+    let placeholderActive = placeholderActiveFor(crHoldsPendingCreate);
+    // Zeke 12/11: a linked employee whose HubSpot record carries the Inactive signal is set
+    // Inactive once (any linked employee, not only one the integration created). It goes in this
+    // run's PUT instead of a placeholder isActive. A create run has already sent its own.
+    const signalDeactivate =
+      !createdThisRun &&
+      inactiveSignalDue({ properties: hubspotProps, linkData: prior, contactId: existingContactId });
+
     // Rows 2.2 and 3.7: the saved hashes count only for the CR id they were synced to and for
     // the current mapping version. Otherwise every field is treated as changed.
     const previousFieldHashes = hashesForContact(prior, existingContactId);
@@ -1135,10 +1356,11 @@ export async function runEmployeeSyncWorkflow(
     const writtenBefore = writtenFieldHashes(savedAnyVersion, unfinishedFieldHashes);
     // Row 3.18: an omitted field keeps its saved hash and is not a changed field. After a run
     // that did not finish clean it may keep the unsettled hash instead (keepOmittedFieldHashes).
-    const nextFieldHashes = keepOmittedFieldHashes(
-      comparedFieldHashes,
+    // Q8: a core field skipped for an unreadable value keeps its saved hash the same way.
+    const nextFieldHashes = keepSavedFieldHashes(
+      keepOmittedFieldHashes(comparedFieldHashes, savedAnyVersion, omitFieldIds, unfinishedFieldHashes),
       savedAnyVersion,
-      omitFieldIds,
+      skippedCoreFields.map((field) => `employee.${field}`),
       unfinishedFieldHashes
     );
     const changedFields = changedNamesFromHashes(previousFieldHashes, nextFieldHashes);
@@ -1146,12 +1368,20 @@ export async function runEmployeeSyncWorkflow(
     // Rows 2.4 and 3.7: "nothing changed" needs a clean last run and matching hashes in Cosmos.
     // HubSpot's last_sync_hash is not asked.
     const lastRunClean = prior.clean === true;
+    // Danny item 4: a placeholder isActive to send is a change, although no hash moved (the start
+    // date is not hashed).
     const unchanged =
-      !syncResult && lastRunClean && Boolean(previousFieldHashes) && changedFields.length === 0;
+      !syncResult &&
+      lastRunClean &&
+      Boolean(previousFieldHashes) &&
+      changedFields.length === 0 &&
+      placeholderActive === null &&
+      !signalDeactivate;
 
     // Row 3.7: nothing changed, so nothing is sent to CentralReach and nothing is saved. HubSpot
     // is written only when it does not show what this run would write: the status, or the CR id.
-    const finishUnchanged = async ({ status, reason }) => {
+    const finishUnchanged = async ({ status, reason: identityReason }) => {
+      const reason = successReasonOf(status, identityReason);
       const patch = {
         ...(statusIsShown(shown, status, reason)
           ? {}
@@ -1174,7 +1404,7 @@ export async function runEmployeeSyncWorkflow(
         writebackResult = await writeHubSpot(patch);
       }
       // `noop` is a log value only; the status written above, if any, is the real one.
-      summary.setOutcome("noop", identityCode(reason));
+      summary.setOutcome("noop", successCodeOf(status, identityReason));
       logger("info", "Employee sync compared mapped state.", {
         workflow: "employeeSync",
         recordId: normalizedRecordId,
@@ -1226,12 +1456,38 @@ export async function runEmployeeSyncWorkflow(
       const preserved = preserveIdentifiers(mapped.employeePayload, existingCrEmployee);
       // Row 3.13: a blank core field the integration did not write carries the value this read
       // holds. A copy: the mapped payload that the stale check hashes is not changed.
-      outboundPayload = keepUnwrittenCoreFields(preserved.payload, writtenBefore, crContact);
+      // Q8: a core field skipped for an unreadable value always carries the value this read holds,
+      // even when the integration wrote it before (the PUT replaces the whole record).
+      outboundPayload = keepUnwrittenCoreFields(
+        preserved.payload,
+        writtenBefore,
+        crContact,
+        skippedCoreFields
+      );
       // 12/04 Zeke (D-2026-12-04-27): an update never sets or changes an External System ID. When
       // CR holds none, none is sent (checked after keepUnwrittenCoreFields, which could otherwise
       // send the key back as a blank).
       if (!preserved.crExternalSystemId) {
         delete outboundPayload.externalSystemId;
+      }
+      // Danny item 4 (review B2-S4): a record linked through HubSpot's employee_id while Cosmos
+      // still holds its pending create (both saves after the create failed) is its own create when
+      // CentralReach holds the pending ID, so the status saved before the create counts. A pending
+      // create means the last run was not clean, so `unchanged` is false and this read was made.
+      if (!crHoldsPendingCreate && holdsPendingCreate(prior, preserved.crExternalSystemId)) {
+        crHoldsPendingCreate = true;
+        placeholderActive = placeholderActiveFor(true);
+        // Its create run never sent labels, so an empty label read is expected (contract P.5 (e)).
+        labelsPending = true;
+      }
+      // Danny item 4: a placeholder's isActive goes in this run's PUT. When CentralReach already
+      // holds it and no mapped key differs, no PUT is sent (mappedKeysMatchRead).
+      // Zeke 12/11: the Inactive signal sends false instead (activation is not allowed while it
+      // is on, so the two never disagree).
+      if (signalDeactivate) {
+        outboundPayload = { ...outboundPayload, isActive: false };
+      } else if (placeholderActive !== null) {
+        outboundPayload = { ...outboundPayload, isActive: placeholderActive };
       }
       identity = linkedEmployeeIdentity({
         crExternalSystemId: preserved.crExternalSystemId,
@@ -1279,6 +1535,22 @@ export async function runEmployeeSyncWorkflow(
           answer: existingCrEmployee
         });
       }
+      // Q8: a skipped core field must carry the value this read holds. A read without the key
+      // cannot supply it, and a key left out of the PUT is cleared: no update is sent.
+      const unheldSkippedField = skippedCoreFields.find(
+        (field) => !Object.prototype.hasOwnProperty.call(outboundPayload, field)
+      );
+      if (unheldSkippedField) {
+        throw unreadableAnswerError({
+          code: "CR_EMPLOYEE_READ_FAILED",
+          call: "GET /contacts/employee/{id}",
+          status: null,
+          expected: `the employee's ${unheldSkippedField} key under contact`,
+          expectedFields: ["contact", `contact.${unheldSkippedField}`],
+          reasonField: `contact.${unheldSkippedField}`,
+          answer: existingCrEmployee
+        });
+      }
       // BR16, the SSN guard: a core PUT sends the read's SSN back, so it runs only when that PUT
       // will be sent (a mapped key differs from the read), and before the in-progress save, so a
       // failure leaves the saved hashes as they were. A run that sends no core PUT goes on.
@@ -1314,15 +1586,26 @@ export async function runEmployeeSyncWorkflow(
       // no PUT is sent when CentralReach already holds every mapped value: the answer is still
       // an update, the summary's crCalls show no `update` call, and the run goes on to metadata
       // and labels as usual.
-      syncResult = await upsertEmployee({
-        payload: outboundPayload,
-        heldContact: crContact,
-        employeeType: normalizedEmployeeType,
-        existingContactId,
-        allowEmployeeCreate: Boolean(config.features?.allowEmployeeCreate),
-        putOnlyMode: config.features?.putOnlyMode !== false,
-        onCall
-      });
+      try {
+        syncResult = await upsertEmployee({
+          payload: outboundPayload,
+          heldContact: crContact,
+          employeeType: normalizedEmployeeType,
+          existingContactId,
+          allowEmployeeCreate: Boolean(config.features?.allowEmployeeCreate),
+          putOnlyMode: config.features?.putOnlyMode !== false,
+          onCall
+        });
+      } catch (error) {
+        // Review B2-S2: a failed placeholder PUT is flagged on every run, not only the create run.
+        // Zeke 12/11: so is a failed Inactive-signal PUT, with its own code.
+        if (signalDeactivate) {
+          warnIsActiveNotSet(error, existingContactId, INACTIVE_SIGNAL_CODES.DEACTIVATE_FAILED);
+        } else if (placeholderActive !== null) {
+          warnIsActiveNotSet(error, existingContactId, placeholderFailureCode(placeholderActive));
+        }
+        throw error;
+      }
       summary.setOperation(operationOf(syncResult));
       if (syncResult?.operation === "create_turned_off") {
         return await decided({
@@ -1338,6 +1621,24 @@ export async function runEmployeeSyncWorkflow(
           reason: syncResult.reason,
           code: DECIDED_CODES.CR_CREATE_REJECTED,
           fail: true
+        });
+      }
+      // Danny item 4: CentralReach holds the placeholder's isActive now. Once Active, nothing is
+      // left to do (QY a). Zeke 12/11: once Inactive for the signal, nothing is left to do either,
+      // ever (the placeholder fields are cleared with it, so no start date re-activates it).
+      if (signalDeactivate || placeholderActive !== null) {
+        await saveLinkFields(
+          signalDeactivate
+            ? inactiveSignalFieldsAfter(existingContactId)
+            : placeholderFieldsAfter(placeholderActive, existingContactId)
+        );
+        logger("info", "Employee isActive is set in CentralReach.", {
+          workflow: "employeeSync",
+          recordId: normalizedRecordId,
+          employeeType: normalizedEmployeeType,
+          crContactId: existingContactId,
+          code: signalDeactivate ? INACTIVE_SIGNAL_CODES.DEACTIVATED : placeholderLogCode(placeholderActive),
+          invocationId: context?.invocationId || null
         });
       }
     }
@@ -1444,7 +1745,8 @@ export async function runEmployeeSyncWorkflow(
       record: confirmedRecord,
       employeeType: normalizedEmployeeType,
       config,
-      careCoordinator: await careCoordinatorOf(confirmedRecord)
+      careCoordinator: await careCoordinatorOf(confirmedRecord),
+      allowEmailFallback
     });
     const confirmedHash = digestPayload(
       comparedStateOf(confirmedMapped, confirmedRecord?.properties || {})
@@ -1473,7 +1775,9 @@ export async function runEmployeeSyncWorkflow(
         payloadHash,
         status,
         contactId,
-        errorMessage: syncResult.reason || ""
+        // 12/11 (BB5 QA a): employee_id only while HubSpot held none at the start of the run.
+        includeCrId: !hubspotHasContactId,
+        errorMessage: successReasonOf(status, syncResult.reason)
       })
     );
 
@@ -1493,7 +1797,12 @@ export async function runEmployeeSyncWorkflow(
       ...NO_IN_PROGRESS,
       clean: true
     });
-    summary.setOutcome(status, status === "success" ? null : identityCode(syncResult.reason));
+    summary.setOutcome(
+      status,
+      status === "success"
+        ? successCodeOf(status, "")
+        : identityCode(syncResult.reason)
+    );
     await saveAttempt(STATE_TYPES.SUCCESS, {
       status,
       operation: syncResult.operation,
@@ -1614,6 +1923,9 @@ export async function runEmployeeSyncWorkflow(
               ? {
                   ...labelsPendingFields(linkedContactId),
                   inProgressContactId: linkedContactId,
+                  // Danny item 4: a placeholder status saved before the create is this ID's,
+                  // only when this run owns it (review N1).
+                  ...(placeholderOwnedThisRun ? { placeholderContactId: linkedContactId } : {}),
                   ...NO_PENDING_CREATE
                 }
               : {})

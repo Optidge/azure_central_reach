@@ -280,20 +280,22 @@ test("[BL5][5.6] NY Medicaid is managed and is not required without MCD FFS-NY",
 
 // The option stored values are the 2026-11-25 option reads of both portals
 // (label-group-and-1pm-verification-2026-11-25.md). NJ Aetna and Cigna exist in production only.
+// Zeke 12/09 (C4, workbook BCBA column D): Aetna, Cigna and Carelon come from the NY credential only;
+// the CO and NJ options of those payors are known (no warning) and send no label.
 const CREDENTIAL_OPTION_TABLE = [
   ["ny_insurance_labels", "MCD FFS-NY", NY_MEDICAID],
   ["ny_insurance_labels", "Aetna-NY", AETNA],
   ["ny_insurance_labels", "Cigna-NY", CIGNA],
   ["ny_insurance_labels", "Carelon-NY", CARELON],
   ["co_insurance_labels", "MCD-CO", CO_MEDICAID],
-  ["co_insurance_labels", "Aetna-CO", AETNA],
-  ["co_insurance_labels", "Cigna-CO", CIGNA],
-  ["co_insurance_labels", "Carelon-CO", CARELON],
-  ["nj_insurance_labels", "Aetna", AETNA],
-  ["nj_insurance_labels", "Cigna", CIGNA],
-  // Zeke 2026-11-25: production NJ options "Aetna-NJ" / "Cigna-NJ"; both spellings mapped until confirmed.
-  ["nj_insurance_labels", "Aetna-NJ", AETNA],
-  ["nj_insurance_labels", "Cigna-NJ", CIGNA],
+  ["co_insurance_labels", "Aetna-CO", null],
+  ["co_insurance_labels", "Cigna-CO", null],
+  ["co_insurance_labels", "Carelon-CO", null],
+  ["nj_insurance_labels", "Aetna", null],
+  ["nj_insurance_labels", "Cigna", null],
+  // Zeke 2026-11-25: production NJ options "Aetna-NJ" / "Cigna-NJ"; both spellings known.
+  ["nj_insurance_labels", "Aetna-NJ", null],
+  ["nj_insurance_labels", "Cigna-NJ", null],
   ["nj_insurance_labels", "MCD-NJ", null],
   ["nj_insurance_labels", "Horizon-NJ", null]
 ];
@@ -319,9 +321,9 @@ test("[BL6][5.6] the same payor ticked in two or three states requires its label
   assert.equal(new Set(mapped.requiredLabelIds).size, mapped.requiredLabelIds.length);
 });
 
-test("[BL6][5.6] NJ Aetna-NJ / Cigna-NJ beside Aetna / Cigna require AETNA and CIGNA once, with no warning", () => {
+test("[BL6][5.6][12/09 C4] NJ Aetna-NJ / Cigna-NJ beside Aetna / Cigna require no credential label, with no warning", () => {
   const mapped = bcba({ nj_insurance_labels: "Aetna;Aetna-NJ;Cigna;Cigna-NJ" });
-  assert.deepEqual(credentialLabelsOf(mapped), byNumber([AETNA, CIGNA]));
+  assert.deepEqual(credentialLabelsOf(mapped), []);
   assert.equal(new Set(mapped.requiredLabelIds).size, mapped.requiredLabelIds.length);
   assert.deepEqual(mapped.warnings, []);
 });
@@ -340,14 +342,54 @@ test("[BL6][5.6] every option ticked requires the five credential labels once; M
 test("[BL6][5.6] the five credential labels are managed, so an option unticked in every state removes its label", () => {
   const before = bcba({ ny_insurance_labels: "Aetna-NY", co_insurance_labels: "Aetna-CO;MCD-CO" });
   assert.deepEqual(credentialLabelsOf(before), byNumber([AETNA, CO_MEDICAID]));
-  // Aetna unticked in NY only: still required. Then unticked in CO too: no longer required.
+  // Zeke 12/09 (C4): Aetna unticked in NY: no longer required, though Aetna-CO is still ticked.
   const nyOff = bcba({ ny_insurance_labels: "", co_insurance_labels: "Aetna-CO;MCD-CO" });
-  assert.deepEqual(credentialLabelsOf(nyOff), byNumber([AETNA, CO_MEDICAID]));
+  assert.deepEqual(credentialLabelsOf(nyOff), byNumber([CO_MEDICAID]));
   const allOff = bcba({ ny_insurance_labels: "", co_insurance_labels: "", nj_insurance_labels: "" });
   assert.deepEqual(credentialLabelsOf(allOff), []);
   for (const id of CREDENTIAL_LABELS) {
     assert.equal(allOff.managedLabelIds.includes(id), true, `${id} is managed`);
   }
+});
+
+// Zeke 12/09 (C4, workbook BCBA column D in order): NY Aetna / Cigna / Carelon status -> Aetna /
+// Cigna / Carelon; CO Medicaid -> CO Medicaid; NY Medicaid -> NY Medicaid; cr_billing_hold_label
+// Yes -> Billing Hold Medicaid affiliation. Aetna / Cigna / Carelon stay managed, so a CO- or
+// NJ-only BCBA that holds one has it removed (managed and not required, rule 5.6).
+const NY_PAYORS = [AETNA, CIGNA, CARELON];
+
+test("[BL6][5.6][12/09 C4] a CO-only credential (MCD-CO, Aetna-CO, Cigna-CO, Carelon-CO): CO Medicaid only, no Aetna / Cigna / Carelon, which stay managed (a held one is removed); no warning", () => {
+  const mapped = bcba({ ny_insurance_labels: "", co_insurance_labels: "MCD-CO;Aetna-CO;Cigna-CO;Carelon-CO", nj_insurance_labels: "" });
+  assert.deepEqual(credentialLabelsOf(mapped), [CO_MEDICAID]);
+  for (const id of NY_PAYORS) {
+    assert.equal(mapped.requiredLabelIds.includes(id), false, `${id} is not required`);
+    assert.equal(mapped.managedLabelIds.includes(id), true, `${id} is managed, so removed if held`);
+  }
+  assert.deepEqual(mapped.warnings, []);
+});
+
+test("[BL6][5.6][12/09 C4] an NJ-only credential (Aetna, Aetna-NJ, Cigna, Cigna-NJ, MCD-NJ, Horizon-NJ): no credential label, Aetna / Cigna / Carelon stay managed (a held one is removed); no warning", () => {
+  const mapped = bcba({ ny_insurance_labels: "", co_insurance_labels: "", nj_insurance_labels: "Aetna;Aetna-NJ;Cigna;Cigna-NJ;MCD-NJ;Horizon-NJ" });
+  assert.deepEqual(credentialLabelsOf(mapped), []);
+  for (const id of NY_PAYORS) {
+    assert.equal(mapped.requiredLabelIds.includes(id), false, `${id} is not required`);
+    assert.equal(mapped.managedLabelIds.includes(id), true, `${id} is managed, so removed if held`);
+  }
+  assert.deepEqual(mapped.warnings, []);
+});
+
+test("[BL6][5.6][12/09 C4] an NY credential sends Aetna / Cigna / Carelon (and NY Medicaid); CO and NJ ticks beside it add only CO Medicaid", () => {
+  const nyOnly = bcba({ ny_insurance_labels: "MCD FFS-NY;Aetna-NY;Cigna-NY;Carelon-NY", co_insurance_labels: "", nj_insurance_labels: "" });
+  assert.deepEqual(credentialLabelsOf(nyOnly), byNumber([NY_MEDICAID, ...NY_PAYORS]));
+  const cigna = bcba({ ny_insurance_labels: "Cigna-NY", co_insurance_labels: "MCD-CO;Aetna-CO;Carelon-CO", nj_insurance_labels: "Aetna-NJ" });
+  assert.deepEqual(credentialLabelsOf(cigna), byNumber([CIGNA, CO_MEDICAID]));
+  assert.deepEqual(cigna.warnings, []);
+});
+
+test("[BL7][BL5][12/09 C4] CO Medicaid, NY Medicaid and Billing Hold Medicaid affiliation are unchanged by the NY-only payor rule", () => {
+  const mapped = bcba({ ny_insurance_labels: "MCD FFS-NY", co_insurance_labels: "MCD-CO", nj_insurance_labels: "Aetna-NJ", cr_billing_hold_label: "Yes" });
+  assert.deepEqual(credentialLabelsOf(mapped), byNumber([NY_MEDICAID, CO_MEDICAID]));
+  assert.equal(mapped.requiredLabelIds.includes(BILLING_HOLD), true);
 });
 
 test("[BL6][B13][5.6] credentialed_insurances__ny alone requires no credential label", () => {

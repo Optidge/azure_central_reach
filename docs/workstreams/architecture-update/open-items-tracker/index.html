@@ -1,0 +1,591 @@
+<title>Phase 1 Launch Tracker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Public+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+/* Layout: a launch run sheet. Status band and cutover path on top, then one collapsible band per release step, items as ruled rows. */
+:root {
+  --bg: #f6f7f6;
+  --surface: #ffffff;
+  --ink: #15201f;
+  --muted: #5b6866;
+  --line: #d9dfdd;
+  --accent: #0d6b6e;
+  --accent-soft: #dcefee;
+  --blocker: #b42318;
+  --blocker-soft: #fde8e6;
+  --should: #9a5b00;
+  --should-soft: #fbf0dc;
+  --nice: #56625f;
+  --nice-soft: #eceff0;
+  --done: #2f7d32;
+  --done-soft: #e3f2e3;
+  --decide: #5b3fa8;
+  --decide-soft: #ece7f8;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Public Sans", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1514; --surface: #161e1d; --ink: #e6ecea; --muted: #9aa8a5; --line: #2a3533;
+    --accent: #5cc3c2; --accent-soft: #163a3a;
+    --blocker: #ff8a7a; --blocker-soft: #3a1c18; --should: #f0b65a; --should-soft: #352813;
+    --nice: #a8b4b1; --nice-soft: #222b2a; --done: #7fd383; --done-soft: #173019;
+    --decide: #b9a5ff; --decide-soft: #2a2343; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1514; --surface: #161e1d; --ink: #e6ecea; --muted: #9aa8a5; --line: #2a3533;
+  --accent: #5cc3c2; --accent-soft: #163a3a;
+  --blocker: #ff8a7a; --blocker-soft: #3a1c18; --should: #f0b65a; --should-soft: #352813;
+  --nice: #a8b4b1; --nice-soft: #222b2a; --done: #7fd383; --done-soft: #173019;
+  --decide: #b9a5ff; --decide-soft: #2a2343; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-body);
+  font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 24px 48px;
+}
+.wrap { max-width: 1040px; margin: 0 auto; display: grid; gap: 24px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; }
+h1 { font-size: 30px; letter-spacing: -0.01em; }
+h2 { font-size: 19px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.mono { font-family: var(--font-mono); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* status band */
+.status { display: grid; gap: 14px; }
+.status p.scope { margin: 0; color: var(--muted); max-width: 70ch; }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.tile { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; display: grid; gap: 2px; }
+.tile b { font-family: var(--font-display); font-size: 26px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.tile span { font-size: 13px; color: var(--muted); }
+.tile.blk b { color: var(--blocker); }
+.tile.dec b { color: var(--decide); }
+.tile.don b { color: var(--done); }
+.bar { height: 10px; background: var(--nice-soft); border-radius: 5px; overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--done); width: 0; transition: width .4s ease; }
+.barlabel { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* path */
+.path { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; counter-reset: step; }
+.step { position: relative; padding: 12px 14px 12px 14px; border-top: 3px solid var(--accent); background: var(--surface); border-right: 1px solid var(--line); display: grid; gap: 4px; text-align: left; cursor: pointer; border-left: 0; border-bottom: 0; }
+.step:first-child { border-radius: 8px 0 0 8px; border-left: 1px solid var(--line); }
+.step:last-child { border-radius: 0 8px 8px 0; }
+.step .n { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.step .t { font-family: var(--font-display); font-weight: 600; font-size: 16px; }
+.step .c { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.step .c b { color: var(--ink); }
+.step.clear { border-top-color: var(--done); }
+.step.clear .c b { color: var(--done); }
+.after { font-size: 13px; color: var(--muted); }
+
+/* toolbar */
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px; }
+.toolbar label { display: grid; gap: 4px; font-size: 12px; color: var(--muted); }
+.toolbar input[type=search], .toolbar select { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; min-width: 0; }
+.toolbar .grow { flex: 1 1 220px; }
+.toolbar .grow input { width: 100%; }
+.check { display: flex !important; align-items: center; gap: 6px; font-size: 14px !important; color: var(--ink) !important; padding-bottom: 6px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.tab { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 6px 14px; cursor: pointer; font-weight: 600; font-size: 14px; }
+.tab[aria-selected=true] { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+.shown { font-size: 13px; color: var(--muted); }
+
+/* groups */
+details.group { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+details.group > summary { list-style: none; cursor: pointer; padding: 14px 16px; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+details.group > summary::-webkit-details-marker { display: none; }
+details.group > summary::before { content: "▸"; color: var(--muted); transition: transform .15s; display: inline-block; }
+details.group[open] > summary::before { transform: rotate(90deg); }
+.gcount { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.gcount b { color: var(--blocker); font-weight: 600; }
+.items { display: grid; border-top: 1px solid var(--line); }
+.empty { padding: 14px 16px; color: var(--muted); font-size: 14px; }
+
+.item { display: grid; grid-template-columns: 4px minmax(0, 1fr); border-bottom: 1px solid var(--line); }
+.item:last-child { border-bottom: 0; }
+.stripe { background: var(--nice); }
+.item[data-p=blocker] .stripe { background: var(--blocker); }
+.item[data-p=should] .stripe { background: var(--should); }
+.item.done .stripe { background: var(--done); }
+.body { padding: 14px 16px; display: grid; gap: 10px; min-width: 0; }
+.head { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; }
+.head h3 { font-size: 16.5px; font-weight: 600; flex: 1 1 300px; min-width: 0; }
+.meta { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+.chip.id { font-family: var(--font-mono); color: var(--muted); }
+.chip.owner { background: var(--accent-soft); border-color: transparent; color: var(--ink); }
+.pill { font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; padding: 2px 8px; border-radius: 4px; }
+.pill.blocker { background: var(--blocker-soft); color: var(--blocker); }
+.pill.should { background: var(--should-soft); color: var(--should); }
+.pill.nice { background: var(--nice-soft); color: var(--nice); }
+.pill.decide { background: var(--decide-soft); color: var(--decide); }
+dl.facts { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 6px 14px; margin: 0; }
+dl.facts dt { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+dl.facts dd { margin: 0; max-width: 75ch; overflow-wrap: anywhere; }
+dl.facts dd.fix { font-weight: 500; }
+.src { font-size: 12px; color: var(--muted); font-family: var(--font-mono); overflow-wrap: anywhere; }
+details.lines summary { font-size: 12.5px; color: var(--accent); cursor: pointer; }
+details.lines p { font-family: var(--font-mono); font-size: 12px; color: var(--muted); margin: 6px 0 0; overflow-wrap: anywhere; }
+.confirm { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; padding-top: 4px; }
+.confirm label.cb { display: flex; align-items: center; gap: 8px; font-weight: 600; cursor: pointer; }
+.confirm input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--done); }
+.stamp { font-size: 13px; color: var(--done); }
+.note { flex: 1 1 260px; min-width: 0; display: grid; }
+.note textarea { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; resize: vertical; min-height: 34px; font-size: 14px; }
+.saving { font-size: 12px; color: var(--muted); min-width: 4em; }
+.item.done .body { background: var(--done-soft); }
+.item.done h3 { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.item.done .full { display: none; }
+.item.done .note { display: none; }
+.item.done .shownote { font-size: 13px; color: var(--muted); }
+
+/* decision view */
+ol.decide { margin: 0; padding: 0; list-style: none; counter-reset: d; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+ol.decide li { counter-increment: d; display: grid; grid-template-columns: 2.6rem minmax(0, 1fr); gap: 4px 10px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+ol.decide li:last-child { border-bottom: 0; }
+ol.decide li::before { content: counter(d); font-family: var(--font-display); font-size: 20px; font-weight: 700; color: var(--decide); grid-row: span 3; }
+ol.decide .q { font-weight: 600; }
+ol.decide .r { max-width: 75ch; }
+ol.decide .m { font-size: 12.5px; color: var(--muted); }
+
+/* closed */
+.closed { display: grid; gap: 10px; }
+.closed ul { margin: 0; padding: 0; list-style: none; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
+.closed li { padding: 10px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 2px; }
+.closed li:last-child { border-bottom: 0; }
+.closed li .src { font-size: 11.5px; }
+.closed li b { font-family: var(--font-mono); font-weight: 500; font-size: 12px; color: var(--done); margin-right: 6px; }
+.closed.rec li b { color: var(--muted); }
+
+.notice { background: var(--surface); border: 1px dashed var(--line); border-radius: 8px; padding: 18px; color: var(--muted); }
+.notice strong { color: var(--ink); }
+.ro { font-size: 13px; color: var(--should); }
+footer { font-size: 12.5px; color: var(--muted); }
+
+@media (max-width: 720px) {
+  h1 { font-size: 25px; }
+  .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .path { grid-template-columns: minmax(0, 1fr); }
+  .step, .step:first-child, .step:last-child { border-radius: 0; border-left: 1px solid var(--line); border-top-width: 0; border-left-width: 3px; border-left-color: var(--accent); border-bottom: 1px solid var(--line); }
+  .step.clear { border-left-color: var(--done); }
+  dl.facts { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  dl.facts dd { margin-bottom: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+
+<div class="wrap">
+  <header class="status" aria-live="polite">
+    <div class="eyebrow">United Care ABA · HubSpot → Azure Functions → CentralReach</div>
+    <h1>Phase 1 Launch Tracker</h1>
+    <p class="scope" id="scope">Phase one = new records created by the integration, plus later updates of those records. Existing CentralReach records are phase two.</p>
+    <div class="tiles">
+      <div class="tile"><b id="t-open">–</b><span>open items</span></div>
+      <div class="tile dec"><b id="t-dec">–</b><span>need Zeke's decision</span></div>
+      <div class="tile blk"><b id="t-blk">–</b><span>open blockers</span></div>
+      <div class="tile don"><b id="t-done">–</b><span>confirmed complete</span></div>
+    </div>
+    <div class="bar" role="progressbar" aria-label="Items confirmed complete" aria-valuemin="0" aria-valuemax="100" id="bar"><i id="barfill"></i></div>
+    <div class="barlabel" id="barlabel">Loading the shared tracker…</div>
+  </header>
+
+  <section aria-labelledby="pathh" style="display:grid;gap:10px">
+    <h2 id="pathh">Path to phase one cutover</h2>
+    <div class="path" id="path"></div>
+    <div class="after" id="after"></div>
+  </section>
+
+  <section style="display:grid;gap:12px">
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" id="tab-all" aria-selected="true">All items</button>
+      <button class="tab" role="tab" id="tab-dec" aria-selected="false">Needs your decision</button>
+    </div>
+    <div class="toolbar" id="toolbar">
+      <label class="grow">Search<input type="search" id="f-q" placeholder="Title, ID, requirement, fix…" autocomplete="off"></label>
+      <label>Owner<select id="f-owner"><option value="">Everyone</option></select></label>
+      <label>Priority<select id="f-prio"><option value="">Any</option><option value="blocker">Blocker</option><option value="should">Should</option><option value="nice">Nice to have</option></select></label>
+      <label class="check"><input type="checkbox" id="f-dec"> Needs Zeke's decision</label>
+      <label class="check"><input type="checkbox" id="f-done"> Show completed</label>
+      <span class="shown" id="shown"></span>
+    </div>
+    <div class="ro" id="ro" hidden>You can read this tracker but not change it. Ask Zeke for Contributor access to confirm items.</div>
+    <div id="main"><div class="notice"><strong>Loading items from the shared tracker.</strong> Each open item shows the requirement it puts at risk, the recommended fix and why, with a "Confirm complete" box that everyone with access sees.</div></div>
+  </section>
+
+  <section class="closed" id="closed-wrap" hidden>
+    <h2>Closed today</h2>
+    <ul id="closed"></ul>
+  </section>
+  <section class="closed rec" id="rec-wrap" hidden>
+    <h2>Recorded, no action needed</h2>
+    <ul id="rec"></ul>
+  </section>
+  <footer id="foot">Source file: docs/workstreams/architecture-update/open-items-tracker/open-items.json. Completion ticks and notes are shared and saved for everyone.</footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var STEPS = ["Commit", "Deploy to sandbox", "Sandbox retest", "Phase one cutover", "After cutover (phase one)", "Phase two"];
+  var PATH = STEPS.slice(0, 4);
+  var PRANK = { blocker: 0, should: 1, nice: 2 };
+  var PLABEL = { blocker: "Blocker", should: "Should", nice: "Nice to have" };
+
+  var state = {
+    items: [], itemsLoaded: false, status: {}, meta: null,
+    canWrite: true, names: {}, view: "all",
+    f: { q: "", owner: "", prio: "", dec: false, done: false },
+    open: {}
+  };
+  var db = null, user = null, myId = null;
+  var writeChains = {};
+
+  // ---------- per-viewer conveniences (localStorage) ----------
+  function loadPrefs() {
+    try {
+      var p = JSON.parse(localStorage.getItem("p1lt-prefs") || "null");
+      if (p && p.f) { state.f = Object.assign(state.f, p.f); }
+      if (p && p.open) { state.open = p.open; }
+      if (p && p.view) { state.view = p.view; }
+    } catch (e) {}
+  }
+  function savePrefs() {
+    try { localStorage.setItem("p1lt-prefs", JSON.stringify({ f: state.f, open: state.open, view: state.view })); } catch (e) {}
+  }
+
+  // ---------- DOM helper (text only, never markup) ----------
+  function h(tag, attrs, kids) {
+    var el = document.createElement(tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (!Object.prototype.hasOwnProperty.call(attrs, k)) continue;
+        var v = attrs[k];
+        if (v === null || v === undefined || v === false) continue;
+        if (k === "class") el.className = v;
+        else if (k === "text") el.textContent = v;
+        else if (k.slice(0, 2) === "on") el.addEventListener(k.slice(2), v);
+        else el.setAttribute(k, v === true ? "" : v);
+      }
+    }
+    (kids || []).forEach(function (c) { if (c != null) el.appendChild(typeof c === "string" ? document.createTextNode(c) : c); });
+    return el;
+  }
+  function $(id) { return document.getElementById(id); }
+  function today() { var d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+
+  function isDone(it) { var s = state.status[it.id]; return !!(s && s.done); }
+
+  // ---------- filters ----------
+  function matches(it) {
+    var f = state.f;
+    if (!f.done && isDone(it)) return false;
+    if (f.owner && (it.owner || []).indexOf(f.owner) < 0) return false;
+    if (f.prio && it.priority !== f.prio) return false;
+    if (f.dec && !it.needs_zeke_decision) return false;
+    if (f.q) {
+      var q = f.q.toLowerCase();
+      var hay = [it.id, it.title, it.requirement_failed, it.state, it.recommendation, it.why, (it.owner || []).join(" "), (it.sources || []).join(" "), it.lines || "", (state.status[it.id] || {}).note || ""].join(" ").toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  }
+  function sortItems(a, b) {
+    var da = isDone(a) ? 1 : 0, dbb = isDone(b) ? 1 : 0;
+    if (da !== dbb) return da - dbb;
+    var p = (PRANK[a.priority] || 9) - (PRANK[b.priority] || 9);
+    if (p) return p;
+    return (a.order || 0) - (b.order || 0);
+  }
+
+  // ---------- writes ----------
+  function writeStatus(id, patch, onDone) {
+    if (!db) return;
+    var prev = state.status[id] || {};
+    var next = Object.assign({ done: false, doneAt: null, doneBy: null, note: "" }, prev, patch, { updatedAt: new Date().toISOString() });
+    state.status[id] = next; // optimistic
+    var chain = writeChains[id] || Promise.resolve();
+    writeChains[id] = chain.then(function () {
+      return db.collection("status").doc(id).set(next);
+    }).then(function () { if (onDone) onDone(true); }, function (e) {
+      if (e && e.code === "invalid_argument") { state.canWrite = false; $("ro").hidden = false; }
+      if (onDone) onDone(false, e);
+      render();
+    });
+  }
+
+  // ---------- rendering ----------
+  function renderTop() {
+    var items = state.items;
+    var open = items.filter(function (i) { return !isDone(i); });
+    var done = items.length - open.length;
+    $("t-open").textContent = state.itemsLoaded ? open.length : "–";
+    $("t-dec").textContent = state.itemsLoaded ? open.filter(function (i) { return i.needs_zeke_decision; }).length : "–";
+    $("t-blk").textContent = state.itemsLoaded ? open.filter(function (i) { return i.priority === "blocker"; }).length : "–";
+    $("t-done").textContent = state.itemsLoaded ? done : "–";
+    var pct = items.length ? Math.round(done * 100 / items.length) : 0;
+    $("barfill").style.width = pct + "%";
+    $("bar").setAttribute("aria-valuenow", String(pct));
+    if (state.itemsLoaded) {
+      var asOf = (state.meta && state.meta.as_of) || "2026-11-24";
+      $("barlabel").textContent = done + " of " + items.length + " items confirmed complete (" + pct + "%). Item list as of " + asOf + ".";
+    }
+    if (state.meta && state.meta.phase_one) $("scope").textContent = state.meta.phase_one;
+
+    var path = $("path"); path.textContent = "";
+    PATH.forEach(function (s, i) {
+      var n = open.filter(function (it) { return it.blocks === s; });
+      var b = n.filter(function (it) { return it.priority === "blocker"; }).length;
+      var btn = h("button", { class: "step" + (n.length ? "" : " clear"), type: "button", onclick: function () { jumpTo(s); } }, [
+        h("span", { class: "n", text: "Step " + (i + 1) }),
+        h("span", { class: "t", text: s }),
+        h("span", { class: "c" }, [h("b", { text: String(n.length) }), " open" + (b ? " · " + b + " blocker" + (b === 1 ? "" : "s") : "")])
+      ]);
+      path.appendChild(btn);
+    });
+    var a1 = open.filter(function (it) { return it.blocks === STEPS[4]; }).length;
+    var a2 = open.filter(function (it) { return it.blocks === STEPS[5]; }).length;
+    $("after").textContent = "Not on the path: " + a1 + " open item" + (a1 === 1 ? "" : "s") + " for after the cutover (phase one) and " + a2 + " for phase two.";
+  }
+
+  function jumpTo(step) {
+    state.view = "all"; state.open[step] = true; savePrefs(); render();
+    var el = document.querySelector('[data-step="' + CSS.escape(step) + '"]');
+    if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  function ownerChips(it) {
+    return (it.owner || []).map(function (o) { return h("span", { class: "chip owner", text: o }); });
+  }
+
+  function itemCard(it) {
+    var s = state.status[it.id] || {};
+    var done = !!s.done;
+    var pr = it.priority || "nice";
+    var cbId = "cb-" + it.id, noteId = "note-" + it.id;
+    var stamp = null;
+    if (done) {
+      var who = s.doneBy && state.names[s.doneBy] ? " by " + state.names[s.doneBy] : "";
+      stamp = h("span", { class: "stamp", text: "Confirmed complete " + (s.doneAt || "") + who });
+    }
+    var saving = h("span", { class: "saving", "aria-live": "polite" });
+    var noteTimer = null;
+    var ta = h("textarea", { id: noteId, rows: "1", placeholder: "Note (optional): who confirmed it, link, date…", "aria-label": "Note for " + it.id, disabled: !state.canWrite || !db });
+    ta.value = s.note || "";
+    function saveNote() {
+      var v = ta.value.slice(0, 2000);
+      if (v === ((state.status[it.id] || {}).note || "")) return;
+      saving.textContent = "Saving…";
+      writeStatus(it.id, { note: v }, function (ok) { saving.textContent = ok ? "Saved" : "Not saved"; });
+    }
+    ta.addEventListener("input", function () { clearTimeout(noteTimer); noteTimer = setTimeout(saveNote, 1200); });
+    ta.addEventListener("blur", function () { clearTimeout(noteTimer); saveNote(); });
+
+    var cb = h("input", { type: "checkbox", id: cbId, checked: done, disabled: !state.canWrite || !db });
+    cb.addEventListener("change", function () {
+      if (cb.checked) writeStatus(it.id, { done: true, doneAt: today(), doneBy: myId || null });
+      else writeStatus(it.id, { done: false, doneAt: null, doneBy: null });
+      render();
+    });
+
+    var facts = h("dl", { class: "facts full" }, [
+      h("dt", { text: "Requirement it fails" }), h("dd", { text: it.requirement_failed }),
+      h("dt", { text: "Recommended fix" }), h("dd", { class: "fix", text: it.recommendation }),
+      h("dt", { text: "Why" }), h("dd", { text: it.why }),
+      h("dt", { text: "Where it stands" }), h("dd", { text: it.state })
+    ]);
+    var lines = null;
+    if (it.lines) {
+      var count = it.lines.split(",").length;
+      lines = h("details", { class: "lines full" }, [h("summary", { text: "Ledger lines (" + count + ")" }), h("p", { text: it.lines })]);
+    }
+    return h("article", { class: "item" + (done ? " done" : ""), "data-p": pr, id: "item-" + it.id }, [
+      h("div", { class: "stripe", "aria-hidden": "true" }),
+      h("div", { class: "body" }, [
+        h("div", { class: "head" }, [
+          h("h3", { text: it.title }),
+          h("div", { class: "meta" }, [
+            h("span", { class: "pill " + pr, text: PLABEL[pr] || pr }),
+            it.needs_zeke_decision ? h("span", { class: "pill decide", text: "Zeke decides" }) : null,
+            h("span", { class: "chip id", text: it.id })
+          ])
+        ]),
+        h("div", { class: "meta" }, ownerChips(it)),
+        facts,
+        lines,
+        h("div", { class: "src full", text: "Sources: " + (it.sources || []).join(" · ") }),
+        h("div", { class: "confirm" }, [
+          h("label", { class: "cb", for: cbId }, [cb, done ? "Completed (untick to reopen)" : "Confirm complete"]),
+          stamp,
+          h("div", { class: "note" }, [ta]),
+          done && s.note ? h("span", { class: "shownote", text: "Note: " + s.note }) : null,
+          saving
+        ])
+      ])
+    ]);
+  }
+
+  function renderAll(main) {
+    var shown = 0;
+    STEPS.forEach(function (step) {
+      var all = state.items.filter(function (i) { return i.blocks === step; });
+      var list = all.filter(matches).sort(sortItems);
+      shown += list.length;
+      var openN = all.filter(function (i) { return !isDone(i); });
+      var blk = openN.filter(function (i) { return i.priority === "blocker"; }).length;
+      var isOpen = state.open[step] !== undefined ? state.open[step] : PATH.indexOf(step) >= 0;
+      var d = h("details", { class: "group", "data-step": step, open: isOpen }, [
+        h("summary", null, [
+          h("h2", { text: step }),
+          h("span", { class: "gcount" }, [openN.length + " open", blk ? " · " : "", blk ? h("b", { text: blk + " blocker" + (blk === 1 ? "" : "s") }) : null, " · " + (all.length - openN.length) + " complete"])
+        ]),
+        h("div", { class: "items" }, list.length ? list.map(itemCard) : [h("div", { class: "empty", text: all.length ? "No items match the filters." : "No items." })])
+      ]);
+      d.addEventListener("toggle", function () { state.open[step] = d.open; savePrefs(); });
+      main.appendChild(d);
+    });
+    $("shown").textContent = "Showing " + shown + " of " + state.items.length;
+  }
+
+  function renderDecisions(main) {
+    var list = state.items.filter(function (i) { return i.needs_zeke_decision && !isDone(i) && matches(Object.assign({}, i)); });
+    list.sort(function (a, b) {
+      var sa = STEPS.indexOf(a.blocks), sb = STEPS.indexOf(b.blocks);
+      if (sa !== sb) return sa - sb;
+      return sortItems(a, b);
+    });
+    $("shown").textContent = list.length + " decision" + (list.length === 1 ? "" : "s") + " waiting";
+    if (!list.length) { main.appendChild(h("div", { class: "notice", text: "No open decisions match the filters." })); return; }
+    main.appendChild(h("ol", { class: "decide" }, list.map(function (it) {
+      return h("li", null, [
+        h("div", { class: "q", text: it.title }),
+        h("div", { class: "r" }, [h("strong", { text: "Recommended: " }), it.recommendation]),
+        h("div", { class: "m", text: it.id + " · blocks " + it.blocks + " · " + (PLABEL[it.priority] || it.priority) + " · " + (it.owner || []).join(", ") })
+      ]);
+    })));
+  }
+
+  function renderClosed() {
+    var m = state.meta;
+    if (!m) return;
+    function fill(wrapId, ulId, rows) {
+      var ul = $(ulId); ul.textContent = "";
+      (rows || []).forEach(function (r) {
+        ul.appendChild(h("li", null, [h("div", null, [h("b", { text: r.id }), r.title]), h("div", { class: "src", text: (r.sources || []).join(" · ") })]));
+      });
+      $(wrapId).hidden = !(rows && rows.length);
+    }
+    fill("closed-wrap", "closed", m.closed_today);
+    fill("rec-wrap", "rec", m.recorded_no_action);
+  }
+
+  function render() {
+    // keep focus and text in a note being edited
+    var ae = document.activeElement, keep = null;
+    if (ae && ae.tagName === "TEXTAREA" && ae.id) keep = { id: ae.id, v: ae.value, s: ae.selectionStart, e: ae.selectionEnd };
+
+    renderTop();
+    $("tab-all").setAttribute("aria-selected", String(state.view === "all"));
+    $("tab-dec").setAttribute("aria-selected", String(state.view === "dec"));
+    var main = $("main");
+    if (!state.itemsLoaded) return;
+    main.textContent = "";
+    if (!state.items.length) {
+      main.appendChild(h("div", { class: "notice" }, [h("strong", { text: "No items yet. " }), "Items are added to the tracker's shared data from open-items.json; ask Claude to load or add them."]));
+    } else if (state.view === "dec") renderDecisions(main);
+    else renderAll(main);
+    renderClosed();
+
+    if (keep) {
+      var t = $(keep.id);
+      if (t) { t.value = keep.v; t.focus(); try { t.setSelectionRange(keep.s, keep.e); } catch (e) {} }
+    }
+  }
+
+  // ---------- controls ----------
+  function initControls() {
+    var owners = ["Zeke", "United Care (Danny, Sara)", "CentralReach support", "builder chat", "testing chat"];
+    var sel = $("f-owner");
+    owners.forEach(function (o) { sel.appendChild(h("option", { value: o, text: o })); });
+    $("f-q").value = state.f.q; sel.value = state.f.owner; $("f-prio").value = state.f.prio;
+    $("f-dec").checked = state.f.dec; $("f-done").checked = state.f.done;
+    var qt = null;
+    $("f-q").addEventListener("input", function (e) { clearTimeout(qt); qt = setTimeout(function () { state.f.q = e.target.value.trim(); savePrefs(); render(); }, 150); });
+    sel.addEventListener("change", function () { state.f.owner = sel.value; savePrefs(); render(); });
+    $("f-prio").addEventListener("change", function (e) { state.f.prio = e.target.value; savePrefs(); render(); });
+    $("f-dec").addEventListener("change", function (e) { state.f.dec = e.target.checked; savePrefs(); render(); });
+    $("f-done").addEventListener("change", function (e) { state.f.done = e.target.checked; savePrefs(); render(); });
+    $("tab-all").addEventListener("click", function () { state.view = "all"; savePrefs(); render(); });
+    $("tab-dec").addEventListener("click", function () { state.view = "dec"; savePrefs(); render(); });
+  }
+
+  function showUnavailable(msg) {
+    var main = $("main"); main.textContent = "";
+    main.appendChild(h("div", { class: "notice" }, [h("strong", { text: "The shared tracker data is not available in this view. " }), msg]));
+    $("barlabel").textContent = "Shared data not loaded.";
+  }
+
+  async function resolveNames() {
+    if (!user || !user.profiles) return;
+    var ids = [];
+    Object.keys(state.status).forEach(function (k) { var b = state.status[k].doneBy; if (b && !state.names[b] && ids.indexOf(b) < 0) ids.push(b); });
+    if (!ids.length) return;
+    try {
+      var ps = await user.profiles(ids);
+      ids.forEach(function (id) { state.names[id] = (ps && ps[id] && ps[id].name) || "someone"; });
+      render();
+    } catch (e) {}
+  }
+
+  async function start() {
+    loadPrefs();
+    initControls();
+    render();
+    if (!window.claude || !window.claude.use) { showUnavailable("Open this page on claude.ai, signed in, to load the items."); return; }
+    try { db = await window.claude.use("db"); } catch (e) { db = null; }
+    if (!db) { showUnavailable("Sign in to claude.ai with access to this artifact to load the items and confirm them."); return; }
+    try {
+      user = await window.claude.use("user");
+      if (user) {
+        myId = await user.id();
+        var cw = await user.can("data.write");
+        if (cw === false) { state.canWrite = false; $("ro").hidden = false; }
+      }
+    } catch (e) {}
+
+    var timer = setTimeout(function () {
+      if (!state.itemsLoaded) $("barlabel").textContent = "The shared data can't be reached yet. It will appear when the connection answers.";
+    }, 10000);
+
+    db.collection("items").onSnapshot(function (snap) {
+      state.items = snap.docs.filter(function (d) { return d.exists; }).map(function (d) { var x = Object.assign({}, d.data()); x.id = x.id || d.id; return x; });
+      state.itemsLoaded = true;
+      if (!snap.metadata.fromCache) clearTimeout(timer);
+      render();
+    }, function (e) { clearTimeout(timer); showUnavailable("The item list could not be read (" + (e && e.code) + ")."); });
+
+    db.collection("status").onSnapshot(function (snap) {
+      var st = {};
+      snap.docs.forEach(function (d) { if (d.exists) st[d.id] = d.data(); });
+      // keep this viewer's pending optimistic writes
+      state.status = st;
+      render();
+      resolveNames();
+    }, function () {});
+
+    db.doc("meta/page").onSnapshot(function (d) {
+      state.meta = d.exists ? d.data() : null;
+      render();
+    }, function () {});
+  }
+
+  start();
+})();
+</script>

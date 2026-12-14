@@ -438,6 +438,15 @@ export function fakeCentralReach() {
   return cr;
 }
 
+// 12/11 Zeke: the employee create signal is the workflow-ticked create gate box, named by
+// SYNC_CREATE_GATE_PROPERTY (sync.createGateProperty). An unlinked employee fixture carries it as
+// true; employeeConfig names it, so a create needs no trigger property.
+export const CREATES_BOX = "centralreach_creates_only";
+
+export function employeeConfig({ sync = {}, ...options } = {}) {
+  return workflowConfig({ ...options, sync: { createGateProperty: CREATES_BOX, ...sync } });
+}
+
 export function workflowConfig({ portalId = SANDBOX_PORTAL, features, sync = {} } = {}) {
   const sandbox = portalId === SANDBOX_PORTAL;
   return {
@@ -460,7 +469,7 @@ export function workflowConfig({ portalId = SANDBOX_PORTAL, features, sync = {} 
 export function employeeWorkflowDeps({
   record,
   logs = [],
-  config = workflowConfig(),
+  config = employeeConfig(),
   holders = [],
   workdayHolders = []
 }) {
@@ -515,7 +524,7 @@ export function clientWorkflowDeps({
 export function btRecord(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS1",
-    send_to_credentialing: "Yes",
+    [CREATES_BOX]: "true",
     employee_id: "",
     first_name: "Alex",
     last_name: "Rivera",

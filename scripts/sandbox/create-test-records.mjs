@@ -21,9 +21,9 @@
 // field a CentralReach create needs (Zeke 12/04 Message D: a date of birth on every test record; ucaba_email_address
 // for a BCBA); the script creates and associates no employee Contact (a sandbox workflow creates it from the record).
 // BCBA and BT/RBT (Zeke 12/04: the BT/RBT date_of_birth is editable; P.BTRBT_DOB_VIA_CONTACT false): date_of_birth and
-// Send to Credentialing = Yes in the create body (when the row proves a create); S1 runs after the create
+// Send to Onboarding = true in the create body (when the row proves a create); S1 runs after the create
 // (createSignalChecks); the "New BT/RBT to Contact" workflow is only observed. With E2E_BTRBT_DOB_VIA_CONTACT=true (a
-// portal where the BT/RBT date is still a property sync): the BT/RBT is created with Send to Credentialing BLANK;
+// portal where the BT/RBT date is still a property sync): the BT/RBT is created with Send to Onboarding BLANK;
 // --e2e-contact-dob writes the date on the workflow-made Contact and reads back that the BT/RBT holds it; only then the
 // Entered push writes Yes (its required-field read refuses a BT/RBT without the date, with the reason). No employee is created with a Workday ID unless the row is about one (HM-DUPWD).
 // Every created record prints a LINK line and is
@@ -87,13 +87,37 @@ function summary(mode, id) {
 }
 
 // ---- HubSpot access: the single door ----
+// A bearer token is RFC 6750 b64token characters only (a HubSpot private app token is
+// "pat-<region>-<hex and hyphens>"). Anything else (CR, LF, NUL, a space, a tab, a trailing newline)
+// is refused before fetch, whose invalid-header error would quote the whole "Bearer <token>" value.
+// Same check as stage-walk.mjs (which imports this file, so it is not imported back from there).
+const TOKEN_FORMAT = /^[A-Za-z0-9\-._~+/]+=*$/;
+// Why the token may not be used (null = it may). The message names the variable only, never the value.
+export function hubspotTokenProblem(token) {
+  if (token === undefined || token === null || token === "") return "HUBSPOT_PRIVATE_APP_TOKEN is not in local.settings.json";
+  if (typeof token !== "string" || !TOKEN_FORMAT.test(token)) {
+    return "HUBSPOT_PRIVATE_APP_TOKEN in local.settings.json has a character outside a bearer token " +
+      "(a line break, NUL, space or other): fix the value; it is not printed.";
+  }
+  return null;
+}
 let TOKEN = null;
 function loadToken() {
-  const settings = JSON.parse(readFileSync(resolve("local.settings.json"), "utf8"));
+  let settings;
+  try {
+    settings = JSON.parse(readFileSync(resolve("local.settings.json"), "utf8"));
+  } catch {
+    // The parser's own message can quote the file, so it is not passed on.
+    throw new Error("local.settings.json could not be read as JSON (run from the repo root).");
+  }
   const token = settings?.Values?.HUBSPOT_PRIVATE_APP_TOKEN;
-  if (!token) throw new Error("HUBSPOT_PRIVATE_APP_TOKEN is not in local.settings.json");
+  const problem = hubspotTokenProblem(token);
+  if (problem) throw new Error(problem);
   return token;
 }
+// An HTTP error body, cut for the error line: the token (should HubSpot ever echo it) and emails removed.
+const errorBodyText = (text) => text.split(TOKEN).join("<token>").replace(/Bearer\s+\S+/gi, "Bearer <token>")
+  .slice(0, 200).replace(/[\w.+-]+@[\w.-]+/g, "<email>");
 const isSearch = (method, path) => method === "POST" && /^\/crm\/v3\/objects\/[A-Za-z0-9_-]+\/search$/.test(path);
 // The write allow-list (finding S1). Each entry returns the record IDs the call writes, or null.
 const WRITE_PATHS = [
@@ -136,15 +160,30 @@ export async function hs(method, path, body, opts = {}) {
   await new Promise((r) => setTimeout(r, 120));
   TOKEN ??= loadToken();
   run.hubspotCalls += 1;
-  const res = await fetch(`https://api.hubapi.com${path}`, {
-    method,
-    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined
-  });
-  const text = await res.text();
+  let res;
+  let text;
+  try {
+    res = await fetch(`https://api.hubapi.com${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined
+    });
+    text = await res.text();
+  } catch {
+    // Rebuilt with no cause: a fetch error (an invalid header value, a network or proxy error) can
+    // quote the request headers, so neither its message nor its cause is passed on.
+    throw new Error(`${method} ${path.split("?")[0]} got no answer (network, proxy or token format).`);
+  }
   if (res.status === 404 && method === "GET") return null;
-  if (!res.ok) throw new Error(`${method} ${path} -> HTTP ${res.status}: ${text.slice(0, 200).replace(/[\w.+-]+@[\w.-]+/g, "<email>")}`);
-  return text ? JSON.parse(text) : {};
+  // A token refusal is reported by its status only: its body could echo part of the token (residual R1).
+  if (res.status === 401 || res.status === 403) throw new Error(`${method} ${path} -> HTTP ${res.status} (token refused; the body is not printed).`);
+  if (!res.ok) throw new Error(`${method} ${path} -> HTTP ${res.status}: ${errorBodyText(text)}`);
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    // The parser's message quotes the body, so it is not passed on.
+    throw new Error(`${method} ${path.split("?")[0]} -> HTTP ${res.status} answered with a body that is not JSON.`);
+  }
 }
 
 async function confirmSandbox() {
@@ -516,7 +555,7 @@ async function e2eSets({ offline, only, decoys = false }) {
   const setIds = parseOnly(only);
   const plans = Object.fromEntries(setIds.map((id) => [id, setPlan(id)]));
   console.log(`E2E sets ${setIds.join(", ")} (spec 3.2). Guardian Contact first, then the records; employees record first with their email, no employee Contact (a workflow makes it); ` +
-    "date of birth in the create body of every Case and BCBA (BT/RBT: on its workflow-made Contact by --e2e-contact-dob); Send to Credentialing = Yes " +
+    "date of birth in the create body of every Case and BCBA (BT/RBT: on its workflow-made Contact by --e2e-contact-dob); Send to Onboarding = true " +
     "in the create body of the webhook sets' BCBAs (NJ-B blank: set inside WH-503; BT/RBTs by E3-ENTER-W after their date); Case Entered blank " +
     "(E3-ENTER-W); no gate box, sandbox_test_field true, no Workday ID; every Case in its planned stage.");
   console.log(`Expected after E3: every employee create ends ${P.EMPLOYEE_CREATE_OUTCOME.status} with a blank last_sync_error (External System ID = ${P.EMPLOYEE_CREATE_OUTCOME.externalSystemId}; 148668 not sent while workday_id is blank).`);
@@ -740,7 +779,7 @@ async function readBackSet(setId) {
   // 12/04 (rule 3): the Care Coordinator comes from the owner (owners API), read here for every planned owner.
   const owners = await readOwners();
   if (stops.length) {
-    // Zeke 12/04: the employees carried Send to Credentialing = Yes in their create body, so this read-back no longer runs
+    // Zeke 12/04: the employees carried Send to Onboarding = true in their create body, so this read-back no longer runs
     // before their create signal: a BL6 FAIL here means CentralReach was created without those credential labels (they
     // follow on the next update). The Case is still entered only after it (E3-ENTER-W).
     console.log(`STOP before E3 for ${setId}: ${stops.join(", ")} failed above (G0-12). Do not run E3-ENTER-W for this set until --e2e-readback shows them PASS; ` +
@@ -748,7 +787,7 @@ async function readBackSet(setId) {
   }
   for (const f of P.CONTACT_FED.deal) if (!deal?.properties?.[f]) console.log(`NOTE ${setId}/deal ${f} blank after 60 s (Contact-fed, optional)`);
   writeJson(file, { ...out, credentialOptions, report, owners, readBackAt: new Date().toISOString() });
-  // Zeke 12/04: the employees created with Send to Credentialing = Yes: the S1 stop, after the create.
+  // Zeke 12/04: the employees created with Send to Onboarding = true: the S1 stop, after the create.
   for (const record of ["bcba", "bt1", "bt2"].filter((x) => P.pushedRecords(setId).includes(x) && v[x][P.ENTRY.bcba] === P.EMPLOYEE_ENTRY_YES)) {
     await createSignalChecks(P.objectOfRecord(record), out.ids[record], `${setId}-${record}`, out.createdAt);
   }
@@ -805,15 +844,15 @@ async function e2eHandmade({ offline, only }) {
   // Final-pass review (should-fix 3): hand-made records are created by name, step by step (`--only <keys>`), never all at once.
   if (sameDayStop("e2e-handmade")) return undefined;
   if (!only) {
-    line("FAIL", `STOP (run order): give --only <keys>: the hand-made records are created by the step that uses them (E3-ENTER-HM: ${["CO-30", "X02-1", "X04-3a", "X04-3b", "X01-4", "NJ-5", "X03-1a", "X03-1b", "DOB-B", "DOB-T", "LV-32a", "LV-32b"].join(",")}; ` +
-      "the others before their push). HM-REENROL-B only when its row is run by name. Nothing is written.");
+    line("FAIL", `STOP (run order): give --only <keys>: the hand-made records are created by the step that uses them (E3-ENTER-HM: ${["CO-30", "X02-1", "X04-3a", "X04-3b", "X01-4", "NJ-5", "Q8-4b", "Q8-4b-T", "X03-1a", "X03-1b", "DOB-B", "DOB-T", "LV-32a", "LV-32b"].join(",")}; ` +
+      "the others before their push). Nothing is written.");
     return summary("e2e-handmade", "-");
   }
-  // Last-fix review (a): a hand-made record with Send to Credentialing = Yes in its create body goes to CentralReach at
+  // Last-fix review (a): a hand-made record with Send to Onboarding = true in its create body goes to CentralReach at
   // once: none before E3-NYW is recorded PASS today.
   const yesAtCreate = keys.filter((k) => P.HANDMADE[k].entryAtCreate);
   if (yesAtCreate.length && !P.e3NywPassed(readJson(P.E2E_CHECKS_FILE))) {
-    line("FAIL", `STOP (run order): ${yesAtCreate.join(", ")} carry Send to Credentialing = Yes at create; E3-NYW is not recorded PASS today. ${P.SET_RUN_ORDER_TEXT} Nothing is written.`);
+    line("FAIL", `STOP (run order): ${yesAtCreate.join(", ")} carry Send to Onboarding = true at create; E3-NYW is not recorded PASS today. ${P.SET_RUN_ORDER_TEXT} Nothing is written.`);
     return summary("e2e-handmade", "-");
   }
   if (run.fail) return summary("e2e-handmade", "-");
@@ -845,7 +884,7 @@ async function e2eHandmade({ offline, only }) {
     ready.push({ key, h, p });
   }
   if (run.fail) return summary("e2e-handmade", "-");
-  if (!run.write) { console.log("\nDry run: nothing was written. Entered stays blank on every hand-made record (Send to Credentialing = Yes only where the row creates with it)."); return summary("e2e-handmade", "plan"); }
+  if (!run.write) { console.log("\nDry run: nothing was written. Entered stays blank on every hand-made record (Send to Onboarding = true only where the row creates with it)."); return summary("e2e-handmade", "plan"); }
   for (const { key, h, p } of ready) {
     if (h.guardian) {
       saved.ids[`${key}-guardian`] = await createTracked("contact", h.guardian, `HM ${key}`, "guardianContact");
@@ -855,7 +894,7 @@ async function e2eHandmade({ offline, only }) {
     saved.ids[key] = await createTracked(h.object, p.set, `HM ${key}`, h.object);
     writeJson(HANDMADE_FILE, { ...saved, updatedAt: new Date().toISOString() });
     if (h.guardian) await associate(TYPES.deal, saved.ids[key], TYPES.contact, saved.ids[`${key}-guardian`], [P.ASSOC.parentGuardian]);
-    // Zeke 12/04: a hand-made record created with Send to Credentialing = Yes gets the S1 stop after its create.
+    // Zeke 12/04: a hand-made record created with Send to Onboarding = true gets the S1 stop after its create.
     if (h.entryAtCreate) await createSignalChecks(h.object, saved.ids[key], h.row, createdAt);
   }
   console.log(`Hand-made records saved in ${HANDMADE_FILE} (Entered blank unless the row creates with it, no gate box). Links above and in ${LINKS_FILE}. ` +
@@ -907,14 +946,14 @@ async function contactDobOne(t) {
   const target = resolveTarget(t.target);
   if (!target.id) { line("SKIP", `${t.label}: not created in this run`); return; }
   const rec = await verifyTarget("bt", target.id, { extra: ["email", "date_of_birth"], recordGate: null });
-  if (P.textDateToIso(rec.date_of_birth) === P.textDateToIso(t.dob)) { line("PASS", `T2 ${t.label} hs:${target.id}: date_of_birth holds the planned date: Send to Credentialing may be written`); return; }
+  if (P.textDateToIso(rec.date_of_birth) === P.textDateToIso(t.dob)) { line("PASS", `T2 ${t.label} hs:${target.id}: date_of_birth holds the planned date: Send to Onboarding may be written`); return; }
   const assoc = await hs("GET", `/crm/v4/objects/${TYPES.bt}/${target.id}/associations/${TYPES.contact}`);
   let contactId = null;
   for (const a of assoc?.results ?? []) {
     const c = await hs("GET", `/crm/v3/objects/${TYPES.contact}/${a.toObjectId}?properties=email`);
     if (String(c?.properties?.email ?? "").trim().toLowerCase() === t.email.toLowerCase()) { contactId = String(a.toObjectId); break; }
   }
-  if (!contactId) { line("FAIL", `T2 ${t.label} hs:${target.id}: no associated Contact holds the record's email (workflow ${P.BTRBT_CONTACT_WORKFLOW} has not made it): nothing written; Send to Credentialing stays blank`); return; }
+  if (!contactId) { line("FAIL", `T2 ${t.label} hs:${target.id}: no associated Contact holds the record's email (workflow ${P.BTRBT_CONTACT_WORKFLOW} has not made it): nothing written; Send to Onboarding stays blank`); return; }
   const contact = await verifyTarget("contact", contactId, { extra: [CONTACT_DOB_PROPERTY], recordGate: null });
   if (P.textDateToIso(contact[CONTACT_DOB_PROPERTY]) === P.textDateToIso(t.dob)) {
     line("FAIL", `T2 ${t.label} hs:${target.id}: Contact ${contactId} holds the date, the BT/RBT does not yet (property sync): run again before E3`);
@@ -1452,6 +1491,10 @@ function judge(exp, t, p, history, checkId, own) {
     const problems = P.statusReasonProblems(p, exp, P.CR_ID_PROPERTY[object]);
     line(problems.length ? "FAIL" : "PASS", `${checkId} ${row} hs:${t.id}: last_sync_status ${p.last_sync_status || "blank"}` +
       `${problems.length ? `: ${problems.join("; ")}` : ""} (expected ${exp.value}, "${exp.reason}", no CR ID)`);
+  } else if (exp.kind === "skipNote") {
+    const problems = P.skipNoteProblems(p);
+    line(problems.length ? "FAIL" : "PASS", `${checkId} ${row} hs:${t.id}: last_sync_status ${p.last_sync_status || "blank"}` +
+      `${problems.length ? `: ${problems.join("; ")}` : ` (expected the skip sentence "${P.SKIP_NOTE_PREFIX}<property names>", CentralReach keeps its value)`}`);
   } else if (exp.kind === "nothingWritten") {
     // 12/04 employee backup create not due: no integration write on the record (a write would also move the clock).
     const problems = P.nothingWrittenProblems(p, P.CR_ID_PROPERTY[object]);
@@ -1493,8 +1536,8 @@ async function e2ePreflight({ workflowsOnly, cutoverDate }) {
   };
   for (const [object, id] of Object.entries(P.CREATES_WORKFLOWS)) await flowLine(`G0-5 (${object})`, id, { cutover: true });
   for (const [object, id] of Object.entries(P.PROMOTE_WORKFLOWS)) await flowLine(`G0-6 (${object})`, id, { segments: true });
-  // 12/04: the employee create webhook flows (send_to_credentialing = Yes + test list, or the creates box); the
-  // re-enrolment triggers are printed for E3-REENROL (Zeke 12/04: centralreach_creates_only saved as the trigger).
+  // 12/04: the employee create webhook flows (12/11: send_to_onboarding = true + test list, or the creates box); the
+  // re-enrolment triggers are printed for row REENROL (read on the set BCBAs) (Zeke 12/04: centralreach_creates_only saved as the trigger).
   for (const [object, id] of Object.entries(P.CREATE_WEBHOOK_WORKFLOWS)) {
     const f = await flowLine(`G0-5b create webhook (${object})`, id);
     if (!f) continue;
@@ -1593,9 +1636,9 @@ async function census() {
   const planned = new Set(allowedPushIds());
   const tag = (id) => `${id} ${planned.has(String(id)) ? "planned" : "NOT PLANNED"}`;
   const OBJECTS = [
-    { label: "Case", type: TYPES.deal, crId: "client_id_number", entry: P.ENTRY.deal, name: "dealname" },
-    { label: "BCBA", type: TYPES.bcba, crId: "employee_id", entry: P.ENTRY.bcba, name: "last_name" },
-    { label: "BT/RBT", type: TYPES.bt, crId: "employee_id", entry: P.ENTRY.bt, name: "last_name" }
+    { label: "Case", type: TYPES.deal, crId: "client_id_number", entry: P.ENTRY.deal, yes: P.entryYesOf("deal"), name: "dealname" },
+    { label: "BCBA", type: TYPES.bcba, crId: "employee_id", entry: P.ENTRY.bcba, yes: P.entryYesOf("bcba"), name: "last_name" },
+    { label: "BT/RBT", type: TYPES.bt, crId: "employee_id", entry: P.ENTRY.bt, yes: P.entryYesOf("bt"), name: "last_name" }
   ];
   let notPlanned = 0;
   console.log("\nCensus, read-only. Record IDs only.\n\n(1) Gate boxes held:");
@@ -1604,10 +1647,10 @@ async function census() {
     notPlanned += hits.filter((r) => !planned.has(String(r.id))).length;
     console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}`);
   }
-  console.log("\n(2) Unlinked, sandbox_test_field = true, the create signal holds Yes (Case enter_in_central_reach; BCBA / BT/RBT send_to_credentialing, 12/04):");
+  console.log("\n(2) Unlinked, sandbox_test_field = true, the create trigger is set (Case enter_in_central_reach contains Yes; BCBA / BT/RBT send_to_onboarding = true, 12/11):");
   for (const o of OBJECTS) {
     const hits = (await searchAll(o.type, [{ filters: [{ propertyName: o.entry, operator: "HAS_PROPERTY" }, { propertyName: RECORD_GATE, operator: "EQ", value: "true" },
-      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }] }], [o.entry])).filter((r) => String(r.properties?.[o.entry] ?? "").split(";").map((x) => x.trim()).includes("Yes"));
+      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }] }], [o.entry])).filter((r) => String(r.properties?.[o.entry] ?? "").split(";").map((x) => x.trim()).includes(o.yes));
     notPlanned += hits.length;
     console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}`);
   }

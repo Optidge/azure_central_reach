@@ -264,10 +264,16 @@ test("[B5][T2][3.13] a BCBA and a BT/RBT created with their date of birth: a lat
     {
       name: "BCBA",
       run: runBcba,
-      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "3/2/1985" }),
+      // Danny item 4 (QX a): a start date at create, so no Inactive PUT follows the create.
+      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "3/2/1985", bcba_informed_start_date: "2026-12-15" }),
       sent: "1985-03-02"
     },
-    { name: "BT/RBT", run: runBt, record: stage3Bt({ employee_id: "", date_of_birth: "1990-10-20" }), sent: "1990-10-20" }
+    {
+      name: "BT/RBT",
+      run: runBt,
+      record: stage3Bt({ employee_id: "", date_of_birth: "1990-10-20", final_confirmed_start_date_1: "2026-12-15" }),
+      sent: "1990-10-20"
+    }
   ];
   for (const { name, run, record, sent } of creates) {
     const { cr } = setup();

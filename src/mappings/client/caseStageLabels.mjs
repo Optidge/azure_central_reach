@@ -18,8 +18,8 @@
 //      it only names the `case_status` a rule-7 stage forces (mainCaseStatus).
 //   3. A stage in the table below sends its labels with the main label: the IA stages also send
 //      Active Client IA; the four Ongoing child stages also send Ongoing (the middle level).
-//   4. A stage not in the table (no workbook label yet, e.g. Restaffing-BT to be Replaced) sends
-//      no stage label, so every stage-group label is removed. Adding a stage is one line below.
+//   4. A stage not in the table (no workbook label, e.g. Restaffing-BT to be Replaced) sends no
+//      stage label, so every stage-group label is removed. Adding a stage is one line below.
 //   5. The four Cleanup stages (CASE_EXCLUDED_STAGE_IDS) are skipped before any mapping, as before.
 //   6. A blank `case_status` (missing, empty, whitespace; Zeke 12/04): neither the main labels
 //      (Active Client, In-Active Client) nor the 15-ID stage-label group are managed in that sync.
@@ -34,6 +34,23 @@
 //      Client is removed. A Warm `case_status` still logs case_status_stage_mismatch, so the
 //      disagreement stays visible; it no longer changes the labels. Rule 6 comes first: with a
 //      blank `case_status`, nothing is managed on these two stages either.
+//   8. Disqualified and Closed Lost (Zeke 12/11: "For disqualified and closed-lost, please add the
+//      inactive label only."): no stage label and no staffing label; the main label is In-Active
+//      Client whatever `case_status` says (INACTIVE_ONLY_STAGES_FORCE_MAIN_LABEL), so Active
+//      Client and any held staffing label are removed. Rule 6 comes first, as on the rule-7
+//      stages: with a blank `case_status` the main labels and the stage group are not managed.
+//   9. No staffing label on Paused, Discharged, Disqualified and Closed Lost (Zeke 12/11, QM:
+//      "staffing_status is blank on Paused, Disqualified, Discharged, Closed Lost and the Cleanup
+//      stages; send no staffing label for those"): whatever `staffing_status` holds and whatever
+//      `case_status` holds (blank included), no staffing label is sent on these four stages; the
+//      staffing labels stay managed, so a held one is removed. A sync can run before the Stage
+//      Detail workflow blanks `staffing_status`; this guard keeps that run from sending one. The
+//      Cleanup stages need no guard: they are skipped before mapping (rule 5).
+//   The other eight stages with no workbook label (Zeke 12/11: Intake Complete, Service Ready
+//   w/Start Date, Restaffing-BT to be Replaced, Restaffing-BCBA AND BT Needed, Restaffing-Service
+//   Ready, Restaffing- Service Ready w/Start Date, Restaffing-New BCBA Service Ready, Restaffing-
+//   First Three Days) stay under rule 4 by decision: the main label from `case_status` plus the
+//   staffing label from `staffing_status`, no stage label.
 //
 // Stage IDs: Client Pipeline, production 50317927 (read 2026-12-04); the sandbox has the same IDs
 // (11/25 review).
@@ -66,6 +83,25 @@ export const CASE_STAGE_LABELS = Object.freeze({
   "1315313037": { caseStatus: COLD, labelIds: [L.DISCHARGED], forcesMainLabel: true } // Discharged
 });
 
+// Rule 8 (Zeke 12/11): the stages that hold In-Active Client only (no stage label, no staffing
+// label). Not in CASE_STAGE_LABELS: they add no ID to the stage-label group.
+export const INACTIVE_ONLY_STAGE_IDS = Object.freeze([
+  "1136629070", // Disqualified
+  "closedlost" // Closed Lost
+]);
+// TO CONFIRM with Zeke (12/11): true = In-Active Client whatever `case_status` says (as Paused and
+// Discharged); false = the main label follows `case_status` (Warm = Active Client), with the
+// mismatch warning. Either way no stage label and no staffing label is sent on these stages.
+export const INACTIVE_ONLY_STAGES_FORCE_MAIN_LABEL = true;
+
+// Rule 9 (Zeke 12/11, QM): the stages that never send a staffing label, whatever staffing_status
+// and case_status hold.
+export const NO_STAFFING_LABEL_STAGE_IDS = Object.freeze([
+  "1344955718", // Paused
+  "1315313037", // Discharged
+  ...INACTIVE_ONLY_STAGE_IDS // Disqualified, Closed Lost
+]);
+
 // Every label this feature manages: the union of the table. Only these (and the other labels
 // already in the Case's managed list) can ever be removed; any other label is kept.
 export const CASE_STAGE_LABEL_GROUP_IDS = Object.freeze([
@@ -82,8 +118,13 @@ export const CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED = "case_status_blank_stage_l
 // warning carries the expected status only, never a personal value.
 // manageGroup: false when `case_status` is blank (rule 6): the caller leaves the main labels and
 // the stage-label group out of the managed list, so none of them is added or removed in that sync.
+// sendsStaffingLabel: false on a rule-9 stage (Paused, Discharged, Disqualified, Closed Lost), with
+// any case_status: the caller sends no staffing label (a held one is removed, the staffing labels
+// stay managed). Absent everywhere else.
 export function stageLabelsFor(stageId, caseStatus) {
   const status = String(caseStatus ?? "").trim();
+  const stage = String(stageId ?? "").trim();
+  const noStaffingLabel = NO_STAFFING_LABEL_STAGE_IDS.includes(stage) ? { sendsStaffingLabel: false } : {};
   if (!status) {
     return {
       manageGroup: false,
@@ -93,10 +134,14 @@ export function stageLabelsFor(stageId, caseStatus) {
         property: "case_status",
         status: "blank",
         message: "case_status is blank; the Case main and stage labels are neither sent nor removed until it is set."
-      }
+      },
+      ...noStaffingLabel
     };
   }
-  const row = CASE_STAGE_LABELS[String(stageId ?? "").trim()];
+  if (INACTIVE_ONLY_STAGE_IDS.includes(stage)) {
+    return inactiveOnlyStageLabels(status);
+  }
+  const row = CASE_STAGE_LABELS[stage];
   if (!row) {
     return { manageGroup: true, labelIds: [], warning: null };
   }
@@ -115,6 +160,30 @@ export function stageLabelsFor(stageId, caseStatus) {
     manageGroup: true,
     labelIds: [...row.labelIds],
     warning,
-    ...(row.forcesMainLabel ? { mainCaseStatus: row.caseStatus } : {})
+    ...(row.forcesMainLabel ? { mainCaseStatus: row.caseStatus } : {}),
+    ...noStaffingLabel
+  };
+}
+
+// Rule 8: a filled `case_status` on Disqualified or Closed Lost.
+function inactiveOnlyStageLabels(status) {
+  const forced = INACTIVE_ONLY_STAGES_FORCE_MAIN_LABEL;
+  const warning =
+    status === COLD
+      ? null
+      : {
+          code: CASE_STATUS_STAGE_MISMATCH,
+          property: "case_status",
+          status: `expected_${COLD}`,
+          message: forced
+            ? "case_status does not match the Case stage; the main label follows the stage."
+            : "case_status does not match the Case stage; the main label follows case_status."
+        };
+  return {
+    manageGroup: true,
+    labelIds: [],
+    warning,
+    sendsStaffingLabel: false,
+    ...(forced ? { mainCaseStatus: COLD } : {})
   };
 }

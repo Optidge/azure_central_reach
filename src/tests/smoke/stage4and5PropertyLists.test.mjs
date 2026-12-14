@@ -284,8 +284,11 @@ const BCBA_MAPPED = [
   "medicaid_id__ny",
   "medicaid_id__nj",
   "medicaid_id__co",
-  // B4 primaryEmail (12/02 Zeke, Q-058; was `email`, decision 49)
+  // B4 primaryEmail (12/02 Zeke, Q-058; was `email`, decision 49), and the BCBA activation
+  // property (Danny item 4, Zeke 12/14)
   "ucaba_email_address",
+  // B4 primaryEmail while ucaba_email_address is blank (Zeke 12/14, reverses Q-058)
+  "email",
   // B9 (row 6.4, decision 50) Meta 138069
   "personal_email",
   // BL2 (5.4), BL4 (5.5), BL5 and BL6 (5.6), B10 (5.7), BL7 (5.8)
@@ -319,13 +322,15 @@ test("[B13][5.3] credentialed_insurances__ny, work_email and bcba_name are no lo
   }
 });
 
-test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: ucaba_email_address is requested for a BCBA, email and dob are not (item 1)", () => {
+test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: ucaba_email_address and (Zeke 12/14, the fall back) email are requested for a BCBA once each; dob and bcba_informed_start_date are not (item 1)", () => {
   const requested = employeeRequestProperties(HUBSPOT_EMPLOYEE_TYPES.BCBA);
-  for (const property of ["email", "dob"]) {
+  for (const property of ["dob", "bcba_informed_start_date"]) {
     assert.equal(requested.includes(property), false, `${property} is not requested`);
   }
   assert.equal(requested.includes("date_of_birth"), true);
-  assert.equal(requested.includes("ucaba_email_address"), true);
+  for (const property of ["ucaba_email_address", "email"]) {
+    assert.equal(requested.filter((name) => name === property).length, 1, property);
+  }
 });
 
 test("[B13][5.3] field 134444 is not a known BCBA metadata field, so no clear is sent for it", () => {
@@ -367,8 +372,17 @@ test("[B11][5.7] the BCBA Care Coordinator is the record owner (Q-054): hubspot_
 // --- Both employee objects ---
 
 test("[BR10][5.3] the employee mustTrigger, signalOnly and system lists are unchanged, and no property sits in two lists", () => {
-  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), ["btrbt_in_cr_checklist", "send_to_credentialing"]);
-  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "send_to_credentialing"]);
+  // 12/11 Zeke: no create trigger property in the code; the HubSpot "creates" workflow owns it.
+  // Danny item 4 (12/11): the start dates that set a placeholder employee Active (names pending Sara).
+  // Zeke 12/11 (S6): `inactive`, the Inactive signal.
+  assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), [
+    "btrbt_in_cr_checklist",
+    "final_confirmed_start_date_1",
+    "final_confirmed_start_date_2",
+    "inactive"
+  ]);
+  // Zeke 12/14: the BCBA activation property is ucaba_email_address, which is mapped (not here).
+  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "inactive"]);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
   assert.deepEqual([...BCBA_PROPERTIES.signalOnly], []);
   const shared = [

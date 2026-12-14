@@ -20,7 +20,8 @@ const IN_ACTIVE_CLIENT = 1121488;
 const SERVICES_97151 = 1156743;
 const STAFFED_97153 = 1156746;
 const X_97153 = 1156747;
-const RETIRED_STAFFING = [1156742, 1156744, 1156745];
+const RETIRED_STAFFING = [1156744, 1156745];
+const PENDING_97151 = 1156742; // 12/11 Zeke Z4: sent again
 const STAFFING_PARENT = 1156741;
 // 12/04 stage labels (CL-06 to CL-11, CL-13 to CL-19, CL-22, CL-24).
 const STAGE_LABEL_GROUP = [
@@ -134,10 +135,15 @@ test("[CL4][4.21] staffing_status X 97153 requires label 1156747", () => {
   assert.equal(required({ staffing_status: "X 97153" }).includes(X_97153), true);
 });
 
+test("[CL4][4.21] 12/11: staffing_status Pending 97151 Services requires label 1156742 and Starting 97153 Services sends nothing", () => {
+  assert.equal(required({ staffing_status: "Pending 97151 Services" }).includes(PENDING_97151), true);
+  assert.deepEqual(required({ staffing_status: "Pending 97151 Services" }), [ALL_CLIENTS, PENDING_97151]);
+  assert.equal(required({ staffing_status: "Starting 97153 Services" }).includes(1156745), false);
+});
+
 test("[CL4][4.21] a retired, lead or blank staffing_status requires no staffing label", () => {
   const notSent = [
     "",
-    "Pending 97151 Services",
     "Pending 97153 Services",
     "Starting 97153 Services",
     "Hot Lead",
@@ -154,18 +160,18 @@ test("[CL4][4.21] a retired, lead or blank staffing_status requires no staffing 
   }
 });
 
-test("[CL4][4.21] only one staffing label is required at a time, and all three are managed", () => {
+test("[CL4][4.21] only one staffing label is required at a time, and all four are managed", () => {
   const mapped = mapCase({ staffing_status: "Staffed 97153" });
   assert.deepEqual(
-    mapped.requiredLabelIds.filter((id) => [SERVICES_97151, STAFFED_97153, X_97153].includes(id)),
+    mapped.requiredLabelIds.filter((id) => [PENDING_97151, SERVICES_97151, STAFFED_97153, X_97153].includes(id)),
     [STAFFED_97153]
   );
-  for (const id of [SERVICES_97151, STAFFED_97153, X_97153]) {
+  for (const id of [PENDING_97151, SERVICES_97151, STAFFED_97153, X_97153]) {
     assert.equal(mapped.managedLabelIds.includes(id), true, `${id} is managed`);
   }
 });
 
-test("[CL4][4.21] the three retired staffing IDs are managed, so they are removed, and are never required", () => {
+test("[CL4][4.21] the two retired staffing IDs are managed, so they are removed, and are never required", () => {
   for (const staffingStatus of ["", "Staffed 97153", "Pending 97153 Services"]) {
     const mapped = mapCase({ staffing_status: staffingStatus });
     for (const id of RETIRED_STAFFING) {
@@ -181,7 +187,7 @@ test("[CL4][4.21] the three retired staffing IDs are managed, so they are remove
 // case_status alone, the state, Home and staffing labels never depend on the stage, the managed
 // list is the same in every stage, and the stage adds only its own stage labels.
 // Client Pipeline stage IDs from the production read of 2026-11-24.
-test("[CL3][CL4][4.21][12/04] a dealstage change with case_status and staffing_status unchanged keeps the main, state, Home and staffing labels and manages the same labels; only the stage labels change (Paused and Discharged also force In-Active Client, rule 7)", () => {
+test("[CL3][CL4][4.21][12/04] a dealstage change with case_status and staffing_status unchanged keeps the main, state, Home and staffing labels and manages the same labels; only the stage labels change (Paused and Discharged also force In-Active Client, rule 7; Disqualified and Closed Lost send In-Active Client only, rule 8)", () => {
   const base = {
     location: "New York",
     specific_home_location: "Child's House",
@@ -197,12 +203,14 @@ test("[CL3][CL4][4.21][12/04] a dealstage change with case_status and staffing_s
   // Paused, Discharged (stage label; 12/04 Zeke, caseStageLabels.mjs rule 7: In-Active Client in
   // place of Active Client even with case_status Warm), Disqualified, Closed Lost, Contact Client
   // (no stage label).
-  const inactive = common.map((id) => (id === ACTIVE_CLIENT ? IN_ACTIVE_CLIENT : id));
+  // 12/11 Zeke (QM, caseStageLabels.mjs rule 9): no staffing label on Paused and Discharged either.
+  const inactive = [ALL_CLIENTS, HOME, NY_CLIENT, IN_ACTIVE_CLIENT];
   for (const [dealstage, stageLabels, main] of [
     ["1344955718", [PAUSED], inactive],
     ["1315313037", [DISCHARGED], inactive],
-    ["1136629070", [], common],
-    ["closedlost", [], common],
+    // 12/11 Zeke (caseStageLabels.mjs rule 8): In-Active Client only, no staffing label.
+    ["1136629070", [], [ALL_CLIENTS, HOME, NY_CLIENT, IN_ACTIVE_CLIENT]],
+    ["closedlost", [], [ALL_CLIENTS, HOME, NY_CLIENT, IN_ACTIVE_CLIENT]],
     ["1136629064", [], common]
   ]) {
     const moved = mapCase({ ...base, dealstage });
@@ -245,6 +253,7 @@ test("[CL5][4.21] no funding-source label is ever required or managed", () => {
       HOME,
       ACTIVE_CLIENT,
       IN_ACTIVE_CLIENT,
+      PENDING_97151,
       SERVICES_97151,
       STAFFED_97153,
       X_97153,

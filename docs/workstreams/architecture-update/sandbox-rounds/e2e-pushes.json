@@ -1,0 +1,460 @@
+{
+  "entries": [
+    {
+      "push": "E2-SETS",
+      "part": "NYW",
+      "at": "2026-11-25T22:13:34.651Z",
+      "edits": [
+        {
+          "idx": "guardianContact",
+          "row": "E2.1",
+          "target": "NYW.guardianContact",
+          "hsId": "265585714178",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "bcbaContact",
+          "row": "E2.1",
+          "target": "NYW.bcbaContact",
+          "hsId": "265584880767",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "bcba",
+          "row": "E2.1",
+          "target": "NYW.bcba",
+          "hsId": "67384319625",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "bcba2",
+          "row": "E2.1",
+          "target": "NYW.bcba2",
+          "hsId": "67393738802",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "bt1Contact",
+          "row": "E2.1",
+          "target": "NYW.bt1Contact",
+          "hsId": "265587830699",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "bt1",
+          "row": "E2.1",
+          "target": "NYW.bt1",
+          "hsId": "67383745458",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "bt2Contact",
+          "row": "E2.1",
+          "target": "NYW.bt2Contact",
+          "hsId": "265586984104",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "bt2",
+          "row": "E2.1",
+          "target": "NYW.bt2",
+          "hsId": "67393689686",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        },
+        {
+          "idx": "deal",
+          "row": "E2.1",
+          "target": "NYW.deal",
+          "hsId": "68722016142",
+          "props": [],
+          "time": "2026-11-25T22:13:34.651Z"
+        }
+      ]
+    },
+    {
+      "push": "E2-SETS",
+      "part": "COW",
+      "at": "2026-11-25T22:26:11.411Z",
+      "edits": [
+        {
+          "idx": "guardianContact",
+          "row": "E2.1",
+          "target": "COW.guardianContact",
+          "hsId": "265589176348",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "bcbaContact",
+          "row": "E2.1",
+          "target": "COW.bcbaContact",
+          "hsId": "265601569614",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "bcba",
+          "row": "E2.1",
+          "target": "COW.bcba",
+          "hsId": "67383834214",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "bcba2",
+          "row": "E2.1",
+          "target": "COW.bcba2",
+          "hsId": "67393683742",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "bt1Contact",
+          "row": "E2.1",
+          "target": "COW.bt1Contact",
+          "hsId": "265591057268",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "bt1",
+          "row": "E2.1",
+          "target": "COW.bt1",
+          "hsId": "67393595728",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "bt2Contact",
+          "row": "E2.1",
+          "target": "COW.bt2Contact",
+          "hsId": "265587890103",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "bt2",
+          "row": "E2.1",
+          "target": "COW.bt2",
+          "hsId": "67380033708",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        },
+        {
+          "idx": "deal",
+          "row": "E2.1",
+          "target": "COW.deal",
+          "hsId": "68724886089",
+          "props": [],
+          "time": "2026-11-25T22:26:11.411Z"
+        }
+      ]
+    },
+    {
+      "push": "E2-SETS",
+      "part": "NYW",
+      "at": "2026-11-25T23:32:14.184Z",
+      "edits": [
+        {
+          "idx": "guardianContact",
+          "row": "E2.1",
+          "target": "NYW.guardianContact",
+          "hsId": "265605322656",
+          "props": [],
+          "time": "2026-11-25T23:32:14.184Z"
+        },
+        {
+          "idx": "bcba",
+          "row": "E2.1",
+          "target": "NYW.bcba",
+          "hsId": "67394027576",
+          "props": [],
+          "time": "2026-11-25T23:32:14.184Z"
+        },
+        {
+          "idx": "bcba2",
+          "row": "E2.1",
+          "target": "NYW.bcba2",
+          "hsId": "67384352412",
+          "props": [],
+          "time": "2026-11-25T23:32:14.184Z"
+        },
+        {
+          "idx": "bt1",
+          "row": "E2.1",
+          "target": "NYW.bt1",
+          "hsId": "67385135681",
+          "props": [],
+          "time": "2026-11-25T23:32:14.184Z"
+        },
+        {
+          "idx": "bt2",
+          "row": "E2.1",
+          "target": "NYW.bt2",
+          "hsId": "67391717224",
+          "props": [],
+          "time": "2026-11-25T23:32:14.184Z"
+        },
+        {
+          "idx": "deal",
+          "row": "E2.1",
+          "target": "NYW.deal",
+          "hsId": "68722613564",
+          "props": [],
+          "time": "2026-11-25T23:32:14.184Z"
+        }
+      ]
+    },
+    {
+      "push": "E2-SETS",
+      "part": "COW",
+      "at": "2026-11-25T23:37:41.621Z",
+      "edits": [
+        {
+          "idx": "guardianContact",
+          "row": "E2.1",
+          "target": "COW.guardianContact",
+          "hsId": "265597373203",
+          "props": [],
+          "time": "2026-11-25T23:37:41.621Z"
+        },
+        {
+          "idx": "bcba",
+          "row": "E2.1",
+          "target": "COW.bcba",
+          "hsId": "67394720395",
+          "props": [],
+          "time": "2026-11-25T23:37:41.621Z"
+        },
+        {
+          "idx": "bcba2",
+          "row": "E2.1",
+          "target": "COW.bcba2",
+          "hsId": "67384969069",
+          "props": [],
+          "time": "2026-11-25T23:37:41.621Z"
+        },
+        {
+          "idx": "bt1",
+          "row": "E2.1",
+          "target": "COW.bt1",
+          "hsId": "67393855050",
+          "props": [],
+          "time": "2026-11-25T23:37:41.621Z"
+        },
+        {
+          "idx": "bt2",
+          "row": "E2.1",
+          "target": "COW.bt2",
+          "hsId": "67384934724",
+          "props": [],
+          "time": "2026-11-25T23:37:41.621Z"
+        },
+        {
+          "idx": "deal",
+          "row": "E2.1",
+          "target": "COW.deal",
+          "hsId": "68745315718",
+          "props": [],
+          "time": "2026-11-25T23:37:41.621Z"
+        }
+      ]
+    },
+    {
+      "push": "E2-SETS",
+      "part": "NJW",
+      "at": "2026-11-25T23:37:48.304Z",
+      "edits": [
+        {
+          "idx": "guardianContact",
+          "row": "E2.1",
+          "target": "NJW.guardianContact",
+          "hsId": "265587645705",
+          "props": [],
+          "time": "2026-11-25T23:37:48.304Z"
+        },
+        {
+          "idx": "bcba",
+          "row": "E2.1",
+          "target": "NJW.bcba",
+          "hsId": "67394507784",
+          "props": [],
+          "time": "2026-11-25T23:37:48.304Z"
+        },
+        {
+          "idx": "bcba2",
+          "row": "E2.1",
+          "target": "NJW.bcba2",
+          "hsId": "67394822582",
+          "props": [],
+          "time": "2026-11-25T23:37:48.304Z"
+        },
+        {
+          "idx": "bt1",
+          "row": "E2.1",
+          "target": "NJW.bt1",
+          "hsId": "67385032486",
+          "props": [],
+          "time": "2026-11-25T23:37:48.304Z"
+        },
+        {
+          "idx": "bt2",
+          "row": "E2.1",
+          "target": "NJW.bt2",
+          "hsId": "67384741781",
+          "props": [],
+          "time": "2026-11-25T23:37:48.304Z"
+        },
+        {
+          "idx": "deal",
+          "row": "E2.1",
+          "target": "NJW.deal",
+          "hsId": "68741947917",
+          "props": [],
+          "time": "2026-11-25T23:37:48.304Z"
+        }
+      ]
+    },
+    {
+      "push": "E2-SETS",
+      "part": "NJB",
+      "at": "2026-11-25T23:37:55.435Z",
+      "edits": [
+        {
+          "idx": "guardianContact",
+          "row": "E2.1",
+          "target": "NJB.guardianContact",
+          "hsId": "265596875113",
+          "props": [],
+          "time": "2026-11-25T23:37:55.435Z"
+        },
+        {
+          "idx": "bcba",
+          "row": "E2.1",
+          "target": "NJB.bcba",
+          "hsId": "67369271871",
+          "props": [],
+          "time": "2026-11-25T23:37:55.435Z"
+        },
+        {
+          "idx": "bcba2",
+          "row": "E2.1",
+          "target": "NJB.bcba2",
+          "hsId": "67394355889",
+          "props": [],
+          "time": "2026-11-25T23:37:55.435Z"
+        },
+        {
+          "idx": "bt1",
+          "row": "E2.1",
+          "target": "NJB.bt1",
+          "hsId": "67385214273",
+          "props": [],
+          "time": "2026-11-25T23:37:55.435Z"
+        },
+        {
+          "idx": "bt2",
+          "row": "E2.1",
+          "target": "NJB.bt2",
+          "hsId": "67385109912",
+          "props": [],
+          "time": "2026-11-25T23:37:55.435Z"
+        },
+        {
+          "idx": "deal",
+          "row": "E2.1",
+          "target": "NJB.deal",
+          "hsId": "68713241897",
+          "props": [],
+          "time": "2026-11-25T23:37:55.435Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-W",
+      "part": 1,
+      "at": "2026-11-26T00:10:22.997Z",
+      "edits": [
+        {
+          "idx": "0",
+          "row": "NYW-T",
+          "target": "NYW.bt1",
+          "hsId": "67385135681",
+          "props": [
+            "entered_in_centralreach"
+          ],
+          "before": {
+            "entered_in_centralreach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-11-26T00:10:22.999Z",
+          "doneAt": "2026-11-26T00:10:23.535Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-W",
+      "part": 1,
+      "at": "2026-11-26T00:24:50.619Z",
+      "edits": [
+        {
+          "idx": "1",
+          "row": "NYW-T2",
+          "target": "NYW.bt2",
+          "hsId": "67391717224",
+          "props": [
+            "entered_in_centralreach"
+          ],
+          "before": {
+            "entered_in_centralreach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-11-26T00:24:50.620Z",
+          "doneAt": "2026-11-26T00:24:51.022Z"
+        },
+        {
+          "idx": "2",
+          "row": "NYW-B",
+          "target": "NYW.bcba",
+          "hsId": "67394027576",
+          "props": [
+            "entered_in_centralreach"
+          ],
+          "before": {
+            "entered_in_centralreach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-11-26T00:25:22.681Z",
+          "doneAt": "2026-11-26T00:25:23.196Z"
+        },
+        {
+          "idx": "3",
+          "row": "NYW-C",
+          "target": "NYW.deal",
+          "hsId": "68722613564",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-11-26T00:25:54.651Z",
+          "doneAt": "2026-11-26T00:25:55.118Z"
+        }
+      ]
+    }
+  ]
+}

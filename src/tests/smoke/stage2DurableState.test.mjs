@@ -28,6 +28,7 @@ import {
   btRecord,
   caseRecord,
   clientWorkflowDeps,
+  employeeConfig,
   employeeWorkflowDeps,
   fakeCentralReach,
   httpError,
@@ -496,7 +497,7 @@ test("[2.3c] the pending ID is cleared when its lookup answers 404, 15 minutes o
 
   // Create is turned off, so this run saves no new pending ID.
   const result = await runBt(record, {
-    config: workflowConfig({ features: { allowEmployeeCreate: false, putOnlyMode: true } })
+    config: employeeConfig({ features: { allowEmployeeCreate: false, putOnlyMode: true } })
   });
 
   assert.equal(result.status, "waiting");

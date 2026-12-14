@@ -72,7 +72,7 @@ let token;
 let crCalls = 0;
 
 // The only door to the network. GET anywhere; POST only to the token URL; nothing else.
-function guardedFetch(url, init = {}) {
+export function guardedFetch(url, init = {}) {
   const method = String(init.method || "GET").toUpperCase();
   const isTokenRequest = method === "POST" && url === SETTINGS.CR_TOKEN_URL;
   if (method !== "GET" && !isTokenRequest) {
@@ -104,7 +104,7 @@ async function getToken() {
 
 // pathTemplate is what an error names (no IDs from settings, no body). 404 gives null.
 // extraHeaders: the fresh label read's no-cache headers (src/lib/centralReachClient.mjs).
-async function crGet(path, pathTemplate, extraHeaders = {}) {
+export async function crGet(path, pathTemplate, extraHeaders = {}) {
   const url = `${SETTINGS.CR_BASE_URL.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
   const res = await guardedFetch(url, {
     method: "GET",
@@ -232,7 +232,7 @@ function keyPaths(node, path = "", out = new Set()) {
 }
 
 // The field with this name (any case, or an alias), on the shortest path. null when absent.
-function findField(answer, field) {
+export function findField(answer, field) {
   const names = [field.toLowerCase(), ...(ALIASES[field.toLowerCase()] || [])];
   const leaves = flatten(answer).filter((leaf) => !leaf.path.includes("["));
   for (const name of names) {
@@ -243,7 +243,7 @@ function findField(answer, field) {
 }
 
 // GET /contacts/{id}/labels. Same reading as readLabelIds in src/lib/centralReachClient.mjs.
-function readLabelIds(data) {
+export function readLabelIds(data) {
   const list = Array.isArray(data) ? data : data?.labels ?? data?.labelIds ?? data?.results;
   if (!Array.isArray(list)) return null;
   const ids = list.map((item) => Number(item && typeof item === "object" ? item.labelId : item));
@@ -403,7 +403,7 @@ async function freshLabelRead(args) {
 
 // ---- One CR record against its rows ----
 const KIND = { deal: "client", case: "client", bcba: "employee", bt1: "employee", bt2: "employee", bt: "employee" };
-const freshLabels = (crId) => crGet(`/contacts/${crId}/labels?_t=${Date.now()}`, "/contacts/{id}/labels", FRESH_LABEL_READ_HEADERS);
+export const freshLabels = (crId) => crGet(`/contacts/${crId}/labels?_t=${Date.now()}`, "/contacts/{id}/labels", FRESH_LABEL_READ_HEADERS);
 
 // Lookup, test-record check, reads, compare. `rows` is a function of nothing (already built) or null
 // (unmapped save only). Returns false when the record is not confirmed (nothing compared).
@@ -484,7 +484,7 @@ async function checkRecord({ kind, hsId, externalId, crIdOverride, rows, unmappe
   return true;
 }
 
-async function openSession() {
+export async function openSession() {
   if (token) return;
   SETTINGS = loadSettings();
   token = await getToken();
@@ -587,7 +587,7 @@ async function workdayCheck() {
     report(crId ? "FAIL" : "PASS", "SU-9", crId ? `${value}: held as External System ID by cr:${crId}` : `${value}: no CR employee holds it as External System ID`);
   }
   // (b) 148668 of this run's own CR employees (IDs recorded for the run's records; never 5338681 / 5384589).
-  const planned = Object.fromEntries(P.SETS.flatMap((set) => Object.entries(set.workday).map(([record, value]) => [`${set.id}.${record}`, value])));
+  const planned = { ...Object.fromEntries(P.SETS.flatMap((set) => Object.entries(set.workday).map(([record, value]) => [`${set.id}.${record}`, value]))), ...P.MANUAL_WORKDAY_VALUES };
   const state = readRoundJson("e2e-hubspot-state.json") ?? {};
   let read = 0;
   for (const [key, st] of Object.entries(state)) {

@@ -1,0 +1,58 @@
+{
+  "round": 11,
+  "set": "COW",
+  "state": "Colorado",
+  "createdBy": "webhook",
+  "pattern": "B",
+  "btType": "BT",
+  "bt2Pushed": true,
+  "createdAt": "2026-11-25T23:37:41.621Z",
+  "workdayLater": {
+    "bcba": "3916582",
+    "bt1": "5729364"
+  },
+  "ids": {
+    "guardianContact": "265597373203",
+    "bcba": "67394720395",
+    "bcba2": "67384969069",
+    "bt1": "67393855050",
+    "bt2": "67384934724",
+    "deal": "68745315718"
+  },
+  "credentialOptions": {
+    "ny_insurance_labels": [
+      "Aetna-NY"
+    ],
+    "co_insurance_labels": [
+      "Carelon-CO",
+      "Cigna-CO",
+      "MCD-CO"
+    ],
+    "nj_insurance_labels": [
+      "MCD-NJ"
+    ]
+  },
+  "report": {
+    "bcba": {
+      "coordinator": {
+        "status": "blank",
+        "testNames": false,
+        "emailHash": null
+      }
+    },
+    "bt1": {
+      "activeCasesCount": null
+    },
+    "bt2": {
+      "activeCasesCount": null
+    },
+    "deal": {
+      "coordinator": {
+        "status": "ready",
+        "testNames": false,
+        "emailHash": null
+      }
+    }
+  },
+  "readBackAt": "2026-11-26T00:07:38.883Z"
+}

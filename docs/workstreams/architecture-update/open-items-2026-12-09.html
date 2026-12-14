@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UCA Open Items 12/11</title>
+<meta name="claude:search" content="Open items list for the United Care ABA HubSpot to CentralReach integration at the end of 11 December. Questions with choices, actions only you can do, items still NOT PROVEN and work waiting on an independent re-check, split by entity: Case, BCBA, BT/RBT, BCBA + BT/RBT and Shared. Filter tabs, counts, a next-steps strip and a Copy answers button. A decision log or open-items board.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; summary tiles per entity; sticky filter tabs; per entity five groups of cards; closed items in one collapsed list. */
+:root{
+  --bg:#f4f6f7; --surface:#ffffff; --ink:#16232b; --muted:#5a6b75; --line:#d5dde2;
+  --accent:#0b6e7c; --accent-soft:#e0f1f3; --rec:#7a4b00; --rec-soft:#fbefd6;
+  --ask:#a3361f; --ask-soft:#fbe6e1; --np:#6b3fa0; --np-soft:#efe6f8; --work:#1f5fa8; --work-soft:#e2edf9; --gate:#5a6b75; --gate-soft:#e8edf0;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+    --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12;
+    --ask:#f19a86; --ask-soft:#3d1f19; --np:#c9a6ee; --np-soft:#2c1f3d; --work:#8fbcf0; --work-soft:#15293f; --gate:#9bb0bb; --gate-soft:#202c33; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+  --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12;
+  --ask:#f19a86; --ask-soft:#3d1f19; --np:#c9a6ee; --np-soft:#2c1f3d; --work:#8fbcf0; --work-soft:#15293f; --gate:#9bb0bb; --gate-soft:#202c33; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.5}
+.wrap{max-width:860px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:1.6rem;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:1.2rem;font-weight:600;margin:0}
+h3{font-size:1rem;font-weight:600;margin:0;text-wrap:balance}
+h4{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;margin:0;color:var(--muted)}
+p{margin:0}
+.lede{color:var(--muted);max-width:68ch}
+code{font-family:var(--font-mono);font-size:.86em;background:var(--accent-soft);padding:1px 5px;border-radius:4px;overflow-wrap:anywhere}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px}
+.tile{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:6px}
+.tile h3{display:flex;justify-content:space-between;gap:8px}
+.tile ul{list-style:none;padding:0;gap:2px;font-size:.88rem}
+.tile li{display:flex;justify-content:space-between;gap:8px;color:var(--muted)}
+.tile li b{font-variant-numeric:tabular-nums;color:var(--ink)}
+.tabs{position:sticky;top:0;z-index:2;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line)}
+.tabs button{font:inherit;font-weight:500;font-size:.92rem;border-radius:999px;padding:5px 14px;cursor:pointer;border:1px solid var(--line);background:var(--surface);color:var(--ink)}
+.tabs button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.tabs button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.tabs .n{font-variant-numeric:tabular-nums;opacity:.8;margin-left:5px}
+section.ent{display:flex;flex-direction:column;gap:14px;scroll-margin-top:64px}
+.sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.sec-head span{color:var(--muted);font-size:.9rem}
+.grp{display:flex;flex-direction:column;gap:10px}
+.grp-h{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.pill{font-size:.74rem;font-weight:600;border-radius:999px;padding:2px 10px;white-space:nowrap}
+.pill.ask{color:var(--ask);background:var(--ask-soft)}
+.pill.read{color:var(--rec);background:var(--rec-soft)}
+.pill.work{color:var(--work);background:var(--work-soft)}
+.pill.np{color:var(--np);background:var(--np-soft)}
+.pill.gate{color:var(--gate);background:var(--gate-soft)}
+.card{background:var(--surface);border:1px solid var(--line);border-left-width:4px;border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:9px}
+.card.ask{border-left-color:var(--ask)} .card.read{border-left-color:var(--rec)} .card.work{border-left-color:var(--work)} .card.np{border-left-color:var(--np)} .card.gate{border-left-color:var(--gate)}
+.card-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.qid{font-family:var(--font-mono);font-weight:500;color:var(--accent);font-size:.9rem}
+.ctx{color:var(--muted);max-width:70ch}
+.choices{display:flex;flex-direction:column;gap:6px}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.choice.isrec{border-color:var(--rec);background:var(--rec-soft)}
+.choice .k{font-family:var(--font-mono);font-weight:500;min-width:1.2em}
+.choice .t{display:flex;flex-direction:column;gap:2px}
+.choice .f{color:var(--muted);font-size:.9rem}
+.tag{font-size:.72rem;font-weight:600;color:var(--rec);background:var(--rec-soft);border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.isrec .tag{background:var(--surface)}
+.meta{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:.9rem;margin:0}
+.meta dt{color:var(--muted)}
+.meta dd{margin:0;overflow-wrap:anywhere}
+.src{font-size:.82rem;color:var(--muted)}
+.src b{font-weight:500}
+.tblwrap{overflow-x:auto;border:1px solid var(--line);border-radius:8px}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:.86rem}
+th,td{text-align:left;vertical-align:top;padding:6px 8px;border-bottom:1px solid var(--line)}
+th{background:var(--accent-soft);font-weight:600}
+tr:last-child td{border-bottom:0}
+.map{color:var(--accent);font-weight:600}.nomap{color:var(--muted);font-weight:600}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:3px}
+details{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+details summary{cursor:pointer;font-weight:600}
+details summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+details dl{margin-top:10px}
+.empty{color:var(--muted);font-size:.9rem}
+.choice{cursor:pointer}.choice input{margin-top:4px;accent-color:var(--accent)}
+.choice:has(input:checked){border-color:var(--accent)}
+.choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.free{display:flex;flex-direction:column;gap:4px;font-size:.88rem;color:var(--muted)}
+.free textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:3.4em;width:100%;resize:vertical}
+.free textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.cbtn{font:inherit;font-weight:500;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--surface)}
+.cbtn:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.foot{color:var(--muted);font-size:.85rem;border-top:1px solid var(--line);padding-top:12px}
+.steps{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 16px;display:flex;flex-direction:column;gap:6px}
+.steps ol{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:2px;font-size:.92rem}
+.pill.act{color:var(--ask);background:var(--ask-soft)}.pill.built{color:var(--work);background:var(--work-soft)}.pill.carry{color:var(--gate);background:var(--gate-soft)}
+.card.act{border-left-color:var(--ask)}.card.built{border-left-color:var(--work)}.card.carry{border-left-color:var(--gate)}
+.done{display:flex;gap:8px;align-items:center;font-weight:500;cursor:pointer}.done input{accent-color:var(--accent);width:18px;height:18px}
+.done:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+@media (max-width:480px){.meta{grid-template-columns:1fr}.meta dt{margin-top:4px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <h1>UCA Open Items 12/11</h1>
+    <p class="lede">United Care ABA integration (HubSpot to Azure Functions to CentralReach), state in orchestrator chat 10 (12/11), after step 1b and your answers, the employee_id write-back build and the label re-check. One page for every open item, split by Case, BCBA, BT/RBT, BCBA + BT/RBT and Shared: the questions for you, actions only you can do, items still NOT PROVEN, and work built but not yet independently re-checked. Settled items sit in a collapsed list per entity. Anything unchecked says NOT PROVEN.</p>
+  </header>
+  <p class="lede" id="waiting" style="font-weight:600"></p>
+  <p class="lede" id="summary"></p>
+  <div class="tiles" id="tiles" aria-label="Counts per entity"></div>
+  <nav class="steps" aria-label="Next steps"><h4>Next steps, in order (chat 9 plan)</h4><ol id="steps"></ol></nav>
+  <aside class="steps" aria-label="Settled in chat 10"><h4>Settled in chat 10</h4><ul id="facts"></ul></aside>
+  <div class="notebar" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center"><button type="button" id="copyall" class="cbtn">Copy answers</button><span id="copied" class="src"></span></div>
+  <nav class="tabs" id="tabs" aria-label="Entity filter"></nav>
+  <main id="main" style="display:flex;flex-direction:column;gap:30px"></main>
+  <p class="foot">Usage at the end of chat 8 (not refreshed): weekly all models 30%, weekly Fable 45%, resets 12/15 14:00 UTC. Sources: the chat 8 state file, the questions page 12/11 (<code>follow-up-questions-2026-12-11.html</code>), the coverage-fixes note and your answers of 12/11. Test counts (npm test 1987, sandbox scripts 119) are worker figures, not re-run; both are re-run before the commit.</p>
+</div>
+<script>
+const ENTITIES=[
+ {id:"case",name:"Case",sub:"CentralReach client labels and values"},
+ {id:"bcba",name:"BCBA",sub:"CentralReach employee record, BCBA"},
+ {id:"btrbt",name:"BT/RBT",sub:"CentralReach employee record, BT/RBT"},
+ {id:"both",name:"BCBA + BT/RBT",sub:"One card for both employee types"},
+ {id:"shared",name:"Shared",sub:"Applies to all three, the Docs, the deploy and the test run"}
+];
+const VIEWS=["all","case","bcba","btrbt","both","shared"];
+const GROUPS=[
+ {id:"ask",label:"Questions for you",cls:"ask"},
+ {id:"act",label:"Actions only you can do",cls:"act"},
+ {id:"np",label:"NOT PROVEN (carried)",cls:"np"},
+ {id:"built",label:"Built, waiting on independent re-check",cls:"built"},
+ {id:"carry",label:"Carried from 12/09: run-time steps",cls:"carry"},
+ {id:"chk",label:"Status 12/11: checks and builds done",cls:"built"}
+];
+const STEPS=["Answer the open questions below (QN, QU to QZ, QAA, QAB), or bring them to the matrix chat. QE to QT and ACT-1 to ACT-6 are answered.",
+ "Done in this chat: the employee_id write-back build (independent review APPROVE), the pruning (removals are on the Shared tab), and the label + staffing_status re-check (Case 26 of 26, BCBA 25 of 26, BT/RBT 24 of 24 agree; no code change).",
+ "Matrix update (chat 10): the test-plan gaps from the label check, the answers to the open questions, the pruning follow-ups, and the independent re-check of the chat 8 builds and coverage must-fixes.",
+ "Publish the full test matrix as a review artifact for you.",
+ "Re-run the test counts (npm test, sandbox script tests, check:requirements).",
+ "Commit, push, deploy, backup poller on: each one only on your word at that step.",
+ "New testing chat: the sandbox RUN, NY-W first. Unchecked items stay NOT PROVEN."
+];
+/* card: e g id title text [choices:[k,text,follows]] rec why rows:[[label,value]] src */
+const CARDS=[
+{e:"case",g:"np",id:"NP-C1",title:"Starting 97153 Services: does the option still exist, and what does Stage Detail set per stage?",
+ text:"The 12/09 sandbox read names 3 of the 10 staffing_status options. The 12/11 read was refused. Proven by: a GET of the property and of the Stage Detail workflow, at the independent re-check or from you.",
+ src:"state file, NOT PROVEN; coverage-fixes-2026-12-11.md"},,
+{e:"case",g:"np",id:"NP-C2",title:"Contact location to the Case's calculated location",
+ text:"Not read. Proven by: a sandbox read of the calculated property, at the RUN.",
+ src:"state file, NOT PROVEN (12/09 list)"},,
+{e:"case",g:"built",id:"BI-C1",title:"Pending 97151 Services (1156742) sent again; Starting 97153 never sent",
+ text:"Built. Opus review: APPROVE WITH FIXES; fixes built. 1156744 and 1156745 are removable only. Waiting on the independent re-check.",
+ src:"pending-97151-build-2026-12-11.md, pending-97151-review-2026-12-11.md"},,
+{e:"case",g:"built",id:"BI-C2",title:"Coverage fixes: cleanup update leg, Starting 97153 conditional leg",
+ text:"Built (Opus), not independently re-checked. Cleanup 1332962645 update leg added to E12-LINKED. Starting 97153 Services is a conditional live leg at E7.2c moves 7 and 9. Written exceptions added for Case phi_date_of_birth at create and sweep-alone backup create.",
+ src:"coverage-fixes-2026-12-11.md items 3, 4, exceptions"},,
+{e:"case",g:"built",id:"BI-C3",title:"Q8, Case part: skip a bad field and warn",
+ text:"Built; the five should-fixes were re-checked (APPROVE WITH FIXES) and the follow-ups built. Live proof is in the RUN.",
+ src:"q8-should-fixes-2026-12-11.md, q8-should-fixes-recheck-2026-12-11.md"},,
+{e:"case",g:"chk",id:"LC-C",title:"Label check 12/11: Case",
+ text:"Checker: 26 rules; code matches the Doc on 26, Doc matches the workbook on 26 (8 rest on a recorded answer from you). Reviewer: AGREE on 26 of 26. No code change needed. The test-plan gaps (4 mismatches, 7 rules with no scripted plan step) go to the matrix chat.",
+ src:"label-check-case-2026-12-11.md; label-review-case-2026-12-11.md"},,
+{e:"both",g:"ask",id:"QN",title:"BCBA + BT/RBT: Hired / Paused / Terminated / Resigned stage rows",
+ text:"Your trigger file has no rows for BCBA Hired, Paused, Resigned and Terminated or BT/RBT Terminated and Resigned. The plan has manual stage-change rows (X01-1, U-28, U-35, OBJ-021, E7.1 c) that prove 'a linked employee keeps syncing in any stage and is never deactivated'. With Danny item 4 (QU to QZ) the rule may change: QY a keeps it. Question: keep them?",
+ choices:[["a","Keep the manual rows as requirement rows.","They prove a written requirement; no change."],["b","Drop them because they are not in your file.","That requirement then has no live test."]],rec:"a",
+ rows:[["When to answer","Answer now or in the matrix chat"],["Recommendation","a. The requirement is in the Doc."]],
+ src:"stage-walk-triggers-2026-12-11.md section 7 question 9 and section 4"},,
+{e:"bcba",g:"np",id:"NP-B2",title:"G0-18 gender value for the Q8-OPT live leg",
+ text:"The Q8-OPT live leg (E3.8) is held until G0-18 gives the bcbaGender value. Proven by: the G0-18 read at the RUN.",
+ src:"coverage-fixes-2026-12-11.md; pruning-2026-12-11.md section (3)"},,
+{e:"bcba",g:"built",id:"BI-B1",title:"Q8-OPT-B: create with an unreadable optional value (new step E3.8)",
+ text:"Built live leg: hand-made BCBA, gender then Send to Onboarding, expects success with a skip sentence. Adds one CentralReach employee. Held until G0-18. Not independently re-checked.",
+ src:"coverage-fixes-2026-12-11.md item 6b"},,
+{e:"bcba",g:"built",id:"BI-B3",title:"BL6-U2 (NJ / Aetna-CO) and B13 fields",
+ text:"BL6-U2 rewritten as a by-hand leg at E4.4 on the NJ-W BCBA. Script check B13 now expects all four Meta fields blank. Row Q8-4b-U named and no longer held. Written exception Q8-READFAIL for CR_EMPLOYEE_READ_FAILED live. Not independently re-checked.",
+ src:"coverage-fixes-2026-12-11.md items 7, 10, 11, 6c"},,
+{e:"bcba",g:"chk",id:"LC-B",title:"Label check 12/11: BCBA",
+ text:"Checker: 26 rules; code matches the Doc and workbook on 26. Reviewer: AGREE on 25 of 26. The one disagreement is on the basis of rule 22 only (a hand-added label kept on a BCBA): the rule and the code are right, but your D3 answer covers payor tags only. No code change needed. The test-plan gaps (3 rules covered by hand only, 3 missing, 7 matrix rows) go to the matrix chat.",
+ src:"label-check-bcba-2026-12-11.md; label-review-bcba-2026-12-11.md"},,
+{e:"btrbt",g:"built",id:"BI-T1",title:"Q8-4b-T: BT/RBT create with an unreadable email (before E3.3)",
+ text:"Built: hand-made BT/RBT, expects the error Unreadable value: email and no CentralReach create. Not independently re-checked.",
+ src:"coverage-fixes-2026-12-11.md item 6a"},,
+{e:"btrbt",g:"built",id:"BI-T2",title:"TL3 U1c / U1d: BT/RBT type blank, then BT to RBT",
+ text:"Built into E12-LINKED on NJ-W BT/RBT 1: baseline read, type blank, BT to RBT (warning unmapped_bt_rbt_type), read, restore. Not independently re-checked.",
+ src:"coverage-fixes-2026-12-11.md item 5"},,
+{e:"btrbt",g:"chk",id:"LC-T",title:"Label check 12/11: BT/RBT",
+ text:"Checker: 24 rules; code matches the Doc and workbook on 24. Reviewer: AGREE on 24 of 24 (2 citation corrections, none changes a verdict). No code change needed. The test-plan gap (rule L08, New Mexico or Virginia on a BT/RBT; 4 matrix rows needed plus 2 optional) goes to the matrix chat.",
+ src:"label-check-btrbt-2026-12-11.md; label-review-btrbt-2026-12-11.md"},,
+{e:"shared",g:"np",id:"NP-S2",title:"CR_EMPLOYEE_READ_FAILED live; CentralReach read of Q8 paired values",
+ text:"CR_EMPLOYEE_READ_FAILED is a written exception (needs a CentralReach answer without a key; no hand change may stage it). The Q8 paired values are read by hand in CentralReach. Proven by: the RUN for the second; stays an exception for the first.",
+ src:"state file, NOT PROVEN"},,
+{e:"shared",g:"np",id:"NP-S4",title:"Live employee read returning all 12 keys; CentralReach accepting null optional fields on create",
+ text:"Neither is proven live. Proven by: the RUN, create legs and the first employee read.",
+ src:"state file, NOT PROVEN (12/09 list)"},,
+{e:"shared",g:"np",id:"NP-S7",title:"Waiting on United Care: Q-025 (Workday ID) and Q-029 question 2",
+ text:"Both stay open with United Care. Carried from the 12/09 page; not restated in the chat 8 state file. The Doc changed after the saved copy, so re-read it before any edit.",
+ src:"open items page 12/09 OI-S6, OI-S8"},,
+{e:"shared",g:"built",id:"BI-S1",title:"Trigger removal: the code holds no employee create trigger",
+ text:"Built. Create happens only when the workflow ticks centralreach_creates_only. Opus high review: APPROVE WITH FIXES; code checks all PASS.",
+ src:"trigger-removal-build-2026-12-11.md; review-trigger-stagewalk-token-2026-12-11.md A"},,
+{e:"shared",g:"built",id:"BI-S2",title:"Stage-walk and plan-test fixes",
+ text:"Re-check: APPROVE WITH FIXES. stage-walk.mjs:42 does not walk the ten new stages, so the operator walks them by hand. Q3 is answered: every field and label requirement is tested live against the code to be deployed; the matrix chat adds the eight-stage walk.",
+ src:"review-trigger-stagewalk-token-2026-12-11.md B; pruning-2026-12-11.md section (3)"},,
+{e:"shared",g:"built",id:"BI-S3",title:"Token guard round 2",
+ text:"APPROVE, READY for --live. Status only.",
+ src:"review-trigger-stagewalk-token-2026-12-11.md C"},,
+{e:"shared",g:"built",id:"BI-S4",title:"Q8 should-fixes and the email-hold lift",
+ text:"Five should-fixes built, Opus re-check APPROVE WITH FIXES, follow-ups built. MALFORMED_EMAIL_HOLD is lifted.",
+ src:"q8-should-fixes-recheck-2026-12-11.md; email-hold-and-doc-pointer-2026-12-11.md"},,
+{e:"shared",g:"built",id:"BI-S5",title:"Matrix and run sheets: updated, coverage must-fixes applied, not re-checked",
+ text:"Matrix and run sheets updated for six change areas (E2E run sheet Revision 6). The independent coverage check said COVERAGE INCOMPLETE with 11 must-fix; must-fixes 1, 3 to 7 and 9 to 11 are built and two exception lines written. E3-REENROL removed. New hand-made records Q8-4b-T, Q8-OPT-B. Must-fixes 2 and 8 are closed by Q1 and Q2 (LV-28, LV-12 removed by the 12/11 pruning, with X04-2-B). Step count 72 to 73 to 69 (R6-9); the pruning review removes E6.3 (X07a-9) too, which makes it 68. Not independently re-checked; the HubSpot sandbox read for it was refused (0 calls).",
+ src:"matrix-update-2026-12-11.md; matrix-coverage-check-2026-12-11.md; coverage-fixes-2026-12-11.md; pruning-review-2026-12-11.md check 3 and check 7"},,
+{e:"shared",g:"built",id:"BI-S6",title:"Tracker: 12 items added",
+ text:"Living tracker updated (version 1796993524-43b4). Status only.",
+ src:"doc-tracker-update-2026-12-11.md"},,
+{e:"shared",g:"chk",id:"BI-S7",title:"employee_id write-back (QA a) built, independent review APPROVE; Doc note D-2026-12-11-08 added",
+ text:"Built for BCBA and BT/RBT: the CentralReach ContactId is written into employee_id after every successful create, on an update only if blank, never over a different value (warning, no values). Review: APPROVE, 2002 of 2002 tests pass; live sandbox behaviour is NOT PROVEN until the RUN. The review's flag about a different typed value is question QE. Dated notes added to the Requirements Doc (BCBA and BT/RBT tabs) and the Changelog, read back as text; how they render in the Docs UI is NOT PROVEN.",
+ src:"employee-id-writeback-build-2026-12-11.md; employee-id-writeback-review-2026-12-11.md; doc-note-employee-id-2026-12-11.md"},,
+{e:"shared",g:"carry",id:"CR-S1",title:"Operator exceptions and the deactivated-owner row for the RUN",
+ text:"From 12/09: 9 operator exceptions (run-time instructions, none asks for a file change; exceptions 3, 4 and 8 of matrix-integration-recheck-2026-12-09.md were removed with LV-12 and the LV-09 untick); the deactivated-owner row (you deactivate owner 53599323 during the run); the stage-walk Ctrl-C exception (the operator restores the stage by hand). Some of the 9 touch rows the Revision 6 run sheet has since changed; they are re-read when the answers are applied. Each needs you at that step.",
+ src:"open items page 12/09 OI-S18, OI-B5, OI-S9; pruning-2026-12-11.md section (3)"},
+{"e": "both", "g": "ask", "id": "QU", "title": "BCBA + BT/RBT: when does a placeholder employee become Active?", "text": "Danny item 4 is a new rule: a placeholder employee stays Inactive in CentralReach until there is a confirmed start date. CentralReach creates every employee as Active, so we would set Inactive after the create and Active later. Question: what makes the employee Active?", "choices": [["a", "As soon as the start date is FILLED in HubSpot (BCBA bcba_informed_start_date; BT/RBT final_confirmed_start_date_1 or _2).", "Simple; no daily check. Matches how the sync already reacts to field edits."], ["b", "Only when the start date is REACHED (needs a daily check).", "A new daily job; a filled future date keeps the employee Inactive."], ["c", "Both: the date is filled AND reached.", "Same daily job as b, plus the filled check."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "danny-item4-generic-inactive-2026-12-11.md"},
+{"e": "both", "g": "ask", "id": "QV", "title": "BT/RBT: which start date counts?", "text": "BT/RBT records have two confirmed start date fields, final_confirmed_start_date_1 and final_confirmed_start_date_2. Sara's final choice of fields for sandbox and production is still pending. Question: which one makes the employee Active?", "choices": [["a", "EITHER date 1 or date 2 filled.", "Active as soon as any confirmed start date exists."], ["b", "Date 1 only.", "Date 2 is ignored."], ["c", "Both dates must be filled.", "Slower to turn Active."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "danny-item4-generic-inactive-2026-12-11.md"},
+{"e": "both", "g": "ask", "id": "QW", "title": "BCBA + BT/RBT: how do we create an Inactive employee?", "text": "CentralReach has no Inactive flag on create. A Generic record would refuse all 9 employee-only fields we send (including the Workday ID, 148668). Question: which way do we get an Inactive employee?", "choices": [["a", "Create it as an Employee, then set Inactive right after.", "Every field is accepted; one extra call per create."], ["b", "Create it as Generic and convert later.", "Keeping the same ContactId is NOT PROVEN, and the employee-only fields are refused."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "danny-item4-generic-inactive-2026-12-11.md"},
+{"e": "both", "g": "ask", "id": "QX", "title": "BCBA + BT/RBT: the start date is already filled when the create runs", "text": "If the start date is already in HubSpot when the employee is created, the employee should be Active at once. Question: do we still go through Inactive?", "choices": [["a", "Leave it Active; no Inactive step.", "Fewest calls; the common case needs no switch."], ["b", "Still set Inactive, then Active.", "Two extra calls with no visible gain."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "danny-item4-generic-inactive-2026-12-11.md"},
+{"e": "both", "g": "ask", "id": "QY", "title": "BCBA + BT/RBT: after becoming Active, the date is cleared or the employee is Terminated / Resigned", "text": "Today the integration never deactivates a linked employee. Question: does the new rule change that?", "choices": [["a", "Leave it Active; the integration never deactivates (keeps today's rule).", "No new code path; QN a stays valid."], ["b", "Set Inactive again.", "A new deactivation path that conflicts with the Terminated / Resigned stage rows."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "danny-item4-generic-inactive-2026-12-11.md"},
+{"e": "both", "g": "ask", "id": "QZ", "title": "BCBA + BT/RBT: how do we prove the Inactive / Active switch works?", "text": "The switch uses PUT /contacts/employee/{ContactId} with IsActive. The JSON body form is NOT PROVEN (the spec lists form data). Question: where is it proven?", "choices": [["a", "In the end-to-end run, on brand-new test records.", "No extra write now; matches the rule of new test records only."], ["b", "One write now on a test employee.", "A CentralReach write: needs your explicit yes."], ["c", "You check by hand in CentralReach.", "No agent write; you do the check."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "danny-item4-generic-inactive-2026-12-11.md"},
+{"e": "case", "g": "ask", "id": "QAA", "title": "Case: no staffing label on Paused / Disqualified / Discharged / Closed Lost", "text": "The workflow blanks staffing_status on these four stages, but a sync that runs before the blanking could briefly send the old staffing label on Paused or Discharged. Question: add a guard?", "choices": [["a", "Small code guard: never send a staffing label on those four stages (caseStageLabels.mjs:112-121, :146).", "Opus builder plus Fable review; a unit test; the matrix reads the labels."], ["b", "No code change; the matrix reads labels after the wait.", "A brief wrong label stays possible in a race."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "step1b-code-read-2026-12-11.md"},
+{"e": "case", "g": "ask", "id": "QAB", "title": "Case: Restaffing - Service Ready w/Start Date (1438735105)", "text": "No scripted stage move holds here: the stage only stays if confirmed_start_date is set, and setting it fires the Zapier workflow 1925723833 (you said no outside integrations). Question: how do we cover this stage?", "choices": [["a", "Mark this one stage unit-only; the other seven no-label stages prove the same code live.", "No sandbox change; one written exception."], ["b", "Set confirmed_start_date anyway and accept that the Zapier workflow fires in the sandbox.", "Full live proof; goes against your no-Zapier answer."], ["c", "You switch workflow 1925723833 off in the sandbox for the run.", "Full live proof; one sandbox change by you."]], "rec": "a", "rows": [["When to answer", "Answer now or in the matrix chat"]], "src": "stage-walk-plan-chat10-2026-12-11.md"}
+];
+const ANSWERED=[["case", "QG", "Case walk: how it reaches Intake Complete to Ongoing", "Script updates every stage a workflow does not move, through the HubSpot API; no hand steps."], ["case", "QH", "Case walk: the Zapier email", "No hand steps; Zapier and any automation outside HubSpot are not used or tested."], ["case", "QI", "Case walk: which Service Ready route", "a: Route A (workflow 1925725488)."], ["case", "QJ", "Case walk: six Restaffing stages with no label", "Script updates the stages by API; no hand steps."], ["case", "QK", "Case walk: Initial Assessment stage", "Same: script updates the stage by API."], ["case", "QL", "Case: step E7.2b", "a: keep E7.2b as its own step."], ["case", "QM", "Disqualified / Closed Lost staffing leg", "staffing_status is blank on Paused, Disqualified, Discharged, Closed Lost and Cleanup; no staffing label sent there."], ["case", "QO", "Walk Case and case_status", "The walk Case is created with case_status Active."], ["case", "QP", "stage-walk.mjs change", "Yes: the script does every move by API (done with the matrix in chat 11)."], ["case", "QR", "Labels 1156744 and 1156745", "Not needed; already marked in the requirements."], ["both", "QE", "A wrong number typed into employee_id", "The employee ID is never sent to CentralReach; the CentralReach ContactId only fills HubSpot employee_id. No change, no row."], ["both", "QF", "Create workflows still on send_to_credentialing", "Already handled; marked complete."], ["both", "QQ", "Negative test records picked up again by the backup poller", "Answered from the Requirements Doc and workbook: retry rule stays, no code change; each negative record is archived right after its check (script change in chat 11)."], ["both", "QS", "An ID typed into employee_id during a create run", "Same as QE; no typed-ID test."], ["both", "QT", "New Mexico / Virginia held-label check", "Not tested; the rows are removed."], ["case", "ACT-3", "Restore workbook cell A21", "Done."], ["case", "ACT-4", "Move the sync report date range", "Done."], ["btrbt", "ACT-1", "Deactivate CentralReach test employee 5419051", "Done."], ["shared", "ACT-2", "Deactivate CentralReach test employee 5419036", "Done."], ["shared", "ACT-6", "Send the reply to Danny", "Done. The decision on whether they read the Workday ID from the payroll ID is still pending (Danny / Sara)."]];
+const FACTS=["Danny item 5 passes: updates find the CentralReach employee by the HubSpot employee_id (or the saved link). A manual External System ID swap neither breaks the link nor makes a duplicate.", "employee_id is never a CentralReach field; it is only a URL target. Nothing sends it as data.", "Staffing labels: nothing is sent while staffing_status is blank. The Stage Detail workflow blanks it on Paused, Disqualified, Discharged and Closed Lost (read from the definition; live NOT PROVEN).", "Sandbox create workflows still start on send_to_credentialing = Yes, so new test records get send_to_onboarding = true AND send_to_credentialing = Yes.", "case_status Active is stored as Warm (Inactive is Cold). Workflow 1925703301 rewrites it on every stage move.", "Script changes for the API stage moves: 53 changes listed, made in chat 11.", "Retry rule (Changelog / Config Doc): temporary failures retry 5 times then dead-letter; an error is not retried and waits for the daily sweep. The code matches.", "Cutover list: the production create workflows are not built yet and must not pick up existing records; whether payroll reads the Workday ID field is pending Danny / Sara."];
+const CLOSED={
+ case:[
+  ["ACT-5 removed (12/11 pruning review)","No Doc line names dashboard 24708084; BR15 is read on the three sync reports (ACT-4)."],
+  ["NP-C3 removed (12/11 pruning)","Duplicate of ACT-5, which was removed too."],
+  ["NP-C4 removed (12/11 pruning)","34 linked clients returned 404: a production data finding, no requirement the sandbox run proves (the 404-on-lookup behaviour is unit tests only). Re-add at go-live planning if wanted."],
+  ["NP-C5 removed (12/11 pruning)","Status neither Warm nor Cold, new Case for a returning client: no Doc requirement (production has two status options). Re-add at go-live planning if wanted."],
+  ["Q3 eight stages (ANSWERED)","Every field and label requirement is tested live against the code to be deployed."],
+  ["Q4 blank case_status at create (ANSWERED)","Every field and label requirement is tested live against the code to be deployed."],
+  ["C1, C2, C3","The Case main-label table at c121de9 stands; the chat-5 table stays withdrawn."],
+  ["Ten-stage rule","Answered (Z2 to Z4): eight stages get the main label by case_status plus the staffing label from staffing_status; Disqualified and Closed Lost get In-Active Client only; none of the Questions-tab labels."],
+  ["Pending 97151 / Starting 97153","Pending 97151 Services is sent again; Starting 97153 Services no longer exists (Z4 answer 2 b)."],
+  ["No client-side labels","No funding, Clinic, billing hold, payor or hand-added labels on the client."],
+  ["Three tiers, cutover rule, first-run list","Settled; the first-run list stays held until existing records are switched on."],
+  ["Clinical label","Settled."]
+ ],
+ bcba:[
+  ["QA ANSWERED 12/11","a: write the CentralReach ContactId into employee_id after every successful create; on an update only if blank; never overwrite a different value (warning). Built; see BI-S7."],
+  ["NP-B1 removed (12/11 pruning)","Duplicate of the closed D3 item (no payer tags are added; no live payor step)."],
+  ["NP-B3 removed (12/11 pruning)","Cutover counts of existing BCBAs and lost labels: a production cutover count, not a sandbox requirement test; the cutover rule is closed. Re-add at go-live planning if wanted."],
+  ["BI-B2 removed (12/11 pruning)","X04-2-B removed by the pruning (a ticking test; the code reads no employee trigger)."],
+  ["BCBA label table","Settled; no label change."],
+  ["BCBA row 13 arrow","Settled."],
+  ["D3","No payer tags are added; no live payor step."],
+  ["Clinical label","Settled."]
+ ],
+ btrbt:[
+  ["NP-T1 removed (12/11 pruning)","Cutover counts of existing BT/RBTs: a production cutover count, not a sandbox requirement test; the cutover rule is closed. Re-add at go-live planning if wanted."],
+  ["BT/RBT label table","Settled; no open BT/RBT-only label question."],
+  ["S2","BT/RBT header label row 1131825 goes into the Doc; done."]
+ ],
+ shared:[
+  ["QA to QD ANSWERED 12/11","QA a (employee_id write-back, see BI-S7). QB a (pruned 12/11; removals listed below and in the Removed list). QC a (dated note on the BCBA and BT/RBT tabs plus Changelog entry D-2026-12-11-08, read back). QD: label + staffing_status re-check done in this chat by a team of checkers and reviewers (see the Label check 12/11 cards); matrix update in chat 10; testing after."],
+  ["NP-S1 removed (12/11 pruning)","Duplicate of the closed item Sandbox create workflows re-pointed (AA4); preflight G0-5 / G0-5b read the workflow definitions. The 12/11 read behind it is now question QF."],
+  ["NP-S3 removed (12/11 pruning)","Production gate values are a go-live step, not a sandbox test; the deployed-commit half is stale (SU-1 / E0.1 check the deployed build)."],
+  ["NP-S5 removed (12/11 pruning)","No requirement; E7.2c already waits until no new run for 3 minutes after each move."],
+  ["NP-S6 removed (12/11 pruning)","How a Doc note renders in the Docs UI is not a requirement."],
+  ["Q1 stop rule (ANSWERED)","Leave this: ticking send_to_onboarding is the commitment; no untick test."],
+  ["Q2 LV-12 (ANSWERED)","External System ID can be updated by hand in CentralReach; not an API test."],
+  ["Q5 TRG-1211 (ANSWERED)","No tick / untick tests; the HubSpot workflows handle the box."],
+  ["D1, S2, Q-066","Your word given; Q-060, Q-035 and Q-066 removed from the Open questions table with full text kept in the change log."],
+  ["Q8-1 to Q8-4","Skipped field keeps status success with a sentence; a bad required value fails the create; live proof design set."],
+  ["Stamp workflows, no MAPPING_VERSION bump","Existing records are not enrolled; no MAPPING_VERSION bump."],
+  ["Sandbox create workflows re-pointed","To send_to_onboarding = true, marked complete by you (AA4)."],
+  ["MALFORMED_EMAIL_HOLD","Lifted; it was only an approval hold."],
+  ["Create trigger","Decided by the HubSpot workflows, not the code (Z3); code check removed."],
+  ["External System ID after create","Tested 12/11: five PUTs on test employee 5419051 all refused with 400. The ID sent at create is permanent; payroll reads the Workday ID field (148668). Danny reply is ACT-6."],
+  ["12/09 readings S1 to S4","Replaced by your later answers: the final label check (AA6), the ten-stage answers, the cutover rule."]
+ ]
+};
+const REMOVED=[["TRG-1211", "Q5: no tick or untick tests. Offline-only row; unit tests stay."], ["LV-28", "Q1: ticking send_to_onboarding is the commitment; nothing tests stopping a create. Unit test [G17] stays."], ["LV-12 (a), (b)", "Q2: the External System ID can be changed by hand; the API cannot change it (12/11). Recorded as row EXTID-PERM; unit tests stay."], ["X04-2, X04-2b, X04-2c, X04-2-B", "A ticking test (old trigger alone / NA). The code reads no employee trigger; the HubSpot workflows decide."], ["G-3, G-8", "Needed a hand tick of centralreach_updates_only on an unlinked record. Unit tests stay."], ["X02-3 (its own legs)", "The gate: create leg was the hand tick; the hand-made Case X02-3 is kept for E6.3 until E6.3 goes (next line)."], ["E6.3 / X07a-9 (pruning review)", "A hand tick of the creates box to make a state the workflow never makes. Goes with record X02-3, push E6-ENY, CASE-205 to offline-only; steps 69 to 68."], ["G-2 (E2E skip leg), G-7", "You untick the updates box on LV-32b. The positive path stays in G-6 and every update."], ["U-45 (b) race leg", "The one sandbox_test_field untick; U-45 (a) and the sweep half are kept."], ["U-23: send_to_onboarding blank", "A blank-the-trigger edit; the row keeps its gender_new update."], ["U-38: send_to_onboarding clear; BR12 back to true", "A clear-the-trigger edit; U-38 keeps its home_apt update."], ["LV-09 creates-box untick / tick", "LV-09 now clears client_id_number and the link in one edit; E12-UNLINK is 2 parts."], ["Stop rule 2 (as worded)", "Q1: clearing the trigger does not stop an employee create. Rewritten in R6-9, not deleted."], ["Ledger: 10 lines COVERED to OFFLINE-ONLY", "Their only live leg was a removed row (CASE-166 stays COVERED, per the review)."]];
+const SKEY="uca-open-items-2026-12-11";
+let st={picks:{},notes:{},done:{}};
+try{const o=JSON.parse(localStorage.getItem(SKEY)||"{}");if(o&&o.picks&&o.notes)st={picks:o.picks,notes:o.notes,done:o.done||{}}}catch(e){}
+function saveSt(){try{localStorage.setItem(SKEY,JSON.stringify(st))}catch(e){}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let current=(location.hash||"").replace("#","");
+if(!VIEWS.includes(current))current="all";
+function count(eid,gid){return CARDS.filter(c=>c.e===eid&&c.g===gid).length}
+function tiles(){
+  document.getElementById("tiles").innerHTML=ENTITIES.map(e=>{
+    const rows=GROUPS.map(g=>`<li><span>${esc(g.label.replace("Carried from 12/09: run-time steps","Run-time steps").replace("Built, waiting on independent re-check","Awaiting re-check").replace("Status 12/11: checks and builds done","Status 12/11").replace("Actions only you can do","Actions for you"))}</span><b>${count(e.id,g.id)}</b></li>`).join("");
+    return `<div class="tile"><h3><span>${e.name}</span></h3><ul>${rows}</ul></div>`;
+  }).join("");
+}
+function tabs(){
+  const items=[{id:"all",name:"All",n:CARDS.length}].concat(ENTITIES.map(e=>({id:e.id,name:e.name,n:CARDS.filter(c=>c.e===e.id).length})));
+  document.getElementById("tabs").innerHTML=items.map(i=>`<button type="button" data-t="${i.id}" aria-pressed="${i.id===current}">${i.name}<span class="n">${i.n}</span></button>`).join("");
+}
+function card(c){
+  const grp=GROUPS.find(g=>g.id===c.g);
+  let h=`<article class="card ${grp.cls}" id="${c.id.toLowerCase()}"><div class="card-top"><span class="qid">${c.id}</span><h3>${esc(c.title)}</h3></div><p class="ctx">${esc(c.text)}</p>`;
+  if(c.choices)h+=`<div class="choices">`+c.choices.map(([k,t,f])=>`<label class="choice${c.rec===k?" isrec":""}"><input type="radio" name="p-${c.id}" value="${esc(k)}" data-q="${c.id}"${st.picks[c.id]===k?" checked":""}><span class="k">${esc(k)}</span><span class="t"><span>${esc(t)}${c.rec===k?'<span class="tag">(recommended)</span>':""}</span><span class="f">What follows: ${esc(f)}</span></span></label>`).join("")+`</div>`;
+  if(c.rows)h+=`<dl class="meta">${c.rows.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("")}</dl>`;
+  if(c.choices)h+=`<label class="free">My own answer or question (optional)<textarea data-note="${c.id}" rows="2">${esc(st.notes[c.id]||"")}</textarea></label>`;
+  if(c.g==="act")h+=`<label class="done"><input type="checkbox" data-done="${c.id}"${st.done[c.id]?" checked":""}> Done</label><label class="free">Note (optional)<textarea data-note="${c.id}" rows="2">${esc(st.notes[c.id]||"")}</textarea></label>`;
+  if(c.src)h+=`<p class="src"><b>Source:</b> ${esc(c.src)}</p>`;
+  return h+`</article>`;
+}
+function summary(){
+  document.getElementById("waiting").textContent="Summary: "+CARDS.filter(c=>c.g==="ask").length+" questions waiting on you";
+  const n=g=>CARDS.filter(c=>c.g===g).length;
+  const closed=Object.values(CLOSED).reduce((a,b)=>a+b.length,0);
+  document.getElementById("summary").textContent=CARDS.length+" open items: "+n("ask")+" questions for you, "+n("act")+" actions only you can do, "+n("np")+" NOT PROVEN, "+n("built")+" built and waiting on an independent re-check, "+n("carry")+" carried run-time steps, "+n("chk")+" status cards (label check, write-back build). "+closed+" items closed since 12/09 and "+ANSWERED.length+" answered on 12/11 are in the collapsed lists.";
+}
+function answersText(){
+  const q=CARDS.filter(c=>c.choices).map(c=>{
+    const k=st.picks[c.id],ch=k?c.choices.find(x=>x[0]===k):null,note=(st.notes[c.id]||"").trim().replace(/\s+/g," ");
+    return c.id+" | "+c.title+" | choice: "+(ch?k+". "+ch[1]:"none picked")+" | my own answer: "+(note||"none");
+  });
+  const a=CARDS.filter(c=>c.g==="act").map(c=>{
+    const note=(st.notes[c.id]||"").trim().replace(/\s+/g," ");
+    return c.id+" | "+c.title+" | done: "+(st.done[c.id]?"yes":"no")+" | note: "+(note||"none");
+  });
+  return "QUESTIONS\n"+q.join("\n")+(a.length?"\n\nACTIONS\n"+a.join("\n"):"");
+}
+function render(){
+  summary();tiles();tabs();
+  document.getElementById("facts").innerHTML=FACTS.map(f=>`<li>${esc(f)}</li>`).join("");
+  document.getElementById("steps").innerHTML=STEPS.map(s=>`<li>${esc(s)}</li>`).join("");
+  const list=current==="all"?ENTITIES:ENTITIES.filter(e=>e.id===current);
+  document.getElementById("main").innerHTML=list.map(e=>{
+    const total=CARDS.filter(c=>c.e===e.id).length;
+    const groups=GROUPS.map(g=>{
+      const cs=CARDS.filter(c=>c.e===e.id&&c.g===g.id);
+      if(!cs.length)return "";
+      return `<div class="grp"><div class="grp-h"><span class="pill ${g.cls}">${esc(g.label)}</span><span class="src">${cs.length} item${cs.length===1?"":"s"}</span></div>${cs.map(card).join("")}</div>`;
+    }).join("");
+    const closed=CLOSED[e.id]||[];
+    return `<section class="ent" id="${e.id}"><div class="sec-head"><h2>${e.name}</h2><span>${esc(e.sub)} · ${total} open item${total===1?"":"s"}</span></div>${groups}
+    <details><summary>Closed (${closed.length})</summary><dl class="meta">${closed.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("")}</dl></details>${e.id==="shared"?`<details><summary>Removed 12/11 (pruning) (${REMOVED.length})</summary><dl class="meta">${REMOVED.map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join("")}</dl></details>`:""}</section>`;
+  }).join("")+`<details><summary>Answered 12/11 (${ANSWERED.length})</summary><dl class="meta">${ANSWERED.map(([e,i,t,a])=>`<dt>${esc(i)} ${i.startsWith("ACT")?"DONE":"ANSWERED"}</dt><dd>${esc(t)}: ${esc(a)}</dd>`).join("")}</dl></details>`;
+}
+document.addEventListener("change",ev=>{const t=ev.target;if(t.matches('input[type="radio"][data-q]')){st.picks[t.dataset.q]=t.value;saveSt();}else if(t.matches('input[type="checkbox"][data-done]')){st.done[t.dataset.done]=t.checked;saveSt();}});
+document.addEventListener("input",ev=>{const t=ev.target;if(t.matches("textarea[data-note]")){st.notes[t.dataset.note]=t.value;saveSt();}});
+document.getElementById("copyall").addEventListener("click",async()=>{
+  const m=document.getElementById("copied"),txt=answersText();
+  try{await navigator.clipboard.writeText(txt);m.textContent="Copied.";}
+  catch(e){m.textContent="Copy was blocked here: select and copy the text in the box below.";let b=document.getElementById("fallback");if(!b){b=document.createElement("textarea");b.id="fallback";b.readOnly=true;b.rows=10;b.style.cssText="width:100%";document.getElementById("copied").after(b);}b.value=txt;b.select();}
+});
+document.getElementById("tabs").addEventListener("click",ev=>{
+  const b=ev.target.closest("button[data-t]");if(!b)return;
+  current=b.dataset.t;try{history.replaceState(null,"","#"+current)}catch(e){}
+  render();window.scrollTo(0,0);
+});
+window.addEventListener("hashchange",()=>{const h=location.hash.replace("#","");if(VIEWS.includes(h)){current=h;render();}});
+render();
+</script>
+</body>
+</html>

@@ -224,7 +224,9 @@ function employeeDeps(overrides = {}) {
         hubspotPortalId: "52311591"
       },
       features: { allowEmployeeCreate: true, putOnlyMode: false },
-      ttl: { successTtlSeconds: 86400, failTtlSeconds: 3600 }
+      ttl: { successTtlSeconds: 86400, failTtlSeconds: 3600 },
+      // 12/11 Zeke: the employee create signal is the workflow-ticked create gate box.
+      sync: { createGateProperty: "centralreach_creates_only" }
     }),
     createHubSpotClient: () => {},
     createCentralReachClient: () => {},
@@ -234,7 +236,15 @@ function employeeDeps(overrides = {}) {
     getState: async () => overrides.prior || null,
     getBcbaRecordById: async () => ({
       id: "2",
-      properties: { hs_object_id: "2", send_to_credentialing: "Yes", employee_id: "", ...overrides.properties }
+      // Danny item 4 (QX a): the activation property filled at create, so no Inactive step; these
+      // tests are about the CR id. BCBA: the United Care email (Zeke 12/14).
+      properties: {
+        hs_object_id: "2",
+        centralreach_creates_only: "true",
+        employee_id: "",
+        ucaba_email_address: "pat@uca.example",
+        ...overrides.properties
+      }
     }),
     buildEmployeePayload: () => ({
       employeePayload: { externalSystemId: "2", firstName: "Pat", lastName: "Morgan" },

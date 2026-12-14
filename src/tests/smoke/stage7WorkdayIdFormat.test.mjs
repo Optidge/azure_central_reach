@@ -16,7 +16,7 @@ import { HUBSPOT_EMPLOYEE_TYPES } from "../../constants/hubspot.mjs";
 import { workdayIdIsValid } from "../../lib/syncDecisions.mjs";
 import { buildEmployeePayload } from "../../mappings/employees/buildEmployeePayload.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
-import { employeeWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
+import { employeeConfig, employeeWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
 import { GATE } from "./stage3PollerFakes.mjs";
 import {
   BCBA_LINK,
@@ -72,7 +72,7 @@ function run(type, record, { logs = [], sync = {} } = {}) {
   return runEmployeeSyncWorkflow(
     { recordId: type.recordId, employeeType: type.name, source: "hubspotWorkflow" },
     {
-      ...employeeWorkflowDeps({ record, logs, config: workflowConfig({ sync }) }),
+      ...employeeWorkflowDeps({ record, logs, config: employeeConfig({ sync }) }),
       labelReadBackDelayMs: 0
     }
   );

@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UCA Follow-up Questions 12/11</title>
+<meta name="claude:search" content="Follow-up questions from the 12/11 sandbox matrix coverage check of the HubSpot to CentralReach integration, grouped by entity: Case, BCBA, BT/RBT and Shared. Each question shows the matrix rows, the choices, the recommendation and what follows. Pick a choice per question and copy the answers as one line. A decision list or question sheet.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a sticky entity bar; one card per question with choices as selectable rows. */
+:root{
+  --bg:#f4f6f7; --surface:#ffffff; --ink:#16232b; --muted:#5a6b75; --line:#d5dde2;
+  --accent:#0b6e7c; --accent-soft:#e0f1f3; --rec:#7a4b00; --rec-soft:#fbefd6;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+    --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+  --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.5}
+.wrap{max-width:820px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:1.6rem;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:1.15rem;font-weight:600;margin:0}
+h3{font-size:1rem;font-weight:600;margin:0;text-wrap:balance}
+p{margin:0}
+.lede{color:var(--muted);max-width:65ch}
+code{font-family:var(--font-mono);font-size:.88em;background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+.nav{position:sticky;top:0;z-index:2;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line)}
+.nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:.9rem;font-weight:500}
+.nav a:hover,.nav a:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.nav .count{font-variant-numeric:tabular-nums;color:var(--muted);margin-left:4px}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:64px}
+.sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.sec-head span{color:var(--muted);font-size:.9rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.card-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.qid{font-family:var(--font-mono);font-weight:500;color:var(--accent);font-size:.95rem}
+.rows{font-size:.82rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
+.ctx{color:var(--muted);max-width:68ch}
+.choices{display:flex;flex-direction:column;gap:6px;border:0;padding:0;margin:0}
+.choices legend{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:0;margin-bottom:6px}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
+.choice:hover{border-color:var(--accent)}
+.choice input{margin-top:4px;accent-color:var(--accent)}
+.choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.free{display:flex;flex-direction:column;gap:4px;font-size:.88rem;color:var(--muted)}
+.free textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:3.4em;width:100%;resize:vertical}
+.free textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tag{font-size:.72rem;font-weight:600;color:var(--rec);background:var(--rec-soft);border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.meta{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:.92rem}
+.meta dt{color:var(--muted)}
+.meta dd{margin:0}
+.note{border-left:3px solid var(--line);padding:2px 0 2px 12px;color:var(--muted);font-size:.93rem}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.answers{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.out{font-family:var(--font-mono);font-size:.9rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere;min-height:2.6em}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-weight:500;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--surface)}
+button.ghost{background:transparent;color:var(--accent)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#copied{color:var(--muted);font-size:.9rem}
+@media (max-width:480px){.meta{grid-template-columns:1fr}.meta dt{margin-top:4px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <h1>Follow-up questions, 11 December 2026, matrix coverage check</h1>
+    <p class="lede">Five questions came out of the independent coverage check of the updated sandbox matrix. Each one is a test the matrix marks as unit-only, wrong or in conflict with a rule, and each needs your word before the end-to-end run. Nothing is built or run. Every question has a free-text field for your own answer or question.</p>
+  </header>
+  <nav class="nav" id="nav" aria-label="Entities"></nav>
+  <main id="main" style="display:flex;flex-direction:column;gap:28px"></main>
+  <section id="answered"><div class="sec-head"><h2>Background</h2><span>for these five questions</span></div><div class="card"><dl class="meta" id="answered-list"></dl></div></section>
+  <div class="answers" id="answers">
+    <h2>Your answers</h2>
+    <p class="lede">Pick a choice on each question and add your own answer or question if you want, then copy this into the chat. Unanswered questions are left out.</p>
+    <div class="out" id="out" aria-live="polite"></div>
+    <div class="btns">
+      <button type="button" id="copy">Copy answers</button>
+      <button type="button" class="ghost" id="rec">Select all recommendations</button>
+      <button type="button" class="ghost" id="clear">Clear</button>
+      <span id="copied"></span>
+    </div>
+  </div>
+</div>
+<script>
+const ENTITIES = [
+  {id:"case", name:"Case", sub:"CentralReach client labels and stages"},
+  {id:"bcba", name:"BCBA", sub:"CentralReach employee labels and values"},
+  {id:"btrbt", name:"BT/RBT", sub:"CentralReach employee labels and values"},
+  {id:"shared", name:"Shared", sub:"Applies across entities"}
+];
+const Q = [
+ {e:"case",id:"Q3",title:"Six of the eight no-label stages: walk them live?",rows:"Case · ST-EIGHT · 8 stages",
+  ctx:"The matrix marks six of the eight no-label stages as offline-only (unit tests) with no physical reason: the stages can be walked by hand in the sandbox. stage-walk.mjs does not walk them, so they would be operator steps.",
+  choices:[["a","Walk all eight by hand in the sandbox run (operator steps; stage-walk.mjs does not walk them)."],["b","Keep two live and six unit-only, as a declared exception."],["c","My own answer (write it below)."]],rec:"a",
+  why:"The 12/04 rule is that a requirement is proven end to end unless it is physically impossible. Walking a stage by hand is possible.",
+  change:"a: matrix row ST-EIGHT and run-sheet step E7.2e get six operator steps; the six unit-only marks come off. b: the exception is written into ST-EIGHT with your name and date."},
+ {e:"case",id:"Q4",title:"Blank case_status at create: add one more Case?",rows:"Case · create leg, matrix line 641",
+  ctx:"Blank case_status on an update is covered (LV-34). The create leg is offline-only because it needs one more test Case and client. Rule: a blank case_status sends no main label and no stage label.",
+  choices:[["a","Add one brand-new Case with blank case_status to the run."],["b","Declared exception: unit tests only."],["c","My own answer (write it below)."]],rec:"a",
+  why:"The reason written is a budget reason, not a physical one. One more brand-new Case and its Guardian client is a small addition.",
+  change:"a: one more brand-new Case in the create-test-records and e2e-plan lists, with a matrix row that names the rule. b: the exception is written next to the row."},
+ {e:"shared",id:"Q1",title:"Stopping an employee create: what does clearing send_to_onboarding do?",rows:"Shared · LV-28, E6.9, stop rule 2",
+  ctx:"Since the trigger removal, the code no longer reads a trigger. The HubSpot workflow ticks the creates box (centralreach_creates_only) when send_to_onboarding is set. The poller backup search reads only the box. So clearing send_to_onboarding after the box is ticked does NOT stop the create: test LV-28 would see a create about 10 minutes later and fail. Whether the sandbox creates workflows untick the box on a clear is NOT PROVEN until the two workflow definitions are read.",
+  choices:[["a","The box is the commitment: clearing send_to_onboarding stops nothing. Change LV-28 to expect a create. If a stop is wanted, the HubSpot workflow unticks the box (change by Zeke / Danny in HubSpot)."],["b","The sandbox and production create workflow must also untick the box when send_to_onboarding is cleared. LV-28 tests that."],["c","My own answer (write it below)."]],rec:"a",
+  why:"It matches how the code reads eligibility today (the box only) and needs no HubSpot change to run the test.",
+  change:"a: matrix and run-sheet rows LV-28, E6.9 and stop rule 2 are rewritten. b: a workflow change by Zeke / Danny first, then LV-28 live."},
+ {e:"shared",id:"Q2",title:"LV-12: hand-change the External System ID in CentralReach?",rows:"Shared · LV-12, EXTID-PERM",
+  ctx:"LV-12 has you change or blank a CentralReach External System ID by hand on the CentralReach screen. On 12/11 the API tests proved the API can never change it, and the 12/04 rule says no hand-altered CentralReach record. EXTID-PERM already covers the permanent-ID rule.",
+  choices:[["a","Remove LV-12; EXTID-PERM covers the rule."],["b","Keep it as a declared exception that you run by hand."],["c","My own answer (write it below)."]],rec:"a",
+  why:"LV-12 conflicts with the 12/04 rule, and the 12/11 permanent-ID rule is already tested by EXTID-PERM.",
+  change:"a: LV-12 is removed from the matrix and from run-sheet step E12 (matrix lines 796 and 908; run sheet lines 250 and 707). b: the row stays with a written exception and a retype step."},
+ {e:"shared",id:"Q5",title:"TRG-1211: box unticked while send_to_onboarding is true",rows:"Shared · TRG-1211, matrix line 1008",
+  ctx:"Rule: a record without the ticked creates box is never created, even when send_to_onboarding is true. TRG-1211 is unit-only because the workflow ticks every test record. A brand-new record whose box is unticked by hand right after create gives the state live.",
+  choices:[["a","One brand-new BT/RBT with the box hand-unticked right after create, before the poller window."],["b","Declared exception, unit-only."],["c","My own answer (write it below)."]],rec:"a",
+  why:"The reason written is only partly physical: the state can be made on a brand-new record. The hand edit is on a HubSpot test record, not on CentralReach.",
+  change:"a: one more brand-new BT/RBT test record and a timed step (untick inside the 10-minute window), then a check that no CentralReach employee exists. b: the exception is written into TRG-1211."}
+];
+const ANSWERED = [
+  ["Source","Independent coverage re-check of the 12/11 matrix update, 12/11. Verdict: COVERAGE INCOMPLETE; these five items need your word, the rest are fixes the team makes."],
+  ["Run limits","Sandbox only. No test on an existing CentralReach record; every test record is brand new."],
+  ["Q1 note","Open fact: whether the sandbox creates workflows (1936137336, 1936103012) untick the box on a clear. Settled by reading the two workflow definitions."]
+];
+const SARA = {case:[],bcba:[],btrbt:[],shared:[]};
+const NOTES = {
+  case:"Q3 and Q4 only. The Disqualified and Closed Lost stages are already covered as manual rows.",
+  bcba:"No open question for BCBA from this check. Fixes the team makes without a question: add the missing BCBA leg to X04-2c, name Q8-4b in the run sheet before E3.3.",
+  btrbt:"No open question for BT/RBT from this check, except Q5 under Shared (a BT/RBT record is the one used).",
+  shared:"Q1, Q2 and Q5 apply to every employee entity."
+};
+const KEY="uca-followup-2026-12-11";
+let picks={},notes={};
+try{picks=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){picks={}}
+try{notes=JSON.parse(localStorage.getItem(KEY+"-notes")||"{}")||{}}catch(e){notes={}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function card(q){
+  const ch=q.choices.map(([k,t])=>`<label class="choice"><input type="radio" id="${q.id}-${k}" name="${q.id}" value="${k}" ${picks[q.id]===k?"checked":""}><span><strong>${esc(k)}</strong> &nbsp;${esc(t)}${q.rec===k?'<span class="tag">Recommended</span>':""}</span></label>`).join("");
+  const note=`<label class="free">My own answer or question (optional)<textarea data-note="${q.id}" rows="2">${esc(notes[q.id]||"")}</textarea></label>`;
+  return `<article class="card" id="${q.id.toLowerCase()}"><div class="card-top"><span class="qid">${q.id}</span><h3>${esc(q.title)}</h3><span class="rows">${esc(q.rows)}</span></div>
+  <p class="ctx">${esc(q.ctx)}</p>
+  <fieldset class="choices"><legend>Choices</legend>${ch}</fieldset>${note}
+  <dl class="meta"><dt>Why</dt><dd>${esc(q.why)}</dd><dt>What follows</dt><dd>${esc(q.change)}</dd></dl></article>`;
+}
+function render(){
+  document.getElementById("nav").innerHTML=ENTITIES.map(e=>`<a href="#${e.id}">${e.name}<span class="count">${Q.filter(q=>q.e===e.id).length}</span></a>`).join("")+`<a href="#answers">Your answers</a>`;
+  document.getElementById("main").innerHTML=ENTITIES.map(e=>{
+    const qs=Q.filter(q=>q.e===e.id);
+    const sara=SARA[e.id]||[];
+    return `<section id="${e.id}"><div class="sec-head"><h2>${e.name}</h2><span>${esc(e.sub)} · ${qs.length} question${qs.length===1?"":"s"}</span></div>
+    ${NOTES[e.id]?`<p class="note">${esc(NOTES[e.id])}</p>`:""}
+    ${qs.map(card).join("")}
+    
+    ${sara.length?`<div class="card"><h3>For Sara, through Danny (no decision needed from you)</h3><ul>${sara.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`:""}</section>`;
+  }).join("");
+  line();
+}
+function line(){
+  const parts=Q.filter(q=>picks[q.id]||(notes[q.id]||"").trim()).map(q=>`${q.id} ${picks[q.id]||"(no choice)"}`+((notes[q.id]||"").trim()?` [my own answer: ${notes[q.id].trim().replace(/\s+/g," ")}]`:""));
+  document.getElementById("out").textContent=parts.length?parts.join("; "):"No answers picked yet.";
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(picks));localStorage.setItem(KEY+"-notes",JSON.stringify(notes))}catch(e){}}
+document.addEventListener("input",ev=>{const t=ev.target;if(t.matches("textarea[data-note]")){notes[t.dataset.note]=t.value;save();line();}});
+document.addEventListener("change",ev=>{const t=ev.target;if(t.matches('input[type="radio"]')){picks[t.name]=t.value;save();line();}});
+document.getElementById("rec").addEventListener("click",()=>{Q.forEach(q=>{if(q.rec)picks[q.id]=q.rec;});save();render();});
+document.getElementById("clear").addEventListener("click",()=>{picks={};notes={};save();render();});
+document.getElementById("copy").addEventListener("click",async()=>{
+  const msg=document.getElementById("copied");
+  try{await navigator.clipboard.writeText(document.getElementById("out").textContent);msg.textContent="Copied.";}
+  catch(e){msg.textContent="Copy was blocked here: select the line above and copy it.";}
+});
+document.getElementById("answered-list").innerHTML=ANSWERED.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+render();
+if(!Q.length){document.getElementById("answers").style.display="none";}
+</script>
+</body>
+</html>

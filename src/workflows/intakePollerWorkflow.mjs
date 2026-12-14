@@ -8,10 +8,12 @@
 //   that change with no edit.
 // - 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what handles
 //   the creates. The pollers are for back ups only." The BT/RBT and BCBA have no create branch in
-//   the changed-since search any more (it queued an employee with Send to Credentialing = Yes
-//   within one poll). They are backup creates like the Case below: an unlinked employee with Send
-//   to Credentialing = Yes whose hs_lastmodifieddate is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES
-//   old (config.mjs employeeBackupCreateSettings). The worker checks the clock again.
+//   the changed-since search any more. They are backup creates like the Case below: an unlinked
+//   employee whose create gate box (SYNC_CREATE_GATE_PROPERTY, ticked by the HubSpot "creates"
+//   workflow) is true and whose hs_lastmodifieddate is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES
+//   old (config.mjs employeeBackupCreateSettings). 12/11 Zeke: the trigger property lives only in
+//   that HubSpot workflow, so the search names no trigger; with no create gate configured there is
+//   no employee backup create. The worker checks the box and the clock again.
 // - 11/26 Zeke: the Case's changed-since search and its sweep branch find linked Cases.
 // - 12/02 Zeke: the webhook creates a Case first; the poller and the sweep are a backup. They
 //   queue an unlinked Case with Entered in CentralReach = Yes once its clock is at least the
@@ -42,8 +44,6 @@ import {
 import {
   CASE_ENTRY_PROPERTY,
   CASE_EXCLUDED_STAGE_IDS,
-  EMPLOYEE_ENTRY_PROPERTY,
-  EMPLOYEE_ENTRY_YES_VALUE,
   ENTRY_YES_VALUE,
   HUBSPOT_EMPLOYEE_TYPES
 } from "../constants/hubspot.mjs";
@@ -91,9 +91,13 @@ export function portalSenders(
 // The three synced objects. `entryFilter` is only the search filter that finds records asking
 // for a create; the create signal itself is decided in src/lib/syncEligibility.mjs. An object
 // with `entryFilter: null` has no create branch in the changed-since search: since 12/04 none has
-// (only the webhook creates). `backupCreateFilter` finds the backup creates, and `backupCreate`
-// holds that object's waiting time and clock property (pollBackupCreates, the daily sweep).
+// (only the webhook creates). `backupCreateFilter` finds the backup creates (null: no backup
+// create branch), and `backupCreate` holds that object's waiting time and clock property
+// (pollBackupCreates, the daily sweep).
 function pollerEntities(config, { sendClient, sendEmployee }) {
+  // 12/11 Zeke: the employee create signal is the workflow-ticked create gate box, never a
+  // trigger property. No create gate configured → no employee backup create branch.
+  const createGateProperty = config.sync?.createGateProperty || null;
   const employee = (employeeType, objectTypeId) => ({
     key: employeeType,
     objectTypeId,
@@ -101,11 +105,9 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
     stageFilters: [],
     // 12/04 Zeke: no create branch; the creates are backup creates (hs_lastmodifieddate clock).
     entryFilter: null,
-    backupCreateFilter: {
-      propertyName: EMPLOYEE_ENTRY_PROPERTY,
-      operator: "EQ",
-      value: EMPLOYEE_ENTRY_YES_VALUE
-    },
+    backupCreateFilter: createGateProperty
+      ? { propertyName: createGateProperty, operator: "EQ", value: "true" }
+      : null,
     backupCreate: employeeBackupCreateOf(config.sync),
     pollSource: "employeePoller",
     send: (recordId, message) =>
@@ -145,15 +147,29 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
 // search with two gates on a path and a record ID to page after would need seven; that search
 // leaves out the stage exclusion. The gates are never left out, and the worker skips an excluded
 // stage itself (excluded_stage: no CentralReach call, no HubSpot write).
+// An exact repeat of a filter in the same group is sent once: the employee backup create filter is
+// the create gate box, which the gates already carry (12/11). No other group has a repeat.
 function buildFilterGroups({ entity, branches, shared, stageFilters = entity.stageFilters }) {
   return branches.map(({ gates, filter }) => ({
-    filters: [
+    filters: withoutRepeats([
       ...gates.map((gate) => ({ propertyName: gate, operator: "EQ", value: "true" })),
       ...stageFilters,
       ...shared,
       ...[filter].flat()
-    ]
+    ])
   }));
+}
+
+function withoutRepeats(filters) {
+  const seen = new Set();
+  return filters.filter((filter) => {
+    const key = JSON.stringify(filter);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
 }
 
 const linkedFilter = (entity) => ({ propertyName: entity.idProperty, operator: "HAS_PROPERTY" });
@@ -498,9 +514,9 @@ async function runDailySweep({
         // Paged by record ID, not by HubSpot's cursor, so the place survives until the next hour.
         // The waiting branch is on the create gate; with no create gate, linked records only.
         // The Case (12/02 Zeke) and, from 12/04, the BT/RBT and BCBA have a backup create branch
-        // instead: Entered / Send to Credentialing = Yes and hs_lastmodifieddate at least that
-        // object's waiting time old. Linked records are in the first branch already, so the
-        // branch needs no "unlinked" filter.
+        // instead: Case Entered = Yes / employee create gate box true (12/11) and
+        // hs_lastmodifieddate at least that object's waiting time old. Linked records are in the
+        // first branch already, so the branch needs no "unlinked" filter.
         const page = await searchPage({
           objectTypeId: entity.objectTypeId,
           filterGroups: buildFilterGroups({

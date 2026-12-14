@@ -31,7 +31,7 @@ import {
   recordIds,
   setupPoller
 } from "./stage3PollerFakes.mjs";
-import { SANDBOX_PORTAL, clientWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
+import { CREATES_BOX, SANDBOX_PORTAL, clientWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
 import { CASE_LINK, counters, linkedCase, setup, stage3Case } from "./stage3WorkerFakes.mjs";
 
 const REQ = "12/02 Zeke: backup create only after the waiting time";
@@ -379,10 +379,14 @@ test(`[BR10][3.5] ${REQ}: the daily sweep queues an unlinked Case with Entered =
 });
 
 test(`[BR1][3.2] ${REQ}: from 12/04 the employees follow the same rule: their changed-since search has the linked group only, each has its own backup search, and none uses the Case's stamp property`, async () => {
-  const poller = setupPoller({ now: "2026-12-02T06:00:00.000Z" });
+  // 12/11: the employee backup search runs only with a create gate configured (the creates box).
+  const poller = setupPoller({
+    now: "2026-12-02T06:00:00.000Z",
+    config: pollerConfig({ createGateProperty: CREATES_BOX })
+  });
   const recent = poller.minutesAgo(30);
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ [CREATES_BOX]: "true", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ [CREATES_BOX]: "true", hs_lastmodifieddate: recent }));
 
   await poller.run();
 

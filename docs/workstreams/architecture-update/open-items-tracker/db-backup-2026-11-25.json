@@ -1,0 +1,4102 @@
+{
+ "exported": "2026-11-25",
+ "artifact": "https://claude.ai/artifact/6Z4D76RYUdTdbMoWGgnHqh",
+ "items": {
+  "A-10": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "A-10",
+    "needs_zeke_decision": false,
+    "order": 120,
+    "owner": [
+     "builder chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Check the production option values of n1_what_type_of_insurance (BUILD-PLAN 9.6).",
+    "requirement_failed": "Physician pair C31 (decision 32).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-10"
+    ],
+    "state": "Decided: every Medicaid type uses the Medicaid pair.",
+    "title": "Check production insurance-type option values",
+    "why": "A wrong pair would be sent."
+   }
+  },
+  "A-11": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "A-11",
+    "needs_zeke_decision": false,
+    "order": 57,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Sandbox test.",
+    "requirement_failed": "Client lookup C1.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-11"
+    ],
+    "state": "Open.",
+    "title": "Client lookup returns the CR ID at contact.contactId",
+    "why": "Else linked Cases stop with a visible error."
+   }
+  },
+  "A-13": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Rules to decide",
+    "id": "A-13",
+    "needs_zeke_decision": true,
+    "order": 154,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Keep BL5 as built; add a check of label 1107647 to the phase-two review; Zeke confirms in one line.",
+    "requirement_failed": "BCBA label rule BL5 (label 1107647; package question 8).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-13",
+     "previous-testing-chat-open-items-2026-11-24.md PT-01"
+    ],
+    "state": "Open; the testing chat did not assume 'apply your recommendation' covers it. Production has 0 linked BCBAs.",
+    "title": "Check the NY Medicaid label held only in CentralReach",
+    "why": "Nothing can lose the label in phase one."
+   }
+  },
+  "A-14": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "A-14",
+    "needs_zeke_decision": false,
+    "order": 54,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "One sandbox Case with two options ticked.",
+    "requirement_failed": "Poller search (row 3.5).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-14"
+    ],
+    "state": "Narrowed: CONTAINS_TOKEN used.",
+    "title": "Search operator for multi-checkbox 'contains Yes'",
+    "why": "Proves the poller query."
+   }
+  },
+  "A-15": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "A-15",
+    "needs_zeke_decision": false,
+    "order": 55,
+    "owner": [
+     "builder chat",
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Stage 8 retries test.",
+    "requirement_failed": "Retries BR14, S2.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-15"
+    ],
+    "state": "Open.",
+    "title": "First scheduled retry delivery count and host timeout",
+    "why": "The last-attempt guard relies on it."
+   }
+  },
+  "A-16": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "A-16",
+    "needs_zeke_decision": false,
+    "order": 53,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "HubSpot-only sandbox test.",
+    "requirement_failed": "Poller change detection (row 3.2, BR14).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-16"
+    ],
+    "state": "Open.",
+    "title": "Association change moves the last-modified date",
+    "why": "The poller finds changes by hs_lastmodifieddate."
+   }
+  },
+  "A-18": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "A-18",
+    "needs_zeke_decision": false,
+    "order": 58,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Stage 8 deleted-label test.",
+    "requirement_failed": "Labels BR19, L.1.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-18, R-5"
+    ],
+    "state": "Unknown ID ignored (seen); deleted ID untested; an empty list wipes labels.",
+    "title": "A deleted label ID can be posted back",
+    "why": "A label wipe risk."
+   }
+  },
+  "A-21": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "A-21",
+    "needs_zeke_decision": false,
+    "order": 56,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Time it in the retest.",
+    "requirement_failed": "Duplicate safety BR3, row 3.15.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-21, R-24"
+    ],
+    "state": "Wait before a second create is built; timing unmeasured.",
+    "title": "Lookup finds a record right after a create",
+    "why": "Duplicate risk."
+   }
+  },
+  "A-23": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "A-23",
+    "needs_zeke_decision": false,
+    "order": 42,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Read the link from a sandbox test holder; if empty, the sandbox ID is 226 (one line in the portal table).",
+    "requirement_failed": "Grad Permit supervisor C12, C13.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-23"
+    ],
+    "state": "Open assumption; no sandbox 227 link read.",
+    "title": "Confirm sandbox label 227 is the Grad Permit Supervisor",
+    "why": "Else every sandbox Grad Permit Case leaves 131308 out."
+   }
+  },
+  "A-5": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "A-5",
+    "needs_zeke_decision": false,
+    "order": 133,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Count CentralReach IDs of 10 or more digits (BUILD-PLAN 9.4).",
+    "requirement_failed": "Identity BR3.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md A-5"
+    ],
+    "state": "Open, low.",
+    "title": "HubSpot record ID never equals an External System ID",
+    "why": "Wrong link."
+   }
+  },
+  "AC-13-14": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "AC-13-14",
+    "needs_zeke_decision": true,
+    "order": 61,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Confirm the CASE-119 status change; the guide write closes BT-145; GC-123 becomes OFFLINE-ONLY (apply-C recommendations).",
+    "requirement_failed": "Requirement slice statuses behind the ledger.",
+    "sources": [
+     "apply-C-and-audit-log-2026-11-24.md decisions 13, 14",
+     "apply-recency-slices-log-2026-11-24.md section 4"
+    ],
+    "state": "CASE-119 stays CONFLICT in the slice; the ledger keeps it COVERED by C23 (question 34: keep the code). BT-145 (O-1 answered, 'nothing reads it') left PENDING/BLOCKED; GC-123 split rule decided but left BLOCKED.",
+    "title": "Confirm three requirement statuses (CASE-119, BT-145, GC-123)",
+    "why": "The slices worker could not settle them without a target status."
+   }
+  },
+  "AR-10-11": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "AR-10-11",
+    "lines": "TRG-070, TRG-305, CASE-162",
+    "needs_zeke_decision": true,
+    "order": 15,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Decision 10: no live X07a-10 leg on 5338681 (it needs the External System ID of a record that is not a test record). Decision 11: no extra named CASE-162 test.",
+    "requirement_failed": "Coverage gate lines TRG-070, TRG-305 (X07a-10) and CASE-162.",
+    "sources": [
+     "apply-recheck-log-2026-11-24.md G3, X-1, decisions 10 and 11"
+    ],
+    "state": "X07a-10 is not run live (it would end ANOTHER_HUBSPOT_RECORD_LINKED); TRG-070 and TRG-305 are OFFLINE-ONLY on the [G17] test. CASE-162 stays OFFLINE-ONLY on the existing exact-list tests.",
+    "title": "Two optional test legs: recommend not adding them",
+    "why": "The offline tests already prove both decisions."
+   }
+  },
+  "AZ-LIST": {
+   "version": 1,
+   "data": {
+    "blocks": "Deploy to sandbox",
+    "group": "Azure, budget and monitoring",
+    "id": "AZ-LIST",
+    "needs_zeke_decision": true,
+    "order": 11,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke approves the list; each line is still asked at its step.",
+    "requirement_failed": "Standing rule: every Azure write needs Zeke's word.",
+    "sources": [
+     "apply-C-and-audit-log-2026-11-24.md section 6 item 10",
+     "apply-recheck-log-2026-11-24.md efficiency, O8",
+     "sandbox-coverage-recheck-2026-11-24.md O8, check 7",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md approval column"
+    ],
+    "state": "Writes needed, each taken at its step: deploy, email receiver, gate settings set and removed, poller on, remove INTAKE_POLLER_SCHEDULE for S4 and restore it after (S8-4 is now merged into S4), S13 poller back to hourly or off. The promote workflow ON/OFF switches are HubSpot sandbox steps for Zeke too.",
+    "title": "Approve the Azure write list for the retest",
+    "why": "The run sheet marks every one of these 'Zeke at step'."
+   }
+  },
+  "B38": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Data and United Care answers",
+    "id": "B38",
+    "needs_zeke_decision": false,
+    "order": 143,
+    "owner": [
+     "United Care (Danny, Sara)",
+     "builder chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Send the proposed option-to-label mapping (package question 21) to United Care.",
+    "requirement_failed": "Guide asks to 'Confirm how the NY and CO commercial options map' (L416-417, L691-692); decision 25.",
+    "sources": [
+     "guide-to-code-trace-2026-11-24.md section 3.2 B38"
+    ],
+    "state": "Held: labels the guide does not map to an option are not built.",
+    "title": "Credential labels (Aetna, Cigna, Carelon, CO Medicaid)",
+    "why": "Deferred lines in the ledger wait on it."
+   }
+  },
+  "BP-11": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Rules to decide",
+    "id": "BP-11",
+    "needs_zeke_decision": true,
+    "order": 152,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Build when the client starts there; Zeke confirms the deferral against G19 and a guide note records it.",
+    "requirement_failed": "BL3, TL2; guide B33/T26 'send NM / VA Employee when a BCBA or BT/RBT uses one of those states' (L234).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md BP-11, O-6",
+     "guide-to-code-trace-2026-11-24.md section 3.2 B33, T26",
+     "previous-testing-chat-open-items-2026-11-24.md PT-57"
+    ],
+    "state": "Deferred ('do not build these labels now'; 'pending the client beginning work in these states'). The guide's premise is no longer true: production holds 8 NM and 2 VA BCBAs; the code warns and sends no state label.",
+    "title": "New Mexico and Virginia employee labels",
+    "why": "Ruling B puts them in phase two."
+   }
+  },
+  "BP-B2": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Code fixes",
+    "id": "BP-B2",
+    "needs_zeke_decision": false,
+    "order": 78,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Pass the in-progress hashes for employees too, with a test (best model).",
+    "requirement_failed": "Decision 66 (C10 pattern); BR16.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md BP-B2, R-11",
+     "build-chat-2-handover-FINAL-2026-11-24.md section 3 item 3",
+     "build-chat-2-field-wipe-fix-REVIEW-2026-11-24.md out of scope note"
+    ],
+    "state": "Not built (client only was changed); the employee call passes no in-progress hashes to keepOmittedFieldHashes.",
+    "title": "Employee worker keeps the old omitted-field behaviour",
+    "why": "A failed run's omitted metadata field could send a stale clear later."
+   }
+  },
+  "CRU-RATE": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "CRU-RATE",
+    "needs_zeke_decision": false,
+    "order": 75,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "nice",
+    "recommendation": "Ask United Care whether the field is used; if so, test a filled value on a test record (as for other keys).",
+    "requirement_failed": "BR16 (unmapped fields kept unchanged).",
+    "sources": [
+     "cr-update-semantics-and-sendback-risks-2026-11-24.md section 5"
+    ],
+    "state": "The read returns providerHourlyRate; the PUT names ProviderDriveTimeHourlyRate. If filled, the build cannot send it back under the PUT name.",
+    "title": "Provider hourly rate key names differ between read and update",
+    "why": "A filled value could be lost on update."
+   }
+  },
+  "D-1": {
+   "version": 1,
+   "data": {
+    "blocks": "Deploy to sandbox",
+    "group": "Release steps",
+    "id": "D-1",
+    "needs_zeke_decision": true,
+    "order": 9,
+    "owner": [
+     "Zeke",
+     "builder chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "Deploy with the poller off, then confirm the deployed MAPPING_VERSION is stage7-2026-11-23 (run sheet SU-1) before any push.",
+    "requirement_failed": "Standing rule: no Azure write without Zeke's word; poller stays OFF.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md D-1",
+     "previous-testing-chat-open-items-2026-11-24.md PT-39",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md S0-D",
+     "SANDBOX-TESTING-HANDOFF.md next steps"
+    ],
+    "state": "Not deployed. Deployed code is still 655b385, which reads the BCBA date of birth from the old dob property.",
+    "title": "Deploy word: put the new build on Azure, poller off",
+    "why": "The first run of every linked record after the deploy re-sends every field once (decision 60); order matters: deploy, refresh records, then poller on."
+   }
+  },
+  "D-2": {
+   "version": 1,
+   "data": {
+    "blocks": "Deploy to sandbox",
+    "group": "Azure, budget and monitoring",
+    "id": "D-2",
+    "needs_zeke_decision": false,
+    "order": 10,
+    "owner": [
+     "Zeke",
+     "builder chat",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "One read-only pass of setting names and non-secret values before the deploy; act on each line with Zeke's word.",
+    "requirement_failed": "Monitoring and gate set-up BR14, BR15; OPEN-ITEMS section 2; gate test BR4-C needs employee creates on.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md D-2",
+     "previous-testing-chat-open-items-2026-11-24.md PT-13, PT-41, PT-43"
+    ],
+    "state": "The set-up list dates from 2026-11-17 and was not re-read: portal settings for 52311591, six unused settings to remove, AzureWebJobs.intakePoller.Disabled, dead letters to purge, one email alert, ALLOW_EMPLOYEE_CREATE and PUT_ONLY_MODE set on purpose, queues empty. The testing chat also promised to read ALLOW_EMPLOYEE_CREATE before the gate test and did not.",
+    "title": "Read the Azure sandbox settings before the deploy",
+    "why": "Some steps were done since the list was written; BR4-C cannot pass if employee creates are off."
+   }
+  },
+  "D-3": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Azure, budget and monitoring",
+    "id": "D-3",
+    "needs_zeke_decision": true,
+    "order": 40,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Leave them unset in the sandbox; before setting both for the gate test, run a census of sandbox records with either box ticked and of unlinked test records with Entered = Yes; unset after.",
+    "requirement_failed": "Two-property gate (decision 52, BR4; package D18 g).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md D-3",
+     "previous-testing-chat-open-items-2026-11-24.md PT-41"
+    ],
+    "state": "SYNC_CREATE_GATE_PROPERTY and SYNC_UPDATE_GATE_PROPERTY are blank in local.settings.example.json and not set in Azure. With both set, sandbox_test_field is not read at all.",
+    "title": "Gate settings: census before the gate test",
+    "why": "Otherwise the gate window can create records nobody planned."
+   }
+  },
+  "EXC-DEFERRED": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "EXC-DEFERRED",
+    "lines": "OBJ-036, OBJ-037, STF-054, STF-056, STF-072, STF-073, STF-079, BCBA-140b, BCBA-L03, BCBA-L07, BCBA-196, BT-120, BT-121, CLB-067, CLB-068, CLB-073, CLB-074, CLB-118, LBL-006, LBL-007, LBL-027, LBL-028, LBL-029, LBL-030, LBL-031, LBL-032, LBL-033, LBL-050, LBL-051, LBL-084, TRG-192, TRG-245",
+    "needs_zeke_decision": true,
+    "order": 27,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke reviews and approves the class (or names lines to move back into the end-to-end test).",
+    "requirement_failed": "Coverage gate: exceptions go to Zeke as a named list for approval.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md named exceptions by class",
+     "apply-recheck-log-2026-11-24.md section 2",
+     "sandbox-coverage-recheck-2026-11-24.md check 4",
+     "SANDBOX-TESTING-HANDOFF.md next step 2"
+    ],
+    "state": "32 lines classed DEFERRED. New Mexico / Virginia (13), optional (7), credential labels not built by decision 25 (9), item 21 'before the existing-records phase'.",
+    "title": "Approve the DEFERRED exceptions (32 ledger lines)",
+    "why": "The gate counts a line as accounted for only once Zeke accepts its exception."
+   }
+  },
+  "EXC-DOCUMENTATION": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "EXC-DOCUMENTATION",
+    "lines": "RD-002, RD-003, RD-004, BT-145, LBL-009, TRG-001",
+    "needs_zeke_decision": true,
+    "order": 29,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke reviews and approves the class (or names lines to move back into the end-to-end test).",
+    "requirement_failed": "Coverage gate: exceptions go to Zeke as a named list for approval.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md named exceptions by class",
+     "apply-recheck-log-2026-11-24.md section 2",
+     "sandbox-coverage-recheck-2026-11-24.md check 4",
+     "SANDBOX-TESTING-HANDOFF.md next step 2"
+    ],
+    "state": "6 lines classed DOCUMENTATION. New class: guide-write lines with no behaviour to test; they close when the guide notes are written (see O-34).",
+    "title": "Approve the DOCUMENTATION exceptions (6 ledger lines)",
+    "why": "The gate counts a line as accounted for only once Zeke accepts its exception."
+   }
+  },
+  "EXC-OFFLINE-ONLY": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "EXC-OFFLINE-ONLY",
+    "lines": "OBJ-017, OBJ-019, OBJ-023, OBJ-025, OBJ-033, OBJ-035, API-003, API-035, STF-007, STF-010, STF-018, STF-020, STF-023, STF-026, STF-029, STF-032, STF-033, STF-036, STF-039, STF-041, STF-043, STF-045, STF-047, STF-050, STF-058, STF-061, STF-064, STF-066, STF-068, STF-070, STF-084, STF-085, CASE-003, CASE-005, CASE-012, CASE-013, CASE-028, CASE-029, CASE-030, CASE-040, CASE-045, CASE-050, CASE-066, CASE-089, CASE-090, CASE-091, CASE-112, CASE-121, CASE-125, CASE-126, CASE-135, CASE-141, CASE-152, CASE-162, CASE-174, CASE-175, CASE-176, CASE-182, CASE-183, CASE-185, CASE-203, CASE-204, BCBA-012, BCBA-014, BCBA-024, BCBA-039, BCBA-040, BCBA-043, BCBA-047, BCBA-048, BCBA-049, BCBA-056, BCBA-057, BCBA-071, BCBA-079, BCBA-093, BCBA-096, BCBA-098, BCBA-102, BCBA-110, BCBA-111, BCBA-120, BCBA-142, BCBA-143, BCBA-144, BCBA-145, BCBA-150, BCBA-151, BCBA-152, BCBA-185, BT-026, BT-027, BT-028, BT-029, BT-030, BT-041, BT-049, BT-052, BT-078, BT-084, BT-085, BT-088, BT-106, BT-111, BT-112, BT-113, BT-133, BT-137, BT-139, BT-154, BT-155, CLB-015, CLB-028, CLB-112, CLB-113, CLB-120, CLB-122, CLB-123, CLB-132, CLB-150, CLB-157, CLB-158, CLB-159, LBL-035, LBL-036, LBL-044, LBL-069, LBL-071, LBL-072, LBL-079, LBL-080, TRG-020, TRG-038, TRG-062, TRG-068, TRG-070, TRG-071, TRG-077, TRG-079, TRG-080, TRG-081, TRG-082, TRG-128, TRG-129, TRG-146, TRG-263, TRG-273, TRG-282, TRG-294, TRG-301, TRG-305, TRG-309, TRG-312, TRG-333, GC-102",
+    "needs_zeke_decision": true,
+    "order": 24,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke reviews and approves the class (or names lines to move back into the end-to-end test).",
+    "requirement_failed": "Coverage gate: exceptions go to Zeke as a named list for approval.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md named exceptions by class",
+     "apply-recheck-log-2026-11-24.md section 2",
+     "sandbox-coverage-recheck-2026-11-24.md check 4",
+     "SANDBOX-TESTING-HANDOFF.md next step 2"
+    ],
+    "state": "155 lines classed OFFLINE-ONLY. The sandbox cannot set these cases up; each names an offline test. Includes TRG-070, TRG-305 (X07a-10 option b) and GC-102 added by the apply-recheck worker; CASE-162 and BT-113 now cite existing tests.",
+    "title": "Approve the OFFLINE-ONLY exceptions (155 ledger lines)",
+    "why": "The gate counts a line as accounted for only once Zeke accepts its exception."
+   }
+  },
+  "EXC-PHASE-TWO": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "EXC-PHASE-TWO",
+    "lines": "CASE-025, CASE-032, CASE-208, BCBA-045, BCBA-046, BCBA-051, BCBA-053, BCBA-063, BCBA-178, BT-031, BT-035, BT-036, BT-142, BT-144, TRG-063, TRG-072, TRG-087, TRG-104, TRG-165, TRG-288",
+    "needs_zeke_decision": true,
+    "order": 26,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke reviews and approves the class (or names lines to move back into the end-to-end test).",
+    "requirement_failed": "Coverage gate: exceptions go to Zeke as a named list for approval.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md named exceptions by class",
+     "apply-recheck-log-2026-11-24.md section 2",
+     "sandbox-coverage-recheck-2026-11-24.md check 4",
+     "SANDBOX-TESTING-HANDOFF.md next step 2"
+    ],
+    "state": "20 lines classed PHASE-TWO. All concern existing, hand-linked or already-in-CentralReach records.",
+    "title": "Approve the PHASE-TWO exceptions (20 ledger lines)",
+    "why": "The gate counts a line as accounted for only once Zeke accepts its exception."
+   }
+  },
+  "EXC-PRODUCTION-ONLY": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "EXC-PRODUCTION-ONLY",
+    "lines": "API-002, API-012, SBX-002, API-036, SBX-004, STF-087, CASE-047, CASE-072, CASE-092, CASE-169, CASE-170, BCBA-001, BCBA-081, BCBA-160, BCBA-163, BCBA-181, BT-064, BT-156, CLB-051, TRG-084, TRG-086, TRG-094, TRG-117, TRG-132, TRG-135, TRG-137, TRG-210, TRG-224, TRG-236, TRG-272, TRG-284, TRG-298, TRG-307, N1-SSN",
+    "needs_zeke_decision": true,
+    "order": 25,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke reviews and approves the class (or names lines to move back into the end-to-end test).",
+    "requirement_failed": "Coverage gate: exceptions go to Zeke as a named list for approval.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md named exceptions by class",
+     "apply-recheck-log-2026-11-24.md section 2",
+     "sandbox-coverage-recheck-2026-11-24.md check 4",
+     "SANDBOX-TESTING-HANDOFF.md next step 2"
+    ],
+    "state": "34 lines classed PRODUCTION-ONLY. Each names a cutover check (master 4.10 / 6.3 or first-week check). Includes TRG-084 (creates workflow, decision 2) and the new N1-SSN line.",
+    "title": "Approve the PRODUCTION-ONLY exceptions (34 ledger lines)",
+    "why": "The gate counts a line as accounted for only once Zeke accepts its exception."
+   }
+  },
+  "EXC-RETIRED": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "EXC-RETIRED",
+    "lines": "OBJ-016, API-016, API-029, STF-006, STF-012, STF-074, STF-075, WF-001, WF-002, CASE-064, CASE-067, CASE-068, CASE-071, CASE-077, CASE-103, CASE-107, CASE-109, CASE-113, CASE-129, CASE-147, CASE-148, CASE-181, CASE-186, CASE-201, BCBA-099, BCBA-113, BCBA-115, BCBA-121, BCBA-170, BCBA-174, BCBA-176, BCBA-179, BCBA-180, BCBA-190, BCBA-191, BCBA-192, BCBA-193, BT-005, BT-007, BT-061, BT-107, BT-149, CLB-001, CLB-002, CLB-004, CLB-005, CLB-006, CLB-007, CLB-024, CLB-025, CLB-026, CLB-036, CLB-041, CLB-042, CLB-043, CLB-044, CLB-045, CLB-046, CLB-047, CLB-048, CLB-049, CLB-081, CLB-082, CLB-083, CLB-084, CLB-085, CLB-086, CLB-087, CLB-088, CLB-089, CLB-090, CLB-091, CLB-092, CLB-093, CLB-094, CLB-095, CLB-096, CLB-097, CLB-098, CLB-099, CLB-100, CLB-101, CLB-102, CLB-103, CLB-133, LBL-041, TRG-014, TRG-017, TRG-074, TRG-092, TRG-103, TRG-141, TRG-142, TRG-144, TRG-159, TRG-179, TRG-183, TRG-194, TRG-196, TRG-198, TRG-199, TRG-204, TRG-206, TRG-207, TRG-222, TRG-299, TRG-306",
+    "needs_zeke_decision": true,
+    "order": 28,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke reviews and approves the class (or names lines to move back into the end-to-end test).",
+    "requirement_failed": "Coverage gate: exceptions go to Zeke as a named list for approval.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md named exceptions by class",
+     "apply-recheck-log-2026-11-24.md section 2",
+     "sandbox-coverage-recheck-2026-11-24.md check 4",
+     "SANDBOX-TESTING-HANDOFF.md next step 2"
+    ],
+    "state": "107 lines classed RETIRED. Each cites a guide line or a decision that retired it.",
+    "title": "Approve the RETIRED exceptions (107 ledger lines)",
+    "why": "The gate counts a line as accounted for only once Zeke accepts its exception."
+   }
+  },
+  "GD-LEFT": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "GD-LEFT",
+    "needs_zeke_decision": true,
+    "order": 105,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Zeke says whether he wants inserts on any of these.",
+    "requirement_failed": "Latest requirement wins in the guide.",
+    "sources": [
+     "apply-recency-guide-draft-log-2026-11-24.md left unchanged"
+    ],
+    "state": "Left unchanged on purpose: L1268, L1598, L1608, L832, L1298, L1432, L672 to L679, L1048 to L1194 except W1; X-36a says the trigger list 'must hold' the Guardian fields.",
+    "title": "Guide lines left without an insert (ambiguous)",
+    "why": "The draft did not guess where the audit gave no anchor."
+   }
+  },
+  "GT-138702": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Rules to decide",
+    "id": "GT-138702",
+    "needs_zeke_decision": true,
+    "order": 108,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Add to the guide or stop sending. Zeke decides.",
+    "requirement_failed": "Same rule: only guide-listed fields update CentralReach.",
+    "sources": [
+     "guide-to-code-trace-2026-11-24.md section 4.1, 4.2"
+    ],
+    "state": "Meta 138702 'HubSpot Link to Case Record' is written on every Case (BUILD-PLAN C37 mirrors the employee rule; no Zeke quote found). The guide lists 138703 for employees only.",
+    "title": "Case link field 138702 sent but not in the guide",
+    "why": "Same as above."
+   }
+  },
+  "GT-BASE": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Rules to decide",
+    "id": "GT-BASE",
+    "needs_zeke_decision": true,
+    "order": 107,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Add them to the guide, or stop sending. Zeke decides.",
+    "requirement_failed": "Zeke: 'The only fields we should be sending over that are updating in CentralReach are the fields that are listed on the Google Doc as requirements.'",
+    "sources": [
+     "guide-to-code-trace-2026-11-24.md section 4.1"
+    ],
+    "state": "The code always sends All Clients 1052619 on every client, and All Employees 1052618 and Clinical 1052643 on every employee (decision 14, 11/20). The guide does not list them.",
+    "title": "Base labels sent but not listed in the guide",
+    "why": "Keeps the code inside the guide's list of requirements."
+   }
+  },
+  "GT-C38": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "GT-C38",
+    "needs_zeke_decision": false,
+    "order": 111,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Guide note naming the property the code reads.",
+    "requirement_failed": "Total assigned hours C38 (decision 41).",
+    "sources": [
+     "guide-to-code-trace-2026-11-24.md section 3.3 C38, section 6"
+    ],
+    "state": "The guide names hours_bt_work_schedule_2; the code reads bt_rbt_2_work_schedule. Whether they are different properties was not verified.",
+    "title": "Guide names a different BT 2 hours property",
+    "why": "Avoids confusion about the source of the total."
+   }
+  },
+  "GT-REMOVALS": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "GT-REMOVALS",
+    "needs_zeke_decision": true,
+    "order": 110,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Add guide notes (decisions 13, 14; O-27).",
+    "requirement_failed": "Guide leaves removal open for state, service location, role, licensure and credentialing labels (L328); retired labels 'do not send' (L222).",
+    "sources": [
+     "guide-to-code-trace-2026-11-24.md section 4.1"
+    ],
+    "state": "The code removes managed labels when their source no longer requires them, removes retired Pending/Starting labels from a client that holds one, and sends Salaried 1132653 (the ID is not in the guide).",
+    "title": "Label removals and the Salaried ID need guide notes",
+    "why": "Low impact; keeps the guide complete."
+   }
+  },
+  "GUIDE-B1": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "GUIDE-B1",
+    "needs_zeke_decision": true,
+    "order": 99,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke approves; re-read the Doc revision before the write (the saved index read may be lost); write batch 1 on his word.",
+    "requirement_failed": "Guide currency for the 11/23 and 11/24 decisions.",
+    "sources": [
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md status, how to read, open question 1",
+     "apply-recency-guide-draft-log-2026-11-24.md",
+     "previous-testing-chat-open-items-2026-11-24.md PT-33, PT-38"
+    ],
+    "state": "Final text for approval: 46 inserts in 35 texts (decisions and corrections), independently reviewed, recency audit applied. Seven of them (A to E, C2, E2) were approved on 11/24; A, C and C2 changed since. Revision read 18:34 UTC.",
+    "title": "Approve and write guide Batch 1 (46 inserts)",
+    "why": "No guide edit without his word."
+   }
+  },
+  "GUIDE-B2": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "GUIDE-B2",
+    "needs_zeke_decision": true,
+    "order": 100,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Write after batch 1, on Zeke's word.",
+    "requirement_failed": "Guide currency: process notes, findings, test plan, history, index lines.",
+    "sources": [
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md Batch 2",
+     "apply-recency-guide-draft-log-2026-11-24.md"
+    ],
+    "state": "34 inserts in 26 texts; indexes to be recomputed after batch 1 from a fresh read.",
+    "title": "Approve and write guide Batch 2 (34 inserts)",
+    "why": "Same as batch 1."
+   }
+  },
+  "GUIDE-B3": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "GUIDE-B3",
+    "needs_zeke_decision": true,
+    "order": 101,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Write after batches 1 and 2, on Zeke's word, after O-21 is answered.",
+    "requirement_failed": "Stale guide lines corrected by the recency audit (section D).",
+    "sources": [
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md Batch 3",
+     "apply-recency-guide-draft-log-2026-11-24.md Batch 3",
+     "previous-testing-chat-open-items-2026-11-24.md PT-34"
+    ],
+    "state": "51 inserts in 23 texts, all new, all tab t.0; not sent. B3-01 to B3-06 and B3-46 depend on the Contact workflow answer (O-21).",
+    "title": "Approve and write guide Batch 3 (51 inserts)",
+    "why": "Readers still find the old rule (for example the Contact workflow, BCBA personal email, NM/VA)."
+   }
+  },
+  "L4": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "L4",
+    "needs_zeke_decision": false,
+    "order": 70,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "One update per type with mapped changes and a deep-equal re-read of every unmapped key (on records holding NL-a, NL-c, NL-e, NL-f keys), then a metadata-only run (no update call).",
+    "requirement_failed": "BR16.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md L4",
+     "build-chat-2-field-wipe-fix-REVIEW-2026-11-24.md live checks"
+    ],
+    "state": "Not started.",
+    "title": "End-to-end smoke after the live checks",
+    "why": "Proves the final build end to end."
+   }
+  },
+  "LC3": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "LC3",
+    "needs_zeke_decision": false,
+    "order": 45,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Create a client with those five null, read, PUT the 11 keys back, read again (about 6 calls).",
+    "requirement_failed": "Client read before every PUT (BR16, C2, C8; decision 57).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md LC3, A-24, R-38, R-46",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md S8",
+     "sandbox-coverage-ledger-2026-11-24.md late change note"
+    ],
+    "state": "Never sent: Gender empty, email, phone, state, ZIP. The client read has 11 keys seen on 3 clients; externalSystemId absent when blank. The run sheet now covers it in S8 (blank round R1-U2) and the R3 Case create.",
+    "title": "Blank client core fields round trip (R1-U2)",
+    "why": "An absent key ends every update CR_CLIENT_READ_FAILED; a 400 on an empty string means send null."
+   }
+  },
+  "LC5": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "LC5",
+    "needs_zeke_decision": false,
+    "order": 46,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "GET two hand-made clients and one hand-made employee; print characters 11 to 28 of dateOfBirth (3 to 4 calls), or accept L3 as the answer.",
+    "requirement_failed": "Dates B5, C2; rebuild as T00:00:00.000Z.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md LC5",
+     "cr-live-checks-L1-L3-2026-11-24.md L3"
+    ],
+    "state": "Not read on the named records. The L3 survey found every filled production date in the 28-character midnight form.",
+    "title": "Time of day on hand-entered dates",
+    "why": "A non-midnight time would shift a date."
+   }
+  },
+  "LC6": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "LC6",
+    "needs_zeke_decision": false,
+    "order": 47,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Send on test client 5384589 (about 6 calls); read back equal.",
+    "requirement_failed": "C24, C13, C10, C36: metadata 137697 (with line feed), 136052, 138091, 126222.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md LC6"
+    ],
+    "state": "Never sent live.",
+    "title": "First live sends of the new metadata fields",
+    "why": "A rejection would end records in error."
+   }
+  },
+  "LC7": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "LC7",
+    "needs_zeke_decision": false,
+    "order": 48,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "DELETE 126214 on 5384589, read, restore (4 calls).",
+    "requirement_failed": "Clearing a value the integration wrote (BR16, rule 5.8; matrix U2-2).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md LC7"
+    ],
+    "state": "Never sent.",
+    "title": "Metadata clear (DELETE) never sent live",
+    "why": "A 400, 405 or 501 means every clear ends in error."
+   }
+  },
+  "LC8": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "LC8",
+    "needs_zeke_decision": false,
+    "order": 49,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "POST the current set plus one label on 5338681; read at 60, 120, 150, 180, 240 s; restore (about 8 calls).",
+    "requirement_failed": "Label confirm BR19, L.3; decision 59.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md LC8, R-19, V39"
+    ],
+    "state": "The 150 s wait never ran live (seen 122 s; a Case unconfirmed at 66 s, confirmed by 193 s).",
+    "title": "Label read lag against the 150 s wait",
+    "why": "Else a good label POST can end in error, or the retry re-POSTs."
+   }
+  },
+  "LG-UC": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Data and United Care answers",
+    "id": "LG-UC",
+    "lines": "BCBA-058, BCBA-059, BCBA-060, BCBA-112, BCBA-194, BT-086, BT-143, CLB-050, TRG-019, TRG-065",
+    "needs_zeke_decision": true,
+    "order": 16,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke sends one consolidated list to United Care; each answer unblocks or retires its line.",
+    "requirement_failed": "Coverage gate: 10 ledger lines BLOCKED on United Care / Sara / Danny answers.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED by cause",
+     "sandbox-coverage-recheck-2026-11-24.md check 5",
+     "previous-testing-chat-open-items-2026-11-24.md PT-53"
+    ],
+    "state": "Open. The previous testing chat counted 24 such lines; the current ledger counts 10.",
+    "title": "Send one consolidated question list to United Care",
+    "why": "They block coverage sign-off, not the build."
+   }
+  },
+  "NL-b": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Rules to decide",
+    "id": "NL-b",
+    "needs_zeke_decision": true,
+    "order": 79,
+    "owner": [
+     "Zeke",
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Phase one: verify with one read of an integration-created employee. Keep the error (safe). Phase two: count in-scope BCBA and BT/RBT records with a blank date, then Zeke decides the rule; sending no date needs CentralReach's answer on whether a left-out date is cleared.",
+    "requirement_failed": "Employee date of birth B5, T2; decision 65; O-64 (a read with no dateOfBirth key fails).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md NL-b, O-64, LC4, R-40",
+     "apply-recheck-log-2026-11-24.md decision 13",
+     "cr-live-checks-L1-L3-2026-11-24.md section 5 item 2",
+     "build-chat-2-handover-FINAL-2026-11-24.md section 6"
+    ],
+    "state": "Present on only 1 of 15 production employee reads. With HubSpot's date blank, the update stops CR_EMPLOYEE_READ_FAILED. A phase one create always sends a date (real or placeholder), so phase one records carry the key; existing staff (phase two) would never update. LC4 (read of a blank-date employee) not run.",
+    "title": "Employee date of birth missing from most CentralReach reads",
+    "why": "No wrong write, but it should not be a surprise at launch. Apply-recheck decision 13: production count before phase two; phase one is not hit."
+   }
+  },
+  "NL-d": {
+   "version": 2,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "NL-d",
+    "needs_zeke_decision": true,
+    "order": 72,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)",
+     "CentralReach support"
+    ],
+    "priority": "should",
+    "recommendation": "Ask CentralReach support whether the GET masks ssn (O-75 question 3; apply-recheck decision 9). A read cannot settle it without naming a real person's record; if Zeke prefers, he names one employee with an SSN on file for a shape-only read (never the value). The ledger now has a PRODUCTION-ONLY line N1-SSN for this.",
+    "requirement_failed": "BR16; decision 68 (SSN guard: send back only blank or a full 9 digits); R-49.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md NL-d, L2, R-49",
+     "apply-recheck-log-2026-11-24.md decision 9",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md before production",
+     "cr-live-checks-L1-L3-2026-11-24.md section 6",
+     "cr-update-semantics-and-sendback-risks-2026-11-24.md section 5",
+     "sandbox-coverage-recheck-2026-11-24.md check 8",
+     "cr-live-checks-remaining-2026-11-24.md section 2 point 4"
+    ],
+    "state": "Still open after the 11/24 remaining checks (not testable by API write under the safety rule). L2 read 15 production employees: 12 blank, 3 key absent, none filled, so the masked-or-full question is open. The guard is fail-safe. The build chat lists this as phase two; the SSN review and the re-check say it must be known before cutover, because a masked SSN would make every core update of that employee fail.",
+    "title": "Find out how CentralReach returns a filled SSN",
+    "why": "Prevents overwriting a real SSN and avoids surprise failures at launch."
+   }
+  },
+  "NL-e": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "NL-e",
+    "needs_zeke_decision": false,
+    "order": 69,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "One echo round trip per key on a test record (fill phoneHome first); exclude any key that fails.",
+    "requirement_failed": "BR16; decision 67.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md NL-e, L3",
+     "cr-live-checks-L1-L3-2026-11-24.md section 5 item 6"
+    ],
+    "state": "Employee hireDate (echo passed), phoneHome, latitude, longitude, medicaidId, g2Number, department, payrollCompany, payrollEmployeeNumber; client phoneHome, latitude, longitude. Plain strings named in the PUT model except the numbers.",
+    "title": "Prove the 12 newly seen CentralReach keys survive",
+    "why": "Same class as Job Title, expected safe, but never echoed live."
+   }
+  },
+  "NL-f": {
+   "version": 2,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "NL-f",
+    "needs_zeke_decision": true,
+    "order": 68,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Option A: Zeke names one existing pay type name and one pay code name (or the production employee who holds them; 6 unread candidates remain), then rerun check-cr-remaining-sendback.mjs --write --entity employee (about 16 calls). Option B (interim): when payTypes or payCodes is non-empty in the read, send no core PUT and fail the record with a named reason, as the SSN guard does.",
+    "requirement_failed": "BR16; decision 67; R-48.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md NL-f",
+     "apply-recheck-log-2026-11-24.md decision 7",
+     "cr-live-checks-L1-L3-2026-11-24.md section 5 item 4",
+     "cr-update-semantics-and-sendback-risks-2026-11-24.md section 5",
+     "cr-live-checks-remaining-2026-11-24.md sections 1, 3, 4"
+    ],
+    "state": "Not testable yet: the API needs a pay type name and a pay code name (free text, no list or lookup in the spec); none of 5 production employees read held any, and no name was invented. Filled on 1 of 15 sampled production employees. They are PUT-model fields, so sending them back could replace or duplicate them. Blocker for the phase one cutover only if phase one employees can hold them.",
+    "title": "Prove filled pay types and pay codes survive the update",
+    "why": "Payroll data."
+   }
+  },
+  "NL-g": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "NL-g",
+    "needs_zeke_decision": true,
+    "order": 164,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Zeke accepts them as resting test data, or clears them by hand on the CentralReach screen (client 5384589, address / map location).",
+    "requirement_failed": "Test data hygiene; the API cannot clear them.",
+    "sources": [
+     "cr-live-checks-remaining-2026-11-24.md box at the top, sections 2 and 4"
+    ],
+    "state": "The client had neither key; it now holds the test values 40.123456 / -75.654321. A PUT with null and a PUT with an empty string both returned 200 and left them in place.",
+    "title": "Latitude/longitude test values left on test client 5384589",
+    "why": "Harmless to the build; it only changes the record's baseline."
+   }
+  },
+  "NO-MERGE": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Release steps",
+    "id": "NO-MERGE",
+    "needs_zeke_decision": false,
+    "order": 163,
+    "owner": [
+     "Zeke",
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Do not merge main now. Resolve the two conflicts at the PR to main after the retest.",
+    "requirement_failed": "Agreed with the build chat and accepted by Zeke ('We will do your recommendation please').",
+    "sources": [
+     "SANDBOX-TESTING-HANDOFF.md state section",
+     "coordinator message 2026-11-24"
+    ],
+    "state": "Main has 2 docs-only commits. A merge has 2 add/add conflicts: docs/workstreams/sandbox-integration/START.md and STATE.md.",
+    "title": "Do not merge main until the PR after retest (2 conflicts)",
+    "why": "A merge now would add conflict work and change the tree under test."
+   }
+  },
+  "O-11": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "O-11",
+    "needs_zeke_decision": false,
+    "order": 51,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "First changed-email update on a test employee in Stage 8.",
+    "requirement_failed": "Employee email B4, decision 47.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-11, R-15"
+    ],
+    "state": "Built; never proven.",
+    "title": "Changed employee email accepted by CentralReach",
+    "why": "A refusal ends the run in error."
+   }
+  },
+  "O-14": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-14",
+    "needs_zeke_decision": true,
+    "order": 118,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Decide: two new CentralReach fields by script, or the Location #2 text into Work Schedule #1 and #2.",
+    "requirement_failed": "Work schedules C18 / guide C36 (L368, L515-516).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-14",
+     "guide-to-code-trace-2026-11-24.md section 3.1 C36"
+    ],
+    "state": "Open; not requested.",
+    "title": "Location #2 work schedules have no CentralReach field",
+    "why": "A BT working at Location #2 shows the Location #1 schedule only."
+   }
+  },
+  "O-17": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-17",
+    "lines": "CASE-070, BCBA-137, BCBA-184, TRG-243",
+    "needs_zeke_decision": true,
+    "order": 115,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "United Care names or creates the CentralReach employee field; then map from the BCBA coordinator fields as the Case does (decision 64); Zeke picks the field.",
+    "requirement_failed": "Care Coordinator C10, B11; guide B30 (BCBA Care Coordinator) has no code; 4 ledger lines BLOCKED.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-17",
+     "guide-to-code-trace-2026-11-24.md section 3.1 B30",
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED cause O-17"
+    ],
+    "state": "Open; owners scope not needed for the Case; no CentralReach employee field for the BCBA.",
+    "title": "Care Coordinator target for the Case email and the BCBA",
+    "why": "Not built for the BCBA."
+   }
+  },
+  "O-18": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-18",
+    "needs_zeke_decision": true,
+    "order": 116,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Confirm no CentralReach field is wanted and retire the guide row, or name the field (Sara).",
+    "requirement_failed": "Per-BT hours C21/C39 (guide L370, L518).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-18",
+     "guide-to-code-trace-2026-11-24.md section 3.1 C39"
+    ],
+    "state": "Open; the hours are used only inside the total.",
+    "title": "Per-BT hours field in CentralReach",
+    "why": "Not built."
+   }
+  },
+  "O-19": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-19",
+    "needs_zeke_decision": false,
+    "order": 117,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Answer from Sara; until then the guide's 'pending' stands.",
+    "requirement_failed": "C38, C31; guide C61 (insurance_id_3 'pending').",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-19",
+     "guide-to-code-trace-2026-11-24.md section 3.1 C61"
+    ],
+    "state": "Open; Medicaid types use the Medicaid pair (decision 32); 'Unsure' gets no pair.",
+    "title": "Insurance ID 3 and 4; 'Unsure' insurance type",
+    "why": "Low risk: no CentralReach write is made."
+   }
+  },
+  "O-20": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Rules to decide",
+    "id": "O-20",
+    "needs_zeke_decision": true,
+    "order": 109,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke decides: keep and add to the guide, or stop sending.",
+    "requirement_failed": "Same rule; BT/RBT mailing address in the guide (T5) lists no apartment.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-20",
+     "guide-to-code-trace-2026-11-24.md section 4.1"
+    ],
+    "state": "Kept until decided; the only change without a decision.",
+    "title": "BT/RBT apartment (home_apt) sent as address line 2",
+    "why": "One field outside the guide."
+   }
+  },
+  "O-21": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Rules to decide",
+    "id": "O-21",
+    "needs_zeke_decision": true,
+    "order": 30,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "One line from Zeke confirming the Contact workflow is not needed for the Guardian fields; then the Case-path Guardian test (GS-1) proves the remaining inferred point.",
+    "requirement_failed": "Guardian changes must reach the Case ([GER-CONTACT]; 11/09 note: Guardian fields are Case sync properties); guide K1, K6.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-21",
+     "previous-testing-chat-open-items-2026-11-24.md PT-10",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-4",
+     "apply-recheck-log-2026-11-24.md decision 1",
+     "apply-C-and-audit-log-2026-11-24.md decision 1",
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md open question 5",
+     "apply-recency-guide-draft-log-2026-11-24.md inserts needing Zeke",
+     "sandbox-coverage-recheck-2026-11-24.md check 2 weak"
+    ],
+    "state": "Recommended retired; Zeke has not said so. 43 ledger lines and 9 matrix rows carry '[pending Zeke: Contact workflow confirmation]'; 15 lines rest on GS-1 alone; guide inserts X-33a/b, N-8, X-36a, B3-01 to B3-06 and B3-46 depend on it.",
+    "title": "Confirm no separate Contact workflow is needed",
+    "why": "The code reads only test_record from a Contact; the fan-out queues Cases only."
+   }
+  },
+  "O-23": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-23",
+    "needs_zeke_decision": false,
+    "order": 129,
+    "owner": [
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Answer, and decide per pair.",
+    "requirement_failed": "Duplicate safety BR11, A-22; R-1.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-23, A-20"
+    ],
+    "state": "Open with United Care; two pairs.",
+    "title": "Two Workday IDs on one person; duplicate checks in CentralReach",
+    "why": "Duplicate risk."
+   }
+  },
+  "O-24": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-24",
+    "needs_zeke_decision": false,
+    "order": 130,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "nice",
+    "recommendation": "Name the source property.",
+    "requirement_failed": "None stated in the source.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-24"
+    ],
+    "state": "Open.",
+    "title": "Alternate service-address copy workflow",
+    "why": "(tracker's suggestion) Closes an open question before launch."
+   }
+  },
+  "O-25": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "O-25",
+    "needs_zeke_decision": false,
+    "order": 131,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "After the deploy, confirm the app overview shows no old-version calls.",
+    "requirement_failed": "None stated in the source.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-25"
+    ],
+    "state": "Open.",
+    "title": "Confirm no old HubSpot API versions are called",
+    "why": "(tracker's suggestion) Avoids a surprise deprecation after launch."
+   }
+  },
+  "O-26": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "O-26",
+    "needs_zeke_decision": false,
+    "order": 52,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Stage 8 Contact test; the sweep is the fallback.",
+    "requirement_failed": "Contact mirror K5.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-26, A-7",
+     "apply-recency-guide-draft-log-2026-11-24.md B3-14, B3-15"
+    ],
+    "state": "Open: untested HubSpot behaviour.",
+    "title": "Contact mirror changes fire the employee and Case workflows",
+    "why": "Mirror fields reach CentralReach only if a workflow, the poller or the sweep picks them up."
+   }
+  },
+  "O-28": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-28",
+    "needs_zeke_decision": false,
+    "order": 119,
+    "owner": [
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Sara's answer (via Danny) or a screen check in Stage 8.",
+    "requirement_failed": "C26, C27, C31 (Known Allergies, Diagnosis, Auth Period, several names).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-28, A-9"
+    ],
+    "state": "Built on assumed formats; address, availability, physician and allergies settled by real values.",
+    "title": "Text formats CentralReach staff expect",
+    "why": "Staff-visible text."
+   }
+  },
+  "O-29": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-29",
+    "needs_zeke_decision": false,
+    "order": 132,
+    "owner": [
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Record a staff rule (United Care via Danny).",
+    "requirement_failed": "BR16; R-4.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-29, A-19"
+    ],
+    "state": "Open.",
+    "title": "Do staff edit mapped fields in CentralReach?",
+    "why": "Later HubSpot changes overwrite staff edits to mapped fields."
+   }
+  },
+  "O-34": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "O-34",
+    "lines": "RD-002, RD-003, RD-004, BT-145, LBL-009, TRG-001",
+    "needs_zeke_decision": true,
+    "order": 98,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Re-read the Doc revision, show Zeke the exact text, write on his word; batch 2 indexes after batch 1.",
+    "requirement_failed": "BUILD-PLAN 9.9: the guide must match the build. Guide-to-code trace: 29 rows implemented differently by a recorded decision not yet in the Doc; 6 ledger lines (now class DOCUMENTATION) close only when the guide is written.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-34",
+     "previous-testing-chat-open-items-2026-11-24.md PT-33, PT-38",
+     "guide-to-code-trace-2026-11-24.md sections 3.3, 5",
+     "apply-recheck-log-2026-11-24.md DOCUMENTATION class"
+    ],
+    "state": "The latest dated note in the Doc is from 11/20. Nothing written to the Doc. Inserts are drafted in three batches (items GUIDE-B1 to GUIDE-B3).",
+    "title": "Guide is behind the code: 29 decision-based differences",
+    "why": "Readers of the guide would find rules the code no longer follows."
+   }
+  },
+  "O-43": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-43",
+    "needs_zeke_decision": false,
+    "order": 125,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Confirm before go-live.",
+    "requirement_failed": "Total Assigned Hours C20 (decision 41).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-43",
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md independent review accuracy 2"
+    ],
+    "state": "The build chat lists it open with United Care; the guide draft review says Zeke answered on 11/23 and the package closed O-43 with no code change. Needs a one-line confirmation.",
+    "title": "Confirm the total-hours source with United Care",
+    "why": "The two sources disagree on whether it is closed."
+   }
+  },
+  "O-46": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-46",
+    "needs_zeke_decision": false,
+    "order": 126,
+    "owner": [
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "nice",
+    "recommendation": "Ask United Care whether any client or employee has one.",
+    "requirement_failed": "State C8, B7, T4.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-46"
+    ],
+    "state": "Open.",
+    "title": "US territories missing from the state list",
+    "why": "Such a record ends in error."
+   }
+  },
+  "O-48": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-48",
+    "needs_zeke_decision": false,
+    "order": 127,
+    "owner": [
+     "United Care (Danny, Sara)",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "United Care corrects them or accepts the errors.",
+    "requirement_failed": "Email and phone B4, B7, T2, T4.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-48"
+    ],
+    "state": "Those records end in error every run.",
+    "title": "26 bad employee emails and about 24 short phones",
+    "why": "Visible errors on every run."
+   }
+  },
+  "O-51": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-51",
+    "lines": "BT-146",
+    "needs_zeke_decision": true,
+    "order": 128,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Confirm with Danny and the client; create the property before T9 is built.",
+    "requirement_failed": "B9, T9, BR16; ledger BT-146 BLOCKED.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-51, BP-T9",
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED cause T9",
+     "guide-to-code-trace-2026-11-24.md B26"
+    ],
+    "state": "The BCBA has personal_email (110 of 374 filled). The BT/RBT has none in production or sandbox; T9 is held and nothing is sent.",
+    "title": "BT/RBT personal email property (T9)",
+    "why": "A requested missing property fails every run."
+   }
+  },
+  "O-61": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Azure, budget and monitoring",
+    "id": "O-61",
+    "lines": "GC-059",
+    "needs_zeke_decision": true,
+    "order": 97,
+    "owner": [
+     "Zeke",
+     "builder chat",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke decides before cutover; approve it if the log queries must parse every run reliably, then the build chat builds it and the 4 KQL files follow.",
+    "requirement_failed": "Monitoring and log stitching BR15, BR21; ledger GC-059 is BLOCKED on it (the only new BLOCKED line).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-61",
+     "previous-testing-chat-open-items-2026-11-24.md PT-02",
+     "apply-recheck-log-2026-11-24.md decision 14, slice 08 GC-059",
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED cause 'Item 13'"
+    ],
+    "state": "Not built; awaiting Zeke's word. Log lines can interleave; the KQL files stitch lines today. The sources differ on timing: the previous testing chat recommended building it after phase one; the apply-recheck worker says decide before cutover.",
+    "title": "One JSON line per log call (item 13): decide before cutover",
+    "why": "Not a sync rule; it decides how reliably the logs can be read in an unattended phase one."
+   }
+  },
+  "O-62-P2": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Code fixes",
+    "id": "O-62-P2",
+    "needs_zeke_decision": true,
+    "order": 151,
+    "owner": [
+     "Zeke",
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Build before the existing-records phase.",
+    "requirement_failed": "BR14, BR19 (build package items 21, 22).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-62 (items 21, 22)"
+    ],
+    "state": "Not built.",
+    "title": "Label-only retry and the mapping version bump rule",
+    "why": "Call cost."
+   }
+  },
+  "O-62": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Azure, budget and monitoring",
+    "id": "O-62",
+    "needs_zeke_decision": true,
+    "order": 96,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)",
+     "builder chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "Build item 19 before cutover; ask Danny / CentralReach H-Q1 to H-Q3; run H-Q4 read-only before cutover.",
+    "requirement_failed": "Core tier 150,000 calls a month (BR14, BR19); package H-Q1 to H-Q4; rate limit O-30 (R-34).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-62 (item 19), V44, R-44, O-30",
+     "previous-testing-chat-open-items-2026-11-24.md PT-03"
+    ],
+    "state": "Item 19 (daily call count and alarm) not built. Budget corrected: 9 linked BT/RBT, 0 BCBA, 491 linked Cases; about 16,800 calls on the first deploy (11.2%), 0 while the gates are closed. Unanswered: calls used this month and reset date, what CentralReach counts, the rate limit; prod-change-rates.mjs never run; Cosmos link records not read (V44).",
+    "title": "CentralReach call budget: alarm and missing facts",
+    "why": "Phase one volume cannot be projected without them; the 5 AM and 1 PM refreshes depend on the rate limit."
+   }
+  },
+  "O-63": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "O-63",
+    "needs_zeke_decision": false,
+    "order": 65,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Keep the fix; close it only after NL-a, NL-c, NL-e, NL-f and L4 pass (the client payor round trip passed in Zeke's client L1 run).",
+    "requirement_failed": "Unmapped CentralReach fields blanked by a subset PUT (BR16, C2, B3, T2; decision 67). Zeke: 'The only fields we should be sending over that are updating in CentralReach are the fields that are listed on the Google Doc as requirements.' Ruling: keep the fix with an SSN guard.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-63, R-39, L1, L2, L3",
+     "previous-testing-chat-open-items-2026-11-24.md PT-30",
+     "build-chat-2-field-wipe-fix-REVIEW-2026-11-24.md verdict",
+     "cr-live-checks-L1-L3-2026-11-24.md summary, addendum"
+    ],
+    "state": "Fix built and uncommitted: the update body is the read with mapped keys laid over it; no PUT when nothing mapped differs; SSN guard built and reviewed. L1 to L3 ran (42 calls): employee echo PASS 28 of 28 keys. Zeke's client L1 run: a filled payor PASS. Still unproven: client diagnosis code, additional contact, secondary payor; employee pay lists; latitude/longitude; a filled SSN; new keys.",
+    "title": "Field-wipe fix: close only after the live checks pass",
+    "why": "Proven blanking of Job Title and Chosen Name without the fix; the fix is not production-safe until the open shapes are proven."
+   }
+  },
+  "O-65": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-65",
+    "needs_zeke_decision": false,
+    "order": 112,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "blocker",
+    "recommendation": "Set the two BCBAs to Grad Permit; add the 10 links (United Care).",
+    "requirement_failed": "Grad Permit C12, C13, D15 (marker reads only lba_licensure__ny).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-65, V21",
+     "previous-testing-chat-open-items-2026-11-24.md PT-48",
+     "guide-to-code-trace-2026-11-24.md C29"
+    ],
+    "state": "28 holders; 10 have no 151 link; two BCBAs have lba_licensure__ny blank (4 Cases, 3 linked, would send the holder's own name to 131308); 49 holder Cases after the fix. Phase one, because new Cases read existing BCBAs.",
+    "title": "Grad Permit data fixes before go-live",
+    "why": "Otherwise their new Cases are treated as not Grad Permit."
+   }
+  },
+  "O-67": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-67",
+    "needs_zeke_decision": true,
+    "order": 124,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Read the linked clients' line 1 first, then Zeke chooses cleanup rules.",
+    "requirement_failed": "Address C24, C8; R-42.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md V6, O-67"
+    ],
+    "state": "Partly checked: doubled unit on 201 Cases (93 linked), 'PH' 133 (57), comma in line 1 on 503 (170), repeated state on 11, no ZIP on 28, 326 with no state (6 linked); 8 Cases skip C24 rules; '?' placeholder not caught; what CentralReach holds is not known.",
+    "title": "Service address line 1 defects",
+    "why": "New Cases send these values."
+   }
+  },
+  "O-68": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-68",
+    "needs_zeke_decision": true,
+    "order": 122,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Read a few linked pairs first; then Zeke picks: send as stored, or drop the credential.",
+    "requirement_failed": "C31, decision 54; R-43.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md V11, O-68"
+    ],
+    "state": "160 of 2,044 Medicaid names end with a comma credential; 128 in-scope outputs hold a comma; CentralReach (107 cached) uses one space. 5 outputs end in a non-10-digit NPI.",
+    "title": "Physician names with a credential",
+    "why": "Wrong text in field 131151."
+   }
+  },
+  "O-69": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-69",
+    "needs_zeke_decision": true,
+    "order": 123,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Accept (or add them to the none-like list).",
+    "requirement_failed": "Allergies C26, decision 63; R-43.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md V8, O-69",
+     "previous-testing-chat-open-items-2026-11-24.md PT-06"
+    ],
+    "state": "2 of 314 ('Not sure', 'unknown') are sent as typed. Also open: whether 'NKA' / 'No known allergies' should count as none (sent as typed today).",
+    "title": "Two 'Confirmed' allergy explanations that are not allergens",
+    "why": "2 Cases."
+   }
+  },
+  "O-70-SETUP": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "O-70-SETUP",
+    "needs_zeke_decision": false,
+    "order": 33,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke fixes (a) and (c) in the sandbox (P-2, P-3); owner re-saves happen after the deploy in S1; testing chat reads back.",
+    "requirement_failed": "Care Coordinator C10 and Referral Other C36 (decisions 41, 56, 64).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-70 (a,c,e)",
+     "previous-testing-chat-open-items-2026-11-24.md PT-47",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-2, P-3",
+     "apply-C-and-audit-log-2026-11-24.md O6"
+    ],
+    "state": "(a) sandbox referral_other is plain text, needs a property sync; (c) 1 Team Member record, 1 missing_match, 1,278 blank; coordinator workflow 1933886108 re-enrol on; Team Member record for owner 161391908 needed (P-2). (e) create-test-records.mjs set care_coordinator_name; apply-C made it a decoy with a different value.",
+    "title": "Sandbox Care Coordinator and Referral Other set-up",
+    "why": "Rows C10 and C36 cannot pass without them."
+   }
+  },
+  "O-70": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "O-70",
+    "needs_zeke_decision": false,
+    "order": 31,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke edits the sandbox trigger lists as in run sheet P-3, after the deploy (S1 item 0) with the Case refresh workflows off; the testing chat reads them back and confirms no run in record-timeline.kql.",
+    "requirement_failed": "Every webhook-path proof; decision 51; C10, C36, service address two-line rule.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-70 (b)",
+     "previous-testing-chat-open-items-2026-11-24.md PT-17, PT-31",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-3",
+     "apply-recheck-log-2026-11-24.md O3"
+    ],
+    "state": "Workflow 'CR - Case Ongoing Refresh' (1931927833) triggers on two retired properties (client_service_hours_total, full_home_address) and lacks service__stateregion_2, referral_other, the 3 coordinator properties, enter_in_central_reach; the Guardian first/last name, email, phone, location and referral_source must be on the Case list (SU-6).",
+    "title": "Sandbox Case workflow triggers are out of date",
+    "why": "Without a trigger, an edit waits for the poller or the sweep and the webhook path is never proven."
+   }
+  },
+  "O-71": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Rules to decide",
+    "id": "O-71",
+    "needs_zeke_decision": true,
+    "order": 114,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke accepts, as for the BCBA.",
+    "requirement_failed": "BT/RBT date of birth T2, decision 53; R-9 (decision 23).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-71, V27, R-9"
+    ],
+    "state": "BT/RBT date_of_birth is read-only and blank on 6,198 records; every BT/RBT create sends 2000-01-01. Placeholder accepted for now ('A blank date sends 2000-01-01 - this is correct').",
+    "title": "Accept the BT/RBT date of birth placeholder",
+    "why": "The property is calculated and comes only from the Contact."
+   }
+  },
+  "O-72-MEASURE": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "O-72-MEASURE",
+    "needs_zeke_decision": false,
+    "order": 43,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Measure the delay on the S3c creates (CR ID write, list join, tick) and record it; pass mark: any delay up to two poll cycles; stop if no tick within 15 minutes.",
+    "requirement_failed": "Gate follow-up after a create (BR4, BR19; D18 c).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-72",
+     "build-chat-2-gate-followup-B2-2026-11-24.md section 6",
+     "PROMOTE-WORKFLOW-PROMPT-2026-11-24.md consequence 3, section 4",
+     "sandbox-coverage-recheck-2026-11-24.md O2"
+    ],
+    "state": "Investigation closed: intended and safe, no code change; [BR4][BR19] test built. List enrolment is usually slower than an event trigger. Delay must be under about 160 s for the 150 s retry to pass; otherwise the record finishes at the next poll.",
+    "title": "Measure the promote delay in the sandbox (BR4-P)",
+    "why": "Tells Zeke whether a new record finishes in minutes or within the hour."
+   }
+  },
+  "O-72-VIEW": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "O-72-VIEW",
+    "needs_zeke_decision": false,
+    "order": 87,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Build a view per object: CR ID known, creates true, updates not true (or CR ID known and last_sync_status unknown, older than about 2 hours). Check it is empty a few hours after the first creates.",
+    "requirement_failed": "Gate follow-up after a create (BR4, BR19); R-47.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-72, R-47",
+     "build-chat-2-gate-followup-B2-2026-11-24.md section 6 step 3"
+    ],
+    "state": "If the promote workflow never fires, a new record keeps a CR ID with a blank status and nothing alerts.",
+    "title": "Production view for records stuck waiting on promote",
+    "why": "Catches a silent wait."
+   }
+  },
+  "O-73": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Code fixes",
+    "id": "O-73",
+    "needs_zeke_decision": false,
+    "order": 71,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Lists not exact: exclude lists from the echo. latitude/longitude or another key rejected: exclude it. Masked SSN: the guard already stops it; ask CentralReach.",
+    "requirement_failed": "BR16; decisions 67, 68.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-73"
+    ],
+    "state": "Not built (depends on NL-a to NL-f).",
+    "title": "Change the code if the live checks fail",
+    "why": "Decided in advance so the next builder acts fast."
+   }
+  },
+  "O-74": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "O-74",
+    "needs_zeke_decision": true,
+    "order": 73,
+    "owner": [
+     "Zeke",
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Settle with the L2 shape-only read; add a guard only if a mask is seen; add key names only if the key survey finds one.",
+    "requirement_failed": "BR16.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-74",
+     "build-chat-2-ssn-guard-2026-11-24.md section 7",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md finding 6"
+    ],
+    "state": "Only ssn is guarded. npiNumber is 10 digits on 6 of 15 reads; other key names (social, taxid) not guarded.",
+    "title": "npiNumber and other masked keys are not guarded",
+    "why": "Same masking question at lower risk."
+   }
+  },
+  "O-75": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "O-75",
+    "needs_zeke_decision": false,
+    "order": 74,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)",
+     "CentralReach support"
+    ],
+    "priority": "blocker",
+    "recommendation": "Ask: (1) does the profile PUT replace every field and which are exceptions; (2) is a profile PATCH planned; (3) is ssn masked on the GET (and is it blanked when left out); (4) do PayTypes, PayCodes, PrimaryPayor, AdditionalContact, ClientDiagnosisCode omissions remove records.",
+    "requirement_failed": "BR16; decision 67.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-75",
+     "cr-update-semantics-and-sendback-risks-2026-11-24.md section 5"
+    ],
+    "state": "Not asked.",
+    "title": "Ask CentralReach support four update questions",
+    "why": "The public spec is silent; this is the only proof for lists and SSN."
+   }
+  },
+  "O-8": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "O-8",
+    "needs_zeke_decision": false,
+    "order": 113,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke fixes the 5 and gets Sara's word ('I will handle this.'); a different format is one line in workdayIdIsValid.",
+    "requirement_failed": "Workday ID BR2, BR8; decision 58 (7 digits).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md O-8, V28, R-8",
+     "guide-to-code-trace-2026-11-24.md B18, T13"
+    ],
+    "state": "7-digit check built (uncommitted), pending Sara's final word. 5 production records fail (4 BT/RBT, 1 BCBA); one linked BT/RBT holds an SSN-shaped value (sensitive); 2 other linked BT/RBTs have blank IDs.",
+    "title": "Fix five bad Workday IDs and get Sara's word",
+    "why": "Wrong IDs are stored in CentralReach for good."
+   }
+  },
+  "OI-1.11": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Rules to decide",
+    "id": "OI-1.11",
+    "needs_zeke_decision": true,
+    "order": 155,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Decide at readiness.",
+    "requirement_failed": "BR3, BR4; D19.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md OI-1.11"
+    ],
+    "state": "The two-box gate keeps them out while the boxes are blank.",
+    "title": "Checklist ticks on up to 264 existing employees",
+    "why": "Existing records are phase two."
+   }
+  },
+  "OI-1.8": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Rules to decide",
+    "id": "OI-1.8",
+    "lines": "TRG-285",
+    "needs_zeke_decision": true,
+    "order": 135,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke states which governs; TRG-285 then leaves BLOCKED.",
+    "requirement_failed": "Guide conflict: 'No production rollout is authorized' vs Danny's 11/14 'clear to finish' (RG D15, C11, GC-106); ledger TRG-285 BLOCKED.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md OI-1.8",
+     "apply-C-and-audit-log-2026-11-24.md decision 12",
+     "apply-recency-slices-log-2026-11-24.md section 4",
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED cause open decisions"
+    ],
+    "state": "No answer recorded; recommended: confirm Ruling B settles it.",
+    "title": "Which rule governs the production rollout (Ruling B)?",
+    "why": "The guide still says no rollout is authorized."
+   }
+  },
+  "OI-2": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "OI-2",
+    "needs_zeke_decision": false,
+    "order": 90,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "Create each in production; confirm.",
+    "requirement_failed": "BR15; gates 7, 9, 12.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md OI-2, R-18"
+    ],
+    "state": "Sandbox mostly set; production not: failures report per object, waiting view, 24-hour report, test segments, crm.objects.owners.read scope (Danny; BCBA Care Coordinator only), BCBA personal-email sync property. R-18: a temporary ID stays in CentralReach until staff act (accepted; waiting view and Danny's alerts).",
+    "title": "HubSpot production reports, views and scopes",
+    "why": "Visibility of error and waiting records."
+   }
+  },
+  "OI-3a": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "OI-3a",
+    "needs_zeke_decision": false,
+    "order": 136,
+    "owner": [
+     "United Care (Danny, Sara)",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Danny and Sara reply; BUILD-PLAN 9.4. The create signal is needed before cutover; the backfill is phase two.",
+    "requirement_failed": "BR3, BR8, BR10; questions Q2, Q3, Q4, Q16, Q18 (Q33, Q35, Q36).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md OI-3 (Q2, Q3, Q4, Q16, Q18)"
+    ],
+    "state": "Open: two BT records with mismatched External System IDs; production link backfill (515 employees with Entered = Yes and no employee_id, 'handled at go-live'); Workday alerts follow-up; create signal (Sara).",
+    "title": "United Care answers: IDs, backfill and the create signal",
+    "why": "Duplicates."
+   }
+  },
+  "OI-3b": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "OI-3b",
+    "needs_zeke_decision": false,
+    "order": 137,
+    "owner": [
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "nice",
+    "recommendation": "Answer or drop.",
+    "requirement_failed": "CL, C31, C38; questions Q8, Q11, Q13, Q14.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md OI-3 (Q8, Q11, Q13, Q14)"
+    ],
+    "state": "Open: funding labels for NJ and CO insurers (not sent today); Medicaid or commercial pair property; insurance_id_3; Case History Log.",
+    "title": "United Care answers: funding labels and insurance fields",
+    "why": "(tracker's suggestion) Closes the questions before launch."
+   }
+  },
+  "OI-4": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "OI-4",
+    "needs_zeke_decision": true,
+    "order": 142,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Zeke names an owner.",
+    "requirement_failed": "None stated in the source.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md OI-4"
+    ],
+    "state": "Separate workstream; no owner; target before March 2027.",
+    "title": "Name an owner for the API version migration",
+    "why": "(tracker's suggestion) The deadline is after phase one but needs someone on it."
+   }
+  },
+  "OI-5": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "OI-5",
+    "needs_zeke_decision": false,
+    "order": 60,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Test in Stage 8 on test records.",
+    "requirement_failed": "Duplicate and identity rules BR3, T1, A-20.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md OI-5 (c,f,g,i)",
+     "cr-live-checks-L1-L3-2026-11-24.md section 5 item 8"
+    ],
+    "state": "Untested: what a 409 matches on; RBT CO accepted by the API; an update setting the External System ID on an employee that has none; a second employee with an existing External System ID. L3 saw externalSystemId absent on 9 of 15 production employees.",
+    "title": "CentralReach behaviours still untested (409, RBT CO, External ID)",
+    "why": "Employees without an ID will get one on update; whether CentralReach accepts that is not recorded."
+   }
+  },
+  "P-10": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-10",
+    "lines": "CLB-039, TRG-161, TRG-202, TRG-274",
+    "needs_zeke_decision": true,
+    "order": 20,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke names the property and confirms the sandbox workflow; the CO poller half then runs on day 2.",
+    "requirement_failed": "Coverage gate: 4 lines BLOCKED (X07b-3b).",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED by cause",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-10",
+     "apply-C-and-audit-log-2026-11-24.md decision 3"
+    ],
+    "state": "The property name is in no repo source; whether sandbox 52311591 runs the 1 PM workflow is unconfirmed.",
+    "title": "Name the BT 1 start-date property for the 1 PM flip",
+    "why": "The step is designed and waits on one fact only Zeke holds."
+   }
+  },
+  "P-11": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-11",
+    "lines": "API-033, CASE-198, BT-138, TRG-171, TRG-295, TRG-296",
+    "needs_zeke_decision": true,
+    "order": 18,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke confirms the method and that the screen allows removing its labels.",
+    "requirement_failed": "Coverage gate: 6 lines BLOCKED (dead-letter and alert path).",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED by cause",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-11",
+     "apply-C-and-audit-log-2026-11-24.md decision 5"
+    ],
+    "state": "Open decision 5. Recommended: record-isolated label removal on test record 5385357 on the CentralReach screen, one edit, restore before the next poll; email receiver added at S0-D (Azure write).",
+    "title": "Pick the forced-failure method and email receiver (S8-3)",
+    "why": "No app-wide setting is changed; the failure chain can finish on day 1."
+   }
+  },
+  "P-12": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-12",
+    "lines": "BT-153, TRG-168, TRG-169a, TRG-169b, TRG-169c, TRG-170",
+    "needs_zeke_decision": false,
+    "order": 17,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke builds the N6 failures reports and waiting views in sandbox 52311591 before S7; they then go to production (see OI-2).",
+    "requirement_failed": "Coverage gate: 6 lines BLOCKED on N6 (BR15 visibility of error and waiting).",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED by cause",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-12",
+     "sandbox-coverage-recheck-2026-11-24.md check 5"
+    ],
+    "state": "Not built in the sandbox; U-40 in S7 needs them.",
+    "title": "Build failure reports and waiting views in the sandbox",
+    "why": "A set-up dependency: the lines cannot run until the views exist."
+   }
+  },
+  "P-14": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-14",
+    "needs_zeke_decision": false,
+    "order": 37,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "Testing chat runs the read-only S0 checks, the UW baselines and the SSN shape lines (absent / blank / sendable / not sendable, never the value).",
+    "requirement_failed": "Retest pre-flight (SU-3, SU-4, SU-5, SU-8, SU-9, SU-11).",
+    "sources": [
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-14",
+     "apply-recheck-log-2026-11-24.md E10, section 7 item 11"
+    ],
+    "state": "Not run.",
+    "title": "Read-only S0 checks and baselines",
+    "why": "S1 depends on them; stop rule 14 stops the run if a test record's SSN is not sendable."
+   }
+  },
+  "P-1b": {
+   "version": 1,
+   "data": {
+    "blocks": "Commit",
+    "group": "Code fixes",
+    "id": "P-1b",
+    "lines": "CLB-160, TRG-297, TRG-322",
+    "needs_zeke_decision": true,
+    "order": 8,
+    "owner": [
+     "Zeke",
+     "builder chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke decides H-Q6 and gives the word; the build chat builds item 20 with test b2 and names its files for the SU-1 deploy proof; the S10 sweep read proves it live.",
+    "requirement_failed": "Build package item 20 is due 'before cutover'; ledger lines CLB-160 and TRG-297 are BLOCKED on it; package question H-Q6 (leave error records out of the daily sweep, TRG-322) is undecided.",
+    "sources": [
+     "apply-recheck-log-2026-11-24.md O5, X-4, section 7 item 1",
+     "sandbox-coverage-recheck-2026-11-24.md check 5, O5",
+     "build-chat-2-open-items-2026-11-24.md O-62 (item 20)",
+     "previous-testing-chat-open-items-2026-11-24.md PT-04",
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED cause 'Item 20'"
+    ],
+    "state": "Not built. The run sheet now has prerequisite P-1b: the build chat builds item 20 with offline test b2 before the P-1 commit, on Zeke's word, so the tested build equals the cutover build. P-1 = pending build + N1 fix + SSN guard + item 20.",
+    "title": "Build item 20 (sweep retry cap) before the commit",
+    "why": "Avoids a second deploy and a regression round before cutover; affects how long a broken record keeps retrying and the call volume."
+   }
+  },
+  "P-5": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-5",
+    "lines": "TRG-084",
+    "needs_zeke_decision": true,
+    "order": 19,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Latest recommendation (apply-recheck decision 2): accept TRG-084 as PRODUCTION-ONLY; the test script ticks the creates box, so every sandbox create still runs through the gate.",
+    "requirement_failed": "Two-property gate (decision 52, package D18 c); ledger TRG-084.",
+    "sources": [
+     "apply-recheck-log-2026-11-24.md X-3, decision 2",
+     "apply-C-and-audit-log-2026-11-24.md decision 2",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-5",
+     "PROMOTE-WORKFLOW-PROMPT-2026-11-24.md section 5 point 9"
+    ],
+    "state": "The promote workflows are built (OFF); no creates workflow (ticks centralreach_creates_only) exists in the sandbox. The apply-recheck worker moved TRG-084 to PRODUCTION-ONLY (master 4.10 enrolment check) and TRG-085 to COVERED by BR4-P. Earlier (apply-C decision 2) the recommendation was to build it in the sandbox.",
+    "title": "Creates workflow not built in the sandbox: accept production-only check?",
+    "why": "The enrolment that matters is production's; a sandbox-only build adds a step and changes no code path."
+   }
+  },
+  "P-5b": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-5b",
+    "needs_zeke_decision": false,
+    "order": 14,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke confirms they are OFF before S0, then switches them at S3c-0b and S3e.",
+    "requirement_failed": "Two-property gate test (decision 52): the 'linked, creates ticked, updates blank' legs.",
+    "sources": [
+     "apply-recheck-log-2026-11-24.md O1, O8, section 7 item 3",
+     "sandbox-coverage-recheck-2026-11-24.md G4, O1",
+     "PROMOTE-WORKFLOW-PROMPT-2026-11-24.md consequence 1",
+     "previous-testing-chat-open-items-2026-11-24.md PT-23"
+    ],
+    "state": "Applied in the run sheet: the three promote workflows stay OFF from S0 to S3c-0b (confirmed at S0 item 2 and S3-0); after a census showing 0 promotable records, Zeke turns them ON without enrolling existing members for the S3c poller creates (BR4-P measures the delay); OFF again at S3e. Each switch is 'Zeke at step'.",
+    "title": "Switch the promote workflows OFF and ON at the right steps",
+    "why": "When ON they promote every linked record with creates ticked, which removes the state the skip legs test."
+   }
+  },
+  "P-6": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-6",
+    "needs_zeke_decision": false,
+    "order": 35,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke makes the edits on the CentralReach screen (test-record approval).",
+    "requirement_failed": "Unmapped-field baselines (BR16) and label legs.",
+    "sources": [
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-6",
+     "apply-C-and-audit-log-2026-11-24.md section 6 item 5"
+    ],
+    "state": "On test client 5384589: hand-add School 1052688, Pending 97151 Services 1156742, Aetna NY 1082497; set Chosen Name and Middle Initial. On test employees 5384530 and 5384531: Job Title and Chosen Name. UW-4/UW-5 extras if the screen allows.",
+    "title": "Hand edits on CentralReach test records before S0",
+    "why": "S0 baselines and S1 compare against these values."
+   }
+  },
+  "P-7": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-7",
+    "lines": "BT-151",
+    "needs_zeke_decision": true,
+    "order": 21,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Fix the enrolment (latest recommendation); the hand-set fallback proves the values but not the automation.",
+    "requirement_failed": "Coverage gate: BT-151 BLOCKED; test T7 (active_cases_count) failed twice.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED by cause",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-7",
+     "apply-recheck-log-2026-11-24.md O3, decision 4",
+     "apply-C-and-audit-log-2026-11-24.md decision 4",
+     "previous-testing-chat-open-items-2026-11-24.md PT-47"
+    ],
+    "state": "Question 13 open. A hand-set fallback exists (set the count by hand; BT-151 stays BLOCKED). The step now runs at S1 item 0, after the deploy, with the BT/RBT refresh workflows off.",
+    "title": "Fix the 'BT - Active Cases Sync' enrolment",
+    "why": "Rows R2-15, R3-8 and T7 need a real count; an edit before the deploy would push through the old code."
+   }
+  },
+  "P-8": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-8",
+    "lines": "LBL-082",
+    "needs_zeke_decision": true,
+    "order": 23,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "One word from Zeke. If not present, S4 keeps the old manual line and LBL-082 becomes PRODUCTION-ONLY.",
+    "requirement_failed": "Coverage gate: LBL-082 BLOCKED.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED by cause",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-8",
+     "apply-C-and-audit-log-2026-11-24.md decision 6"
+    ],
+    "state": "Waiting on Zeke's word.",
+    "title": "Is the payor-status workflow in the sandbox? (U-46)",
+    "why": "Decides whether the payor label leg can run in the sandbox."
+   }
+  },
+  "P-9": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "P-9",
+    "needs_zeke_decision": false,
+    "order": 36,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke checks on the CentralReach screen.",
+    "requirement_failed": "Retest set-up SU-10.",
+    "sources": [
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md P-9",
+     "apply-C-and-audit-log-2026-11-24.md section 6 item 8"
+    ],
+    "state": "Records 5384589, 5384531, 5384530, 5385360, 5385357 must be active.",
+    "title": "Check the five CentralReach test records are active",
+    "why": "An inactive record would fail S1 for the wrong reason."
+   }
+  },
+  "PD1": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PD1",
+    "needs_zeke_decision": false,
+    "order": 81,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke creates them before the production deploy (sandbox to production), then backfill before the poller runs on Cases.",
+    "requirement_failed": "Care Coordinator C10/C25 and Referral Other C36/C60; decision 64; Ruling A.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md PD1, R-45",
+     "previous-testing-chat-open-items-2026-11-24.md PT-19",
+     "guide-to-code-trace-2026-11-24.md section 3.3 C25, C60"
+    ],
+    "state": "404 in production: referral_other, care_coordinator_first_name, care_coordinator_last_name, coordinator_export_status (8 lowercase options). coordinator_export_source_snapshot is also 404 (not read by the code).",
+    "title": "Create four Case properties in HubSpot production",
+    "why": "Else every Case run stops HUBSPOT_PROPERTY_MISSING; after creation, at least 369 coordinator warnings a day until the backfill."
+   }
+  },
+  "PD2": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PD2",
+    "needs_zeke_decision": false,
+    "order": 82,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "blocker",
+    "recommendation": "Create them, then set the two app settings to the exact names (BUILD-PLAN 9.7).",
+    "requirement_failed": "Two-property gate BR4; decision 52.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md PD2, O-9, R-28",
+     "guide-to-code-trace-2026-11-24.md C06/S19"
+    ],
+    "state": "Code and production guard built (uncommitted). Not created: centralreach_creates_only, centralreach_updates_only on Case, BCBA, BT/RBT (404 in production), their segments, the creates workflow (Entered = Yes and created after the cutover date) and the promote-after-create workflow.",
+    "title": "Create the gate properties, segments and workflows in production",
+    "why": "The production guard refuses anything else; every run fails by design with a wrong gate name."
+   }
+  },
+  "PD3": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PD3",
+    "needs_zeke_decision": false,
+    "order": 88,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "One read-only production GET of a Case with them.",
+    "requirement_failed": "Case fields BR1, C2; R-23.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md PD3, R-23"
+    ],
+    "state": "8 mapped Case properties are 'sensitive' in production only; their definitions 404 without dataSensitivity=sensitive.",
+    "title": "Read the sensitive Case properties in production",
+    "why": "If the Case read omits them, every Case run ends HUBSPOT_PROPERTY_MISSING."
+   }
+  },
+  "PD6": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PD6",
+    "needs_zeke_decision": false,
+    "order": 89,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke edits; node scripts/check-triggers.mjs --expected prints the list.",
+    "requirement_failed": "Decision 51; R-36, R-16 (a change with no trigger arrives late).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md PD6, R-36, R-16",
+     "previous-testing-chat-open-items-2026-11-24.md PT-17"
+    ],
+    "state": "Zeke's task. Add service__stateregion_2, referral_other, the 3 coordinator properties, BCBA date_of_birth (and the Guardian fields and location on the Case list); remove client_service_hours_total, full_home_address. Production workflows cannot be read (403).",
+    "title": "Update production workflow triggers",
+    "why": "A missing trigger is caught only by the poller within the hour (or the sweep within a day); accepted as a fallback, not a plan."
+   }
+  },
+  "PT-05": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "PT-05",
+    "needs_zeke_decision": false,
+    "order": 144,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Take the count from App Insights or CentralReach, not from chat.",
+    "requirement_failed": "CentralReach call count for 2026-11-24.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-05",
+     "SANDBOX-TESTING-HANDOFF.md live state"
+    ],
+    "state": "The hand-off says 27 calls (30 if a script ran twice); later checks by other chats (for example 42 for L1 to L3) are not in that number.",
+    "title": "Take the 11/24 CentralReach call count from the logs",
+    "why": "The chat total is incomplete. Blocks nothing."
+   }
+  },
+  "PT-09": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "PT-09",
+    "needs_zeke_decision": true,
+    "order": 145,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Ask him if anything was lost.",
+    "requirement_failed": "Model and usage instruction.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-09"
+    ],
+    "state": "His message ended mid-sentence after 'Use the best model for the most importance pieces of the build please. I ne'.",
+    "title": "Ask Zeke whether his cut-off message lost anything",
+    "why": "A further instruction may be missing. Blocks nothing."
+   }
+  },
+  "PT-11": {
+   "version": 1,
+   "data": {
+    "blocks": "Commit",
+    "group": "Release steps",
+    "id": "PT-11",
+    "needs_zeke_decision": true,
+    "order": 7,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Read the build chat's pass A review report and put the point to Zeke with a recommendation.",
+    "requirement_failed": "Supervising BCBA field 131308, typed-supplier fallback (decision 61).",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-11"
+    ],
+    "state": "The build chat raised a consequence to confirm with Zeke; its note was cut off and never relayed.",
+    "title": "Relay the build chat's 'blank supplier sends nothing' point",
+    "why": "It may change a rule that is about to be committed."
+   }
+  },
+  "PT-12": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Release steps",
+    "id": "PT-12",
+    "needs_zeke_decision": false,
+    "order": 138,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Read the build chat's pass C report and final report; put the points to Zeke.",
+    "requirement_failed": "Care Coordinator 138851; referral_other production precondition.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-12"
+    ],
+    "state": "One point was about the production precondition; the note was cut off and never relayed.",
+    "title": "Relay the build chat's pass C points",
+    "why": "Same as PT-11."
+   }
+  },
+  "PT-14": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "PT-14",
+    "needs_zeke_decision": false,
+    "order": 146,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "One App Insights query for that window.",
+    "requirement_failed": "No unplanned sync.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-14"
+    ],
+    "state": "The poller was on for a few minutes on 11/24 on Zeke's word, then off; nobody checked what ran.",
+    "title": "Check logs for the minutes the poller was on",
+    "why": "It may have run against sandbox records on the old code. Information only."
+   }
+  },
+  "PT-15": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "PT-15",
+    "needs_zeke_decision": false,
+    "order": 147,
+    "owner": [
+     "testing chat",
+     "builder chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Assess after phase one.",
+    "requirement_failed": "Change detection and lookup cost.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-15"
+    ],
+    "state": "The client read returns externalSystemId when set and omits it when blank; assessment not done.",
+    "title": "Reassess item 23 (External System ID read) after phase one",
+    "why": "Saves one lookup per client update; not a correctness issue."
+   }
+  },
+  "PT-18": {
+   "version": 1,
+   "data": {
+    "blocks": "Commit",
+    "group": "Release steps",
+    "id": "PT-18",
+    "needs_zeke_decision": false,
+    "order": 6,
+    "owner": [
+     "testing chat",
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Run npm test and npm run check:requirements once on the exact tree that will be committed.",
+    "requirement_failed": "Every 'tests pass' figure reported (1,212 to 1,412) comes from the build chat itself.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-18",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md test run"
+    ],
+    "state": "No one outside the build chat has run the full suite on the tree to be committed. The SSN review ran it on a bare copy (1,366 of 1,375 pass; the 9 failures are repo-root files missing from the copy).",
+    "title": "Independent run of the tests on the commit tree",
+    "why": "Confirms the numbers before they are committed and deployed."
+   }
+  },
+  "PT-21": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "PT-21",
+    "needs_zeke_decision": true,
+    "order": 106,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Carry the list so none is treated as done; ask at each step.",
+    "requirement_failed": "Master questions 10 to 38 'decided as recommended'.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-21"
+    ],
+    "state": "Closed by 'apply your recommendation', but each still needs a go-ahead: Google Doc write (12, 15, 19, 29 to 35), Azure write (11, 26, 27, 28, 38), commit (20).",
+    "title": "Decided items still need their step-level go-ahead",
+    "why": "Decided is not the same as done."
+   }
+  },
+  "PT-32": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "PT-32",
+    "needs_zeke_decision": false,
+    "order": 32,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Export or screenshot the trigger lists into the repo.",
+    "requirement_failed": "Every webhook-path proof.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-32"
+    ],
+    "state": "Zeke said 'done'; nothing records the lists but his word.",
+    "title": "Save the sandbox trigger lists in the repo",
+    "why": "The plan depends on them and no one else can read them (production workflows answer 403)."
+   }
+  },
+  "PT-36": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "PT-36",
+    "needs_zeke_decision": true,
+    "order": 102,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Zeke confirms; label them '11/24 — Zeke'.",
+    "requirement_failed": "Care Coordinator: ready sends the name, no_owner clears, anything else leaves the field alone.",
+    "sources": [
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md open question 2",
+     "previous-testing-chat-open-items-2026-11-24.md PT-36",
+     "apply-recency-guide-draft-log-2026-11-24.md left unchanged"
+    ],
+    "state": "These are the package's rules, not Zeke's words; the code does exactly this.",
+    "title": "Care Coordinator status rules labelled 'Proposed'",
+    "why": "Attribution in the guide."
+   }
+  },
+  "PT-37": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Google Doc (guide)",
+    "id": "PT-37",
+    "needs_zeke_decision": false,
+    "order": 104,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Draft the rest in batch 2 or drop each with a reason.",
+    "requirement_failed": "Agent Context Index L36, L76; master rows N-1 to N-25 (except N-7, N-8) and N-27.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-37",
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md third pass"
+    ],
+    "state": "Listed as not drafted; the third pass drafted N-Q12, N-12, N-19 and N-G02.",
+    "title": "Guide index fixes and master rows not yet drafted",
+    "why": "Business rules, entity requirements and current sandbox IDs have no index entry."
+   }
+  },
+  "PT-40": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Azure, budget and monitoring",
+    "id": "PT-40",
+    "needs_zeke_decision": true,
+    "order": 39,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Set it on at S3c-0, after the webhook creates, on Zeke's word.",
+    "requirement_failed": "Poller and sweep paths (BR14) must be proven.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-40",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md S3"
+    ],
+    "state": "OFF (AzureWebJobs.intakePoller.Disabled=true). Zeke: turn it on 'when our changes are implemented and we are ready to test again'.",
+    "title": "Turn the poller on at the retest",
+    "why": "While off, the daily sweep is off too."
+   }
+  },
+  "PT-42": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Azure, budget and monitoring",
+    "id": "PT-42",
+    "needs_zeke_decision": true,
+    "order": 94,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "One written cutover list, each line approved by Zeke.",
+    "requirement_failed": "Production gate; hourly poll.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-42"
+    ],
+    "state": "At cutover: the two gate settings with the exact production names; remove INTAKE_POLLER_SCHEDULE (5-minute test schedule); HubSpot portal settings to production; remove seven retired settings; leave the two unused queues.",
+    "title": "Write and approve the cutover Azure settings list",
+    "why": "A wrong gate name fails every run by design."
+   }
+  },
+  "PT-43": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Azure, budget and monitoring",
+    "id": "PT-43",
+    "needs_zeke_decision": true,
+    "order": 95,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Log alert on 'Intake poller failed'; an email receiver (Danny or a shared inbox) on the dead-letter alert; the daily CentralReach call-count alarm (item 19).",
+    "requirement_failed": "Monitoring: a failing poller alerts nobody; the dead-letter alert reaches only the subscription Owner role.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-43"
+    ],
+    "state": "Not configured.",
+    "title": "Set up alerts for the unattended phase one",
+    "why": "Phase one runs unattended."
+   }
+  },
+  "PT-44": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "PT-44",
+    "needs_zeke_decision": false,
+    "order": 38,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Read-only production HubSpot search before the retest.",
+    "requirement_failed": "Test Workday IDs 3581246, 5729364, 8146275 must not match a real employee.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-44",
+     "apply-C-and-audit-log-2026-11-24.md S3"
+    ],
+    "state": "Not done. prod-review-reads.mjs now has a --workday-ids mode (SU-9).",
+    "title": "Check test Workday IDs do not match real ones",
+    "why": "A match gives waiting and loses the test (not a wrong write)."
+   }
+  },
+  "PT-45": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PT-45",
+    "needs_zeke_decision": false,
+    "order": 92,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Read-only check at cutover.",
+    "requirement_failed": "Staffing association reads (C12).",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-45",
+     "build-chat-2-open-items-2026-11-24.md V20"
+    ],
+    "state": "Not read since October; limits never read. The labels endpoint gives no limit.",
+    "title": "Read production association limits and pipelines",
+    "why": "The sandbox allows one Supervising BCBA per Case; production is unknown."
+   }
+  },
+  "PT-46": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PT-46",
+    "needs_zeke_decision": false,
+    "order": 84,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Read-only production property-history check at cutover, before the promote workflow is turned on.",
+    "requirement_failed": "Promote fires only on the integration's own CR ID write (decided 'Yes, all 7').",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-46",
+     "build-chat-2-gate-followup-B2-2026-11-24.md section 8"
+    ],
+    "state": "Not run.",
+    "title": "Link-property history check at cutover",
+    "why": "If anything else fills the link properties, promote fires wrongly."
+   }
+  },
+  "PT-49": {
+   "version": 1,
+   "data": {
+    "blocks": "Deploy to sandbox",
+    "group": "Sandbox set-up",
+    "id": "PT-49",
+    "needs_zeke_decision": true,
+    "order": 12,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Refresh with create-test-records.mjs --round N --write only AFTER the new build is deployed; include round 4 unless Zeke says otherwise.",
+    "requirement_failed": "BCBA date of birth test rows (B5).",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-49, PT-16",
+     "SANDBOX-TESTING-HANDOFF.md next step 4"
+    ],
+    "state": "Sandbox BCBAs of rounds 1, 2 and 4 still hold the old decoy date 1980-07-04. The testing chat offered to refresh round 4 with rounds 1 and 2; Zeke has not answered.",
+    "title": "Refresh sandbox test records after the deploy",
+    "why": "Refreshing before the deploy would push the decoy through the old code; the new build would send it to CentralReach as a real date."
+   }
+  },
+  "PT-50": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Sandbox set-up",
+    "id": "PT-50",
+    "needs_zeke_decision": false,
+    "order": 34,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Confirm each is done or fold it into the retest set-up.",
+    "requirement_failed": "Round 4 checklist guard (BR10); round 1 and 4 Cases.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-50"
+    ],
+    "state": "Status unknown: untick the round 4 checklist; re-enrol two round 1/4 Cases in workflow 1933886108; give a round 1 BCBA owner 161391908.",
+    "title": "Confirm older sandbox clean-ups from 11/23",
+    "why": "They were asked on 11/23 and never closed."
+   }
+  },
+  "PT-51": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PT-51",
+    "needs_zeke_decision": false,
+    "order": 91,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "A cutover checklist line per asset type; build the reports in the sandbox first.",
+    "requirement_failed": "Zeke's ruling: sandbox properties, workflows, lists and reports are deployed to production.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-51"
+    ],
+    "state": "No check exists that sandbox list, gate and object-type IDs are not carried into production; the failure reports do not exist in the sandbox yet.",
+    "title": "Sandbox-to-production deploy checklist",
+    "why": "Sandbox IDs differ from production IDs."
+   }
+  },
+  "PT-52": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PT-52",
+    "needs_zeke_decision": false,
+    "order": 93,
+    "owner": [
+     "United Care (Danny, Sara)",
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Confirm auto-connect before cutover.",
+    "requirement_failed": "Visibility of clients and employees to the integration.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-52"
+    ],
+    "state": "A dedicated API user (owner Danny) with auto-connect to all new clients from the current user's profile; screen totals never compared.",
+    "title": "Confirm the CentralReach API user sees new clients",
+    "why": "A new client the API user cannot see returns 404 and would be created again."
+   }
+  },
+  "PT-55": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "PT-55",
+    "needs_zeke_decision": true,
+    "order": 148,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Accept, or get the 34 names from HubSpot and add one test.",
+    "requirement_failed": "They must never be requested.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-55"
+    ],
+    "state": "The names are recorded nowhere.",
+    "title": "No test for the 34 archived 'Prior' Case fields",
+    "why": "Low risk."
+   }
+  },
+  "PT-56": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "PT-56",
+    "needs_zeke_decision": true,
+    "order": 149,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Accept, or one focused pass.",
+    "requirement_failed": "Workflows, appendix, change detection lines of the guide.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-56"
+    ],
+    "state": "Reviewed with a lighter line-level pass than the requirements.",
+    "title": "Lighter review of guide lines 705-1280 and 1616-1754",
+    "why": "Stated in the master's limits section."
+   }
+  },
+  "PT-57": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Data and United Care answers",
+    "id": "PT-57",
+    "needs_zeke_decision": false,
+    "order": 160,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "nice",
+    "recommendation": "Keep on the phase-two list.",
+    "requirement_failed": "Existing records.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-57"
+    ],
+    "state": "4,654 BT/RBTs with no type (17 with Entered = Yes, decision 35 applies); 8 NM and 2 VA BCBAs get no state label; 69 hand-entered values in 138851; 6 Confirmed-allergy Cases where CentralReach holds 'None'; 11 Cases with Comorbid / Maladaptive only in clinical fields; 2 Colorado Cases with ' BCBA'; one employee's two leftover flags.",
+    "title": "Phase-two data findings from 11/24",
+    "why": "None affects phase one."
+   }
+  },
+  "PT-58": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "PT-58",
+    "needs_zeke_decision": false,
+    "order": 150,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Move any that will be reused into scripts/sandbox/.",
+    "requirement_failed": "Read-only check scripts.",
+    "sources": [
+     "previous-testing-chat-open-items-2026-11-24.md PT-58"
+    ],
+    "state": "b21-client-read-shape.mjs, item1-employee-read-shape.mjs, prod-btrbt-dob.mjs and guide2md.py live in the previous chat's scratchpad.",
+    "title": "Move reusable check scripts out of the scratchpad",
+    "why": "A reboot clears the scratchpad."
+   }
+  },
+  "PUSH": {
+   "version": 1,
+   "data": {
+    "blocks": "Deploy to sandbox",
+    "group": "Release steps",
+    "id": "PUSH",
+    "needs_zeke_decision": true,
+    "order": 161,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Zeke runs git push origin architecture-update. Do not merge main now (see NO-MERGE). Deploy from the local checkout at the pushed head.",
+    "requirement_failed": "Standing rule: no push without Zeke's word; the testing chat's push was refused by the app's permission check.",
+    "sources": [
+     "SANDBOX-TESTING-HANDOFF.md state section",
+     "coordinator message 2026-11-24"
+    ],
+    "state": "Two commits are local only: 3a02f26 (build) and fcb300e (testing side). Zeke was given the command: git push origin architecture-update. Check git status -sb for whether he has run it.",
+    "title": "Push architecture-update",
+    "why": "The deploy to the sandbox must run the pushed, committed head."
+   }
+  },
+  "PW-FILTER": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "PW-FILTER",
+    "needs_zeke_decision": true,
+    "order": 83,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "Add 'updates not already true' and 'created after the cutover date' to the list filter before the production build. Check that turning it on does not enrol records that already meet the conditions.",
+    "requirement_failed": "Phase one updates only records the integration created; promote fires only on the integration's own CR ID write.",
+    "sources": [
+     "PROMOTE-WORKFLOW-PROMPT-2026-11-24.md consequence 2",
+     "apply-recheck-log-2026-11-24.md decision 8",
+     "previous-testing-chat-open-items-2026-11-24.md PT-23"
+    ],
+    "state": "The sandbox promote workflows enrol from a list (ID known AND creates = Yes AND link known). In production, an existing linked record whose creates box is ticked by mistake would start receiving updates (a phase two record).",
+    "title": "Production promote workflow needs a safer list filter",
+    "why": "Would open updates on records phase one must not touch."
+   }
+  },
+  "PW-LISTS": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "PW-LISTS",
+    "needs_zeke_decision": false,
+    "order": 44,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Read the three workflows and lists in sandbox 52311591 (read-only) before S3.",
+    "requirement_failed": "Promote fires only on the integration's own CR ID write (package recommendation 4).",
+    "sources": [
+     "PROMOTE-WORKFLOW-PROMPT-2026-11-24.md consequence 4, section 5 points 2 to 5",
+     "sandbox-coverage-recheck-2026-11-24.md assumption 2"
+    ],
+    "state": "Built by another agent from Zeke's paste; nobody has opened them. Each list's filters, object, properties and IDs are unverified; whether the link property is filled only by the integration in the sandbox is unchecked.",
+    "title": "Open the promote workflows and check their list filters",
+    "why": "A wrong filter would promote records that phase one must not update."
+   }
+  },
+  "R-1": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "R-1",
+    "needs_zeke_decision": false,
+    "order": 85,
+    "owner": [
+     "Zeke",
+     "testing chat",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "blocker",
+    "recommendation": "Gate only confirmed new hires; read-only census at cutover that no pre-cutover record has centralreach_creates_only ticked.",
+    "requirement_failed": "Duplicate safety BR3, BR4; creates workflow only for records created after cutover (question 24).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-1",
+     "previous-testing-chat-open-items-2026-11-24.md PT-22"
+    ],
+    "state": "181 BT/RBTs and 11 BCBAs are in CentralReach by email or name only; ticking the creates box on any of them makes a duplicate. The workflow filter is the only guard.",
+    "title": "Census so no existing person gets a duplicate",
+    "why": "Duplicate employees in CentralReach."
+   }
+  },
+  "R-10": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Rules to decide",
+    "id": "R-10",
+    "needs_zeke_decision": true,
+    "order": 103,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Zeke keeps the code's rule (insert N-12 states it) or narrows it to Colorado only.",
+    "requirement_failed": "Contact form T1, B1 (decision 17, Q15).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-10",
+     "previous-testing-chat-open-items-2026-11-24.md PT-35",
+     "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md open question 4",
+     "guide-to-code-trace-2026-11-24.md section 4.1"
+    ],
+    "state": "The code gives 'RBT CO' to any BT/RBT with Colorado and not New York (so Colorado plus New Jersey too); the approved wording said Colorado-only. The guide lists only Behavior Technician NY.",
+    "title": "'RBT CO' contact form: wording versus what the code does",
+    "why": "The text and the code differ."
+   }
+  },
+  "R-17": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Rules to decide",
+    "id": "R-17",
+    "needs_zeke_decision": false,
+    "order": 158,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "BUILD-PLAN 9.5 explanation before go-live step 9.8 (3).",
+    "requirement_failed": "BR8; N4.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-17, O-1.16"
+    ],
+    "state": "Now fails one call earlier (client read).",
+    "title": "81 of 100 sampled Client IDs do not resolve",
+    "why": "A wrong write if an ID belongs to another contact."
+   }
+  },
+  "R-2": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "HubSpot production set-up",
+    "id": "R-2",
+    "needs_zeke_decision": false,
+    "order": 86,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Use the segment and the BUILD-PLAN 9.5 list.",
+    "requirement_failed": "Duplicate safety BR3; decisions 18, 20.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-2"
+    ],
+    "state": "Accepted for the sandbox; the production gate applies.",
+    "title": "Duplicate client from a Case without a Client ID",
+    "why": "A duplicate client in CentralReach."
+   }
+  },
+  "R-27": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Rules to decide",
+    "id": "R-27",
+    "needs_zeke_decision": false,
+    "order": 156,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "One read-only duplicates search.",
+    "requirement_failed": "BR11.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-27"
+    ],
+    "state": "Accepted; search stays in BUILD-PLAN 9.4.",
+    "title": "Two HubSpot records holding one CentralReach ID",
+    "why": "Data would alternate between the two records."
+   }
+  },
+  "R-33": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "R-33",
+    "needs_zeke_decision": false,
+    "order": 59,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Follow the 7.1 (e) method.",
+    "requirement_failed": "Client ID BR8.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-33"
+    ],
+    "state": "The test writes to a real client if run on a fresh Case; method is in BUILD-PLAN 7.1 (e).",
+    "title": "Run the 'Wrong Client ID' test by the safe method",
+    "why": "Avoids a write to a real client."
+   }
+  },
+  "R-4": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Rules to decide",
+    "id": "R-4",
+    "needs_zeke_decision": true,
+    "order": 157,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "should",
+    "recommendation": "A per-batch list of changing field names before go-live step 9.8 (3).",
+    "requirement_failed": "BR5, BR16.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-4"
+    ],
+    "state": "Open.",
+    "title": "CentralReach values overwritten on pre-go-live records",
+    "why": "Staff data on existing records."
+   }
+  },
+  "R-41": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "Rules to decide",
+    "id": "R-41",
+    "needs_zeke_decision": true,
+    "order": 159,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Accept for phase one (they are existing records); read a sample before phase two; optional clear rule.",
+    "requirement_failed": "C12, decision 61.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-41, O-66, V22"
+    ],
+    "state": "186 linked Cases have no supervising BCBA and a blank supplier; how many hold a name in CentralReach is not verifiable here.",
+    "title": "Stale Supervising BCBA name never cleared",
+    "why": "Stale value only."
+   }
+  },
+  "R-6": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Live CentralReach tests",
+    "id": "R-6",
+    "needs_zeke_decision": true,
+    "order": 50,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Stage 8 label test; Zeke accepts the remaining risk.",
+    "requirement_failed": "Labels BR19, R-6.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-6"
+    ],
+    "state": "L.2 and the 150 s window are built; read lag remains.",
+    "title": "Staff label edit just before a POST is undone",
+    "why": "Read lag cannot be removed by code."
+   }
+  },
+  "README-APP": {
+   "version": 1,
+   "data": {
+    "blocks": "Deploy to sandbox",
+    "group": "Release steps",
+    "id": "README-APP",
+    "needs_zeke_decision": false,
+    "order": 162,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "The builder chat changes the README line to centralreachserverless.",
+    "requirement_failed": "README line 57 reads func azure functionapp publish centralreachfunction; the deployed app is centralreachserverless (Zeke's Azure screenshot).",
+    "sources": [
+     "README.md line 57",
+     "coordinator message 2026-11-24"
+    ],
+    "state": "Not fixed. The command as written fails.",
+    "title": "README deploy command names the wrong Function App",
+    "why": "A deploy run from the README would fail or hit the wrong app."
+   }
+  },
+  "RECHECK-2": {
+   "version": 2,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "RECHECK-2",
+    "needs_zeke_decision": false,
+    "order": 13,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "blocker",
+    "recommendation": "Finish the fix, run the third confirming check; only then send Zeke the named exceptions list and the BLOCKED list.",
+    "requirement_failed": "Zeke's coverage gate: 'our end to end test must test EVERY requirement, for all entities, in each state, the the webhook and the poller on in azure'. No retest until an independent check shows 0 gaps.",
+    "sources": [
+     "apply-recheck-log-2026-11-24.md sections 1, 2",
+     "sandbox-coverage-recheck-2026-11-24.md verdict",
+     "build-chat-2-open-items-2026-11-24.md T-2, T-1",
+     "previous-testing-chat-open-items-2026-11-24.md PT-24, PT-25, PT-28",
+     "coordinator message 2026-11-24"
+    ],
+    "state": "The first re-check found 20 gaps and 41 findings; all 41 were applied. The second re-check found 2 true gaps (BCBA-034, BCBA-027, one cause: the poller leg for a Workday ID or checklist change) and other findings (5 expected-value mismatches, 7 run-sheet defects, 3 exception defects, 26 citation fixes). The fix is in progress; a third, short confirming check follows. The coverage gate is not confirmed until it reports 0 gaps.",
+    "title": "Second re-check found 2 gaps; fix in progress, third check follows",
+    "why": "The worker's own '0 gaps' was wrong once before; only an independent check counts."
+   }
+  },
+  "RUN-RETEST": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Test plan and coverage",
+    "id": "RUN-RETEST",
+    "needs_zeke_decision": true,
+    "order": 64,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "blocker",
+    "recommendation": "After the items under 'Sandbox retest' close, run S0 to S11 with each Azure and non-test-record step on Zeke's word; read out the sign-off at S11.",
+    "requirement_failed": "Coverage gate: every requirement, entity, state, webhook and poller.",
+    "sources": [
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md section 1, section 6",
+     "apply-recheck-log-2026-11-24.md section 5",
+     "SANDBOX-TESTING-HANDOFF.md next step 4"
+    ],
+    "state": "Run sheet rewritten with the re-check fixes but not yet confirmed by the second re-check: 32 pushes, 18 new CentralReach records, about 1,890 CentralReach calls (about 1.3% of the 150,000 monthly tier), about 12 hands-on hours, 2 calendar days. S12 (phase-two rows) and S13 clean-up are off the critical path.",
+    "title": "Run the sandbox retest S0 to S11 and sign off",
+    "why": "Zeke: 'the most efficient and quickest path to cut to phase 1 of production'."
+   }
+  },
+  "S13": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Housekeeping",
+    "id": "S13",
+    "needs_zeke_decision": false,
+    "order": 63,
+    "owner": [
+     "Zeke",
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Make the test records inactive at S13 clean-up.",
+    "requirement_failed": "Decision 19 (OPEN-ITEMS): each sandbox round leaves test contacts in production CentralReach.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md R-20",
+     "apply-C-and-audit-log-2026-11-24.md decision 7",
+     "sandbox-rounds/retest-run-sheet-2026-11-24.md S13"
+    ],
+    "state": "Accepted. The retest adds 18 new CentralReach records (23 to inactivate in S13); Zeke approved the 18 on 11/24.",
+    "title": "Inactivate the CentralReach test records after the retest",
+    "why": "Every CentralReach write is production."
+   }
+  },
+  "SG-0": {
+   "version": 1,
+   "data": {
+    "blocks": "Commit",
+    "group": "Release steps",
+    "id": "SG-0",
+    "needs_zeke_decision": false,
+    "order": 3,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Record the verdict in BUILD-PLAN decision 68 and WAVE-2-LOG section 14, rerun npm test and the two checks.",
+    "requirement_failed": "Every pass is independently reviewed and recorded before commit (decision 68).",
+    "sources": [
+     "build-chat-2-handover-FINAL-2026-11-24.md section 3 item 1",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md verdict",
+     "build-chat-2-open-items-2026-11-24.md X-2"
+    ],
+    "state": "The review is done: safe to commit, no blockers, 2 should-fix items and 4 nits. The verdict is not yet written into BUILD-PLAN decision 68 or WAVE-2-LOG section 14.",
+    "title": "Record the SSN guard review verdict in the build docs",
+    "why": "The hand-over lists this as the first step once the review arrives."
+   }
+  },
+  "SG-1": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Code fixes",
+    "id": "SG-1",
+    "needs_zeke_decision": false,
+    "order": 76,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "In createOrUpdateClient mark any error before the first PUT/POST with crWriteNotSent = true and restore on that flag in clientSyncWorkflow; add the test (client GET 503 three times, field blanked, next run sends no DELETE). Best model plus independent review.",
+    "requirement_failed": "BR16, rule 5.8 (a failed read is never a clear).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md SG-1",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md finding 1",
+     "coordinator message 2026-11-24"
+    ],
+    "state": "Not built; an older gap narrowed by the SSN pass. A client read that fails without a code (GET 5xx, timeout, 401/408/429, token failure) leaves this run's hashes counted as written; reproduced on fakes as a later metadata DELETE of a value never written.",
+    "title": "Restore after a failed client read misses some failures",
+    "why": "If staff set that field in CentralReach, it would be wiped."
+   }
+  },
+  "SG-2": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Code fixes",
+    "id": "SG-2",
+    "needs_zeke_decision": false,
+    "order": 77,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Add two tests: the lookup codes CR_LOOKUP_UNKNOWN / CR_LOOKUP_UNREADABLE on the creating path; a prior with in-progress hashes and contact ID must come back unchanged (inProgressAsBefore).",
+    "requirement_failed": "BR16.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md SG-2",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md finding 2",
+     "coordinator message 2026-11-24"
+    ],
+    "state": "Not built (tests only). Four mutations survive the full suite.",
+    "title": "Half of the client restore has no test",
+    "why": "A regression would forget an earlier run's possible writes and skip a later clear."
+   }
+  },
+  "SG-3": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Code fixes",
+    "id": "SG-3",
+    "needs_zeke_decision": false,
+    "order": 139,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Keep the code; give the SSN case its own reason sentence naming contact.ssn and saying the SSN on file in CentralReach must be corrected (optional).",
+    "requirement_failed": "BR21 (no values in logs) still met.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md SG-3",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md finding 3"
+    ],
+    "state": "Built as is: the reason reads like a technical glitch.",
+    "title": "Clearer HubSpot message when the SSN guard stops an update",
+    "why": "A HubSpot admin would know what to fix."
+   }
+  },
+  "SG-4": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Code fixes",
+    "id": "SG-4",
+    "needs_zeke_decision": false,
+    "order": 140,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Add '123456789\\n' to the stopped-SSN cases; one direct createOrUpdateEmployee test of the library-level guard (optional).",
+    "requirement_failed": "BR16.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md SG-4",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md finding 4"
+    ],
+    "state": "Not built (tests only); two mutations survive.",
+    "title": "Two SSN guard behaviours not pinned by tests",
+    "why": "Test completeness."
+   }
+  },
+  "SG-5": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase two",
+    "group": "CentralReach send-back checks",
+    "id": "SG-5",
+    "needs_zeke_decision": true,
+    "order": 153,
+    "owner": [
+     "Zeke",
+     "CentralReach support",
+     "builder chat"
+    ],
+    "priority": "nice",
+    "recommendation": "After CentralReach answers whether its GET masks the SSN (and how): reject all-zero values and guard social / taxid only if such a form or key exists.",
+    "requirement_failed": "Zeke's guard rule ('blank or a full 9 digits').",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md SG-5",
+     "build-chat-2-ssn-guard-REVIEW-2026-11-24.md spec ambiguities"
+    ],
+    "state": "Built as specified: 000-00-0000 passes; only a top-level key named ssn is guarded.",
+    "title": "SSN guard edge cases: all zeros and other key names",
+    "why": "A zero mask or another key name would be echoed back."
+   }
+  },
+  "T-3": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Test plan and coverage",
+    "id": "T-3",
+    "needs_zeke_decision": false,
+    "order": 41,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "should",
+    "recommendation": "Keep these rules in the retest; confirm the employeePoller name against src/ in the second re-check.",
+    "requirement_failed": "Path proof BR14, BR18: both paths proven for every entity.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md T-3",
+     "previous-testing-chat-open-items-2026-11-24.md PT-26, PT-27",
+     "sandbox-coverage-recheck-2026-11-24.md check 2 weak cells",
+     "apply-recheck-log-2026-11-24.md efficiency, section 4"
+    ],
+    "state": "Webhooks lag about 9 minutes; the test poll runs every 5. The run sheet now proves the webhook by arrival (record-timeline.kql), uses the source names (employeePoller for employees), turns webhook workflows off during poller pushes, and runs S4 with the hourly poll so webhook runs do the writes (the six weak 'arrival only' cells).",
+    "title": "Prove webhook and poller runs separately",
+    "why": "Otherwise a 'webhook create' may really be a poller create."
+   }
+  },
+  "TRG-323": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Rules to decide",
+    "id": "TRG-323",
+    "lines": "TRG-323",
+    "needs_zeke_decision": true,
+    "order": 22,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "(tracker's suggestion) Zeke reads ledger line TRG-323 and decides, so the line can be classed.",
+    "requirement_failed": "Coverage gate: TRG-323 BLOCKED on open decision O-HS-JOURNAL.",
+    "sources": [
+     "sandbox-coverage-ledger-2026-11-24.md BLOCKED by cause (open decisions)",
+     "sandbox-coverage-recheck-2026-11-24.md check 5"
+    ],
+    "state": "BLOCKED. The sources read for this tracker name the decision but do not describe it.",
+    "title": "Open decision O-HS-JOURNAL blocks one ledger line",
+    "why": "Every BLOCKED line needs its decision before coverage sign-off."
+   }
+  },
+  "V12": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "V12",
+    "needs_zeke_decision": false,
+    "order": 121,
+    "owner": [
+     "testing chat",
+     "Zeke"
+    ],
+    "priority": "should",
+    "recommendation": "Read a sample of linked clients.",
+    "requirement_failed": "Client Availability (decision 54).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md V12"
+    ],
+    "state": "Partly checked: 0 of 104 cached values hold hours; 622 live clients not read.",
+    "title": "Availability text: read real CentralReach values",
+    "why": "The premise is only partly checked."
+   }
+  },
+  "V24": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "Data and United Care answers",
+    "id": "V24",
+    "needs_zeke_decision": false,
+    "order": 134,
+    "owner": [
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "One focused read, or accept.",
+    "requirement_failed": "BR17, C11, decision 55.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md V24"
+    ],
+    "state": "Partly: BT side read on 136 of 2,882 Cases.",
+    "title": "Outgoing BT and On Leave: read the BT side",
+    "why": "2,746 Cases not read."
+   }
+  },
+  "V35": {
+   "version": 1,
+   "data": {
+    "blocks": "After cutover (phase one)",
+    "group": "Housekeeping",
+    "id": "V35",
+    "needs_zeke_decision": false,
+    "order": 141,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "nice",
+    "recommendation": "Mention it in the README if wanted.",
+    "requirement_failed": "Decision 52 (setting names agree across files).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md V35"
+    ],
+    "state": "Fixed in local.settings.example.json; HUBSPOT_EMPLOYEE_ID_PROPERTY is in config.mjs only.",
+    "title": "Mention HUBSPOT_EMPLOYEE_ID_PROPERTY in the README",
+    "why": "Low."
+   }
+  },
+  "WD-RANGE": {
+   "version": 1,
+   "data": {
+    "blocks": "Sandbox retest",
+    "group": "Data and United Care answers",
+    "id": "WD-RANGE",
+    "needs_zeke_decision": false,
+    "order": 62,
+    "owner": [
+     "Zeke",
+     "United Care (Danny, Sara)"
+    ],
+    "priority": "nice",
+    "recommendation": "Ask United Care for a range Workday never issues, for future test IDs.",
+    "requirement_failed": "Safe test Workday IDs (review C S3; O-8, D20).",
+    "sources": [
+     "apply-C-and-audit-log-2026-11-24.md decision 11"
+    ],
+    "state": "Not added; needs United Care.",
+    "title": "Ask United Care for a Workday number range never issued",
+    "why": "Test IDs could otherwise collide with a real employee."
+   }
+  },
+  "X-3": {
+   "version": 1,
+   "data": {
+    "blocks": "Commit",
+    "group": "Release steps",
+    "id": "X-3",
+    "needs_zeke_decision": false,
+    "order": 2,
+    "owner": [
+     "builder chat"
+    ],
+    "priority": "should",
+    "recommendation": "Build chat reviews the doc diff, fixes the stale entries listed in the slices log section 5.5, then commits the docs with the code.",
+    "requirement_failed": "Docs are checked by npm test and check:requirements; latest requirement wins (recency audit 2.7).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md X-3",
+     "previous-testing-chat-open-items-2026-11-24.md PT-54",
+     "apply-recency-slices-log-2026-11-24.md section 5.5"
+    ],
+    "state": "The build chat wrote decisions 67 to 69 into BUILD-PLAN, OPEN-ITEMS and WAVE-2-LOG (uncommitted). The recency audit (BUILD-PLAN as of 11/24 10:53) listed stale entries: decision 55 text, C10, C12, C13, C25, C26, C28, C36, B5, B10, K1, K5, the Stage 6 note, and O-21, O-27, O-52 to O-60 still shown open. Not re-checked since.",
+    "title": "Bring BUILD-PLAN and build docs up to date",
+    "why": "A plan committed out of date would contradict the code it ships with."
+   }
+  },
+  "X-5": {
+   "version": 1,
+   "data": {
+    "blocks": "Commit",
+    "group": "Release steps",
+    "id": "X-5",
+    "needs_zeke_decision": false,
+    "order": 5,
+    "owner": [
+     "builder chat",
+     "testing chat"
+    ],
+    "priority": "nice",
+    "recommendation": "State in the new build chat's brief that the hold is lifted; take only Zeke's word as the commit signal.",
+    "requirement_failed": "Commit rule: only Zeke's word starts the commit.",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md X-5",
+     "previous-testing-chat-open-items-2026-11-24.md PT-20"
+    ],
+    "state": "The testing chat once told the build chat to hold the commit until reviews arrived, then lifted it.",
+    "title": "Earlier 'hold the commit' instruction is lifted",
+    "why": "A fresh chat reading old notes could wait for nothing."
+   }
+  },
+  "X-7": {
+   "version": 1,
+   "data": {
+    "blocks": "Phase one cutover",
+    "group": "CentralReach send-back checks",
+    "id": "X-7",
+    "needs_zeke_decision": true,
+    "order": 80,
+    "owner": [
+     "Zeke"
+    ],
+    "priority": "nice",
+    "recommendation": "Accept.",
+    "requirement_failed": "BR16 (review nit 9).",
+    "sources": [
+     "build-chat-2-open-items-2026-11-24.md X-7",
+     "build-chat-2-field-wipe-fix-REVIEW-2026-11-24.md finding 9"
+    ],
+    "state": "A staff edit made between the read and the PUT (up to about 10 s with retries) is reverted, including isActive.",
+    "title": "Accept the short stale-echo window",
+    "why": "Strictly better than the old subset PUT that blanked those keys."
+   }
+  }
+ },
+ "meta": {
+  "page": {
+   "version": 2,
+   "data": {
+    "as_of": "2026-11-24",
+    "blocks_order": [
+     "Commit",
+     "Deploy to sandbox",
+     "Sandbox retest",
+     "Phase one cutover",
+     "After cutover (phase one)",
+     "Phase two"
+    ],
+    "closed_today": [
+     {
+      "id": "X-1",
+      "sources": [
+       "SANDBOX-TESTING-HANDOFF.md state section",
+       "git log 3a02f26"
+      ],
+      "title": "Build committed as 3a02f26 on Zeke's 'Yes, commit' in the build chat (74 files, 1,412 tests pass)"
+     },
+     {
+      "id": "X-4",
+      "sources": [
+       "SANDBOX-TESTING-HANDOFF.md state section",
+       "git log 3a02f26"
+      ],
+      "title": "Commit holds only the build chat's own files (3a02f26)"
+     },
+     {
+      "id": "COMMIT-TEST",
+      "sources": [
+       "SANDBOX-TESTING-HANDOFF.md state section",
+       "git log fcb300e"
+      ],
+      "title": "Testing side committed as fcb300e on Zeke's word in the testing chat (60 files); not pushed"
+     },
+     {
+      "id": "NL-a",
+      "sources": [
+       "cr-live-checks-remaining-2026-11-24.md section 1, point 1"
+      ],
+      "title": "Diagnosis code, additional contact and secondary payor survive the full echo and a subset PUT: PASS"
+     },
+     {
+      "id": "NL-c",
+      "sources": [
+       "cr-live-checks-remaining-2026-11-24.md section 1, point 3"
+      ],
+      "title": "Latitude and longitude survive the full echo and a subset PUT: PASS (test values left on 5384589, see NL-g)"
+     },
+     {
+      "id": "X-2",
+      "sources": [
+       "build-chat-2-ssn-guard-REVIEW-2026-11-24.md",
+       "build-chat-2-open-items-2026-11-24.md SSN guard section"
+      ],
+      "title": "SSN guard independent review done: safe to commit, no blockers (should-fixes tracked as SG-1, SG-2)"
+     },
+     {
+      "id": "ENGLISH",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md finished",
+       "cr-live-checks-L1-L3-2026-11-24.md record state"
+      ],
+      "title": "Test employee 5338681 keeps its 'English' language entry (Zeke: mark completed)"
+     },
+     {
+      "id": "BT-LINK",
+      "sources": [
+       "PROMOTE-WORKFLOW-PROMPT-2026-11-24.md section 5 point 1"
+      ],
+      "title": "BT/RBT link property central_reach_link_to_rt_rbt confirmed in the sandbox"
+     },
+     {
+      "id": "O-52-60",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md finished"
+      ],
+      "title": "O-52 to O-60 decided and built (also O-10, O-15, O-16, O-27, O-35, O-38, O-49, O-50 closed)"
+     },
+     {
+      "id": "B2",
+      "sources": [
+       "build-chat-2-gate-followup-B2-2026-11-24.md",
+       "previous-testing-chat-open-items-2026-11-24.md PT-29"
+      ],
+      "title": "Gate follow-up after a create (B2): intended and safe, no code change; hand-off test built"
+     },
+     {
+      "id": "L1-PAYOR",
+      "sources": [
+       "cr-live-checks-L1-L3-2026-11-24.md addendum ~21:20 UTC",
+       "coordinator message 2026-11-24"
+      ],
+      "title": "Client payor round trip: Zeke added a payor to test client 5384589 and ran the client L1 check, PASS (also survives when lists are left out)"
+     },
+     {
+      "id": "RECHECK-41",
+      "sources": [
+       "apply-recheck-log-2026-11-24.md"
+      ],
+      "title": "All 41 coverage re-check findings applied (ledger 1,282 lines, BLOCKED 39, DOCUMENTATION 6); the second re-check then found 2 gaps"
+     },
+     {
+      "id": "L1-L3",
+      "sources": [
+       "cr-live-checks-L1-L3-2026-11-24.md"
+      ],
+      "title": "Live checks L1 to L3 run (42 CentralReach calls); employee echo passed; open results tracked as NL-a to NL-f"
+     },
+     {
+      "id": "FWR",
+      "sources": [
+       "build-chat-2-field-wipe-fix-REVIEW-2026-11-24.md"
+      ],
+      "title": "Field-wipe fix independently reviewed: no logic bug"
+     },
+     {
+      "id": "PROMOTE",
+      "sources": [
+       "PROMOTE-WORKFLOW-PROMPT-2026-11-24.md built section"
+      ],
+      "title": "Promote-after-create workflows built in sandbox 52311591 (OFF)"
+     },
+     {
+      "id": "AC",
+      "sources": [
+       "apply-C-and-audit-log-2026-11-24.md"
+      ],
+      "title": "Reviews A, B, C, AB-1 to AB-22 and the recency audit applied to the run sheet, matrix, ledger and scripts"
+     },
+     {
+      "id": "GD",
+      "sources": [
+       "apply-recency-guide-draft-log-2026-11-24.md"
+      ],
+      "title": "Recency audit applied to the guide draft; Batch 3 drafted"
+     },
+     {
+      "id": "Y3",
+      "sources": [
+       "GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md status"
+      ],
+      "title": "Zeke's 'Yes, all three': 138851 not omitted; phase one records get later updates; 'rig' means right"
+     },
+     {
+      "id": "TRIG",
+      "sources": [
+       "build-chat-2-handover-FINAL-2026-11-24.md section 3 item 4"
+      ],
+      "title": "check-triggers.mjs comment fixed (decision 51 printing script)"
+     }
+    ],
+    "owners": [
+     "Zeke",
+     "United Care (Danny, Sara)",
+     "CentralReach support",
+     "builder chat",
+     "testing chat"
+    ],
+    "phase_one": "Phase one = new records created by the integration plus later updates of those records. Existing CentralReach records are phase two. HubSpot production is read-only; every CentralReach write is production; Azure writes, commits and guide edits need Zeke's word.",
+    "recorded_no_action": [
+     {
+      "id": "X-6",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md X-6"
+      ],
+      "title": "Field-wipe review should-fixes applied; the coreSkipped flag was declined"
+     },
+     {
+      "id": "R-50",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md R-50"
+      ],
+      "title": "A skipped PUT shows operation 'update'; read crCalls (cosmetic, declined)"
+     },
+     {
+      "id": "SG-6",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md SG-6",
+       "build-chat-2-ssn-guard-REVIEW-2026-11-24.md finding 5"
+      ],
+      "title": "Employee contactId check now runs before the unchanged exit; live reads always carry contactId"
+     },
+     {
+      "id": "DECLINED",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md state",
+       "build-chat-2-handover-FINAL-2026-11-24.md section 2"
+      ],
+      "title": "Not built by decision: allow-list of unmapped keys; leaving out keys the PUT ignores; guard on keys other than ssn"
+     },
+     {
+      "id": "O-10",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md O-10"
+      ],
+      "title": "BCBA date of birth property closed in code; the create sends the placeholder"
+     },
+     {
+      "id": "R-25",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md R-25"
+      ],
+      "title": "Client lookup full-payload PUT fixed (read-only lookup)"
+     },
+     {
+      "id": "R-26",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md R-26"
+      ],
+      "title": "Hand-linked client permanently claimed by a Case: create only, closed in code"
+     },
+     {
+      "id": "R-3",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md R-3, R-29"
+      ],
+      "title": "Hand-typed CR ID trusted, digits only: accepted"
+     },
+     {
+      "id": "R-37",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md R-37"
+      ],
+      "title": "Employee queue duplicate detection off: accepted (lease and pending create protect)"
+     },
+     {
+      "id": "R-22",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md R-22"
+      ],
+      "title": "A United Care answer may change a built rule: accepted"
+     },
+     {
+      "id": "V7",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md V7"
+      ],
+      "title": "Street abbreviation before a ZIP read as a state: 0 cases in production, accepted"
+     },
+     {
+      "id": "V14",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md V14"
+      ],
+      "title": "Coordinator claims partly refuted; recorded in O-70"
+     },
+     {
+      "id": "V32",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md V32"
+      ],
+      "title": "'BT to RBT' is a hidden production option (1 record); comments corrected, behaviour safe"
+     },
+     {
+      "id": "V42",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md V42"
+      ],
+      "title": "Mutation gap on the client key-presence loop closed by a new test"
+     },
+     {
+      "id": "O-31",
+      "sources": [
+       "build-chat-2-open-items-2026-11-24.md O-31"
+      ],
+      "title": "Standing rule: each merge or push is asked at the time"
+     },
+     {
+      "id": "PT-07",
+      "sources": [
+       "previous-testing-chat-open-items-2026-11-24.md PT-07"
+      ],
+      "title": "Decisions 1 and 3 (state-only Address 2; two Supervising BCBAs) treated as decided unless Zeke objects"
+     },
+     {
+      "id": "PT-08",
+      "sources": [
+       "previous-testing-chat-open-items-2026-11-24.md PT-08"
+      ],
+      "title": "'Distance between targets' read as 'existing records are not updated in phase one'"
+     },
+     {
+      "id": "C71",
+      "sources": [
+       "guide-to-code-trace-2026-11-24.md section 3.2 C71"
+      ],
+      "title": "School / Clinic labels: nothing to do until HubSpot options exist"
+     }
+    ]
+   }
+  }
+ },
+ "status": {
+  "PUSH": {
+   "version": 1,
+   "data": {
+    "done": true,
+    "doneAt": "2026-11-24",
+    "note": "Pushed by Zeke; origin/architecture-update = fcb300e, verified against the remote."
+   }
+  }
+ }
+}

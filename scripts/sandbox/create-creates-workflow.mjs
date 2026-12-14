@@ -1,12 +1,14 @@
 // Creates the phase one "creates" workflows in HubSpot SANDBOX 52311591, one per object (Case,
 // BCBA, BT/RBT), each turned OFF. Package D18 c (BUILD-PACKAGE-DRAFT-2026-11-23.md:815, :820-822):
 // the workflow ticks `centralreach_creates_only` only on a record created after the cutover date
-// with the create signal = Yes, no CR ID and (12/04) membership of the object's test segment.
+// with the create trigger set, no CR ID and (12/04) membership of the object's test segment.
 // Re-enrolment off. Spec and sources: docs/workstreams/architecture-update/creates-workflow-script-note-2026-11-25.md.
 //
-// 12/04 create rule (Zeke; NOTES HANDOFF-CURRENT-STATE-2026-12-04 "Integration workflows changed 12/04"): BCBA and
-// BT/RBT enrol on `send_to_credentialing` = Yes (single select / radio, options Yes / No), no longer on
-// `entered_in_centralreach`; the Case still enrols on `enter_in_central_reach` containing Yes. Each branch carries
+// 12/11 create trigger (Danny 12/11; Zeke "a": replaces Send to Credentialing): BCBA and BT/RBT enrol on
+// `send_to_onboarding` is any of [true] (enumeration; stored value "true", label Yes; BT/RBT also NA). 12/04 it was
+// `send_to_credentialing` = Yes, before that `entered_in_centralreach`. The Case still enrols on
+// `enter_in_central_reach` containing Yes. 12/11 Zeke: the integration code holds no employee trigger; it reads only
+// the centralreach_creates_only box this workflow ticks, so the trigger lives here and in HubSpot. Each branch carries
 // the test segment (Case 1463, BCBA 1464, BT/RBT 1465), as the sandbox flows 1936103707 / 1936137336 / 1936103012
 // do since 12/04. Those three flows already exist, so the duplicate-name check stops a --write: this file is the
 // reference definition of them.
@@ -51,9 +53,8 @@ const CUTOVER_TIME_ZONE = "America/New_York";
 const CREATES_GATE_PROPERTY = "centralreach_creates_only";
 const UPDATES_GATE_PROPERTY = "centralreach_updates_only";
 const GATE_TICKED_VALUE = "true";
-// The create signal = Yes (src/constants/hubspot.mjs: the Case `enter_in_central_reach` multi-checkbox contains
-// Yes; 12/04 the BCBA and BT/RBT `send_to_credentialing` (EMPLOYEE_ENTRY_PROPERTY) is exactly Yes).
-const ENTRY_YES_VALUE = "Yes";
+// The value of the create trigger, per object (`entryValue`): the Case multi-checkbox token "Yes"; the BCBA and
+// BT/RBT `send_to_onboarding` option value "true" (12/11; the option label is Yes, the stored value is true).
 const NAME_PREFIX = "CR creates after cutover - ";
 const SET_PROPERTY_ACTION_TYPE_ID = "0-5";
 
@@ -65,6 +66,7 @@ const OBJECTS = Object.freeze([
     objectTypeId: "0-3",
     createDateProperty: "createdate",
     entryProperty: "enter_in_central_reach",
+    entryValue: "Yes",
     entryFieldTypes: ["checkbox"],
     // Multi-checkbox: "contains all of [Yes]" = contains Yes (guide: use "contains", not "equals").
     entryOperator: "CONTAINS_ALL",
@@ -77,10 +79,11 @@ const OBJECTS = Object.freeze([
     label: "BCBA",
     objectTypeId: "2-72890322",
     createDateProperty: "hs_createdate",
-    // 12/04: Send to Credentialing (dropdown with radio options Yes / No; Zeke 12/04 Q-068).
-    entryProperty: "send_to_credentialing",
+    // 12/11: Send to Onboarding (enumeration, option true=Yes; Danny 12/11). Was send_to_credentialing (12/04 Q-068).
+    entryProperty: "send_to_onboarding",
+    entryValue: "true",
     entryFieldTypes: ["select", "radio"],
-    // Single select: "is any of [Yes]" = exactly Yes.
+    // Single select: "is any of [true]" = exactly true.
     entryOperator: "IS_ANY_OF",
     crIdProperty: "employee_id",
     testListId: "1464",
@@ -91,7 +94,9 @@ const OBJECTS = Object.freeze([
     label: "BT/RBT",
     objectTypeId: "2-72890325",
     createDateProperty: "hs_createdate",
-    entryProperty: "send_to_credentialing",
+    // 12/11: Send to Onboarding (options true=Yes, NA=NA); NA does not enrol.
+    entryProperty: "send_to_onboarding",
+    entryValue: "true",
     entryFieldTypes: ["select", "radio"],
     entryOperator: "IS_ANY_OF",
     crIdProperty: "employee_id",
@@ -178,7 +183,7 @@ function entryYesFilter(object) {
     operation: {
       operator: object.entryOperator,
       includeObjectsWithNoValueSet: false,
-      values: [ENTRY_YES_VALUE],
+      values: [object.entryValue],
       operationType: "ENUMERATION"
     }
   };
@@ -346,9 +351,9 @@ async function checkProperties(hs, object) {
     (p) => {
       if (p.type !== "enumeration") return `type ${p.type}`;
       if (!object.entryFieldTypes.includes(p.fieldType)) return `fieldType ${p.fieldType}`;
-      return (p.options ?? []).some((o) => o.value === ENTRY_YES_VALUE) || `no option with value ${ENTRY_YES_VALUE}`;
+      return (p.options ?? []).some((o) => o.value === object.entryValue) || `no option with value ${object.entryValue}`;
     },
-    `enumeration ${object.entryFieldTypes.join("/")} with option value ${ENTRY_YES_VALUE}`
+    `enumeration ${object.entryFieldTypes.join("/")} with option value ${object.entryValue}`
   );
   await expect(object.crIdProperty, () => true, "exists");
   for (const gate of [CREATES_GATE_PROPERTY, UPDATES_GATE_PROPERTY]) {

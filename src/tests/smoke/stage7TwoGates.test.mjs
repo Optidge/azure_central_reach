@@ -92,9 +92,11 @@ test("[BR4][3.12] gateProperties: the record gate, when set, is on both paths, a
   );
 });
 
+// 12/11 Zeke: the employee has no trigger property; its create signal is the creates box itself
+// (createGateProperty). The Case keeps Entered = Yes and ignores createGateProperty.
 for (const [kind, eligibility, entry] of [
   ["Case", caseSyncEligibility, { enter_in_central_reach: "Yes", dealstage: "1" }],
-  ["employee", employeeSyncEligibility, { send_to_credentialing: "Yes" }]
+  ["employee", employeeSyncEligibility, {}]
 ]) {
   test(`[BR4][3.12] ${kind}: CR ID blank is allowed only with the creates box, CR ID filled only with the updates box, and a skip names its gate`, () => {
     for (const hubspotHasCrId of [false, true]) {
@@ -104,7 +106,8 @@ for (const [kind, eligibility, entry] of [
             properties: { ...entry, [CREATES]: creates, [UPDATES]: updates },
             linked: hubspotHasCrId,
             hubspotHasCrId,
-            gates: gateProperties(TWO_GATES)
+            gates: gateProperties(TWO_GATES),
+            createGateProperty: TWO_GATES.createGateProperty
           });
           const path = hubspotHasCrId ? "update" : "create";
           const allowed = (hubspotHasCrId ? updates : creates) === "true";
@@ -143,7 +146,7 @@ function expectedEligible(mode, { hubspotHasCrId, record, creates, updates }) {
 
 for (const [kind, eligibility, entry] of [
   ["Case", caseSyncEligibility, { enter_in_central_reach: "Yes", dealstage: "1" }],
-  ["employee", employeeSyncEligibility, { send_to_credentialing: "Yes" }]
+  ["employee", employeeSyncEligibility, {}]
 ]) {
   for (const [mode, sync] of GATE_MODES) {
     test(`[BR4][3.12] ${kind}, ${mode}: eligible only when every gate of the record's path is true; otherwise a record_gate skip that names the path`, () => {
@@ -155,14 +158,20 @@ for (const [kind, eligibility, entry] of [
                 properties: { ...entry, [GATE]: record, [CREATES]: creates, [UPDATES]: updates },
                 linked: hubspotHasCrId,
                 hubspotHasCrId,
-                gates: gateProperties(sync)
+                gates: gateProperties(sync),
+                createGateProperty: sync.createGateProperty || null
               });
               const label = JSON.stringify({ hubspotHasCrId, record, creates, updates });
-              const allowed = expectedEligible(mode, { hubspotHasCrId, record, creates, updates });
-              assert.equal(decision.eligible, allowed, label);
-              if (!allowed) {
+              const gatesPass = expectedEligible(mode, { hubspotHasCrId, record, creates, updates });
+              // 12/11: with no creates box configured (record gate only) there is no employee
+              // create signal, so an unlinked employee that passes its gates is entry_not_yes.
+              const noCreateSignal = kind === "employee" && !hubspotHasCrId && !sync.createGateProperty;
+              assert.equal(decision.eligible, gatesPass && !noCreateSignal, label);
+              if (!gatesPass) {
                 const path = hubspotHasCrId ? "update" : "create";
                 assert.deepEqual(decision, { eligible: false, reason: "record_gate", gate: path }, label);
+              } else if (noCreateSignal) {
+                assert.deepEqual(decision, { eligible: false, reason: "entry_not_yes" }, label);
               }
             }
           }
@@ -630,8 +639,8 @@ test("[BR4][3.4] with two gates, the poller's linked group carries only the upda
   poller.hubspot.add(CASE_TYPE, "3", { enter_in_central_reach: "Yes", [CREATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "4", { enter_in_central_reach: "Yes", [UPDATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", { employee_id: "7001", [UPDATES]: "true", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", [UPDATES]: "true", hs_lastmodifieddate: recent });
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", { send_to_credentialing: "Yes", [CREATES]: "true", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { [UPDATES]: "true", hs_lastmodifieddate: recent });
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", { [CREATES]: "true", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { employee_id: "7002", [GATE]: "true", hs_lastmodifieddate: recent });
 
   await poller.run();
@@ -661,8 +670,8 @@ test("[BR4][3.5] with two gates, the sweep's linked branch carries the update ga
   const poller = setupPoller({ config: twoGatePollerConfig(), now: eight });
   poller.hubspot.add(CASE_TYPE, "1", { client_id_number: "5001", [UPDATES]: "true", hs_lastmodifieddate: old });
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", [CREATES]: "true", hs_lastmodifieddate: old });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { send_to_credentialing: "Yes", [CREATES]: "true", hs_lastmodifieddate: old });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", [UPDATES]: "true", hs_lastmodifieddate: old });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", { [CREATES]: "true", hs_lastmodifieddate: old });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { [UPDATES]: "true", hs_lastmodifieddate: old });
 
   await poller.run();
 
@@ -706,9 +715,9 @@ test("[BR4][3.4] with the record gate and two path settings, the poller's linked
   add(CASE_TYPE, "8", { enter_in_central_reach: "Yes", [GATE]: "true", [UPDATES]: "true" });
   add(SANDBOX_BT_TYPE, "11", { employee_id: "7001", [GATE]: "true", [UPDATES]: "true" });
   add(SANDBOX_BT_TYPE, "12", { employee_id: "7002", [UPDATES]: "true" });
-  add(SANDBOX_BT_TYPE, "13", { send_to_credentialing: "Yes", [GATE]: "false", [CREATES]: "true" });
-  add(SANDBOX_BCBA_TYPE, "21", { send_to_credentialing: "Yes", [GATE]: "true", [CREATES]: "true" });
-  add(SANDBOX_BCBA_TYPE, "22", { send_to_credentialing: "Yes", [CREATES]: "true" });
+  add(SANDBOX_BT_TYPE, "13", { [GATE]: "false", [CREATES]: "true" });
+  add(SANDBOX_BCBA_TYPE, "21", { [GATE]: "true", [CREATES]: "true" });
+  add(SANDBOX_BCBA_TYPE, "22", { [CREATES]: "true" });
   add(SANDBOX_BCBA_TYPE, "23", { employee_id: "7003", [GATE]: "true", [CREATES]: "true" });
 
   await poller.run();
@@ -740,9 +749,9 @@ test("[BR4][3.5] with the record gate and two path settings, the sweep's linked 
   add(CASE_TYPE, "1", { client_id_number: "5001", [GATE]: "true", [UPDATES]: "true" });
   add(CASE_TYPE, "2", { client_id_number: "5002", [GATE]: "false", [UPDATES]: "true" });
   add(CASE_TYPE, "3", { client_id_number: "5003", [GATE]: "true", [CREATES]: "true" });
-  add(SANDBOX_BT_TYPE, "11", { send_to_credentialing: "Yes", [GATE]: "true", [CREATES]: "true" });
-  add(SANDBOX_BT_TYPE, "12", { send_to_credentialing: "Yes", [CREATES]: "true" });
-  add(SANDBOX_BT_TYPE, "13", { send_to_credentialing: "Yes", [GATE]: "true", [UPDATES]: "true" });
+  add(SANDBOX_BT_TYPE, "11", { [GATE]: "true", [CREATES]: "true" });
+  add(SANDBOX_BT_TYPE, "12", { [CREATES]: "true" });
+  add(SANDBOX_BT_TYPE, "13", { [GATE]: "true", [UPDATES]: "true" });
 
   await poller.run();
 

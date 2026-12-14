@@ -10,18 +10,21 @@
 //                (BR13), so a HubSpot workflow must not trigger on them.
 //
 // `npm run check:triggers` (row 3.10) reads mapped, signalOnly and mustTrigger.
+// No create trigger property is listed (Zeke 12/11): the HubSpot "creates" workflow owns it.
 // The CR ID property (employee_id unless configured otherwise) and the record gate property come
 // from configuration; the workflow adds them to the request.
 import { CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS } from "../../constants/centralReach.mjs";
 import {
   BCBA_CHECKLIST_PROPERTY,
   BT_RBT_CHECKLIST_PROPERTY,
-  EMPLOYEE_ENTRY_PROPERTY,
+  EMPLOYEE_INACTIVE_SIGNAL,
+  EMPLOYEE_START_DATE_PROPERTIES,
   HUBSPOT_EMPLOYEE_TYPES,
   TEST_RECORD_PROPERTY
 } from "../../constants/hubspot.mjs";
 import {
   BCBA_DATE_OF_BIRTH_PROPERTY,
+  BCBA_FALLBACK_EMAIL_PROPERTY,
   BCBA_PRIMARY_EMAIL_PROPERTY,
   BT_RBT_DATE_OF_BIRTH_PROPERTY,
   EMPLOYEE_PERSONAL_EMAIL_PROPERTY
@@ -56,7 +59,15 @@ export const BT_RBT_PROPERTIES = Object.freeze({
     "postal_code__work_"
   ]),
   signalOnly: Object.freeze([]),
-  mustTrigger: Object.freeze([EMPLOYEE_ENTRY_PROPERTY, BT_RBT_CHECKLIST_PROPERTY]),
+  // Danny item 4: a filled start date sets a placeholder employee Active, so it must send the
+  // webhook (src/lib/placeholderActivation.mjs; names pending Sara, src/constants/hubspot.mjs).
+  // Zeke 12/11 (S6): `inactive` = Inactive sets the employee Inactive, so it must send it too.
+  // Not mapped: no hash, no MAPPING_VERSION change.
+  mustTrigger: Object.freeze([
+    BT_RBT_CHECKLIST_PROPERTY,
+    ...EMPLOYEE_START_DATE_PROPERTIES[HUBSPOT_EMPLOYEE_TYPES.BT_RBT],
+    EMPLOYEE_INACTIVE_SIGNAL.property
+  ]),
   system: Object.freeze([
     "hs_object_id",
     "employee_id",
@@ -82,7 +93,9 @@ export const BCBA_PROPERTIES = Object.freeze({
     "gender_new",
     // primaryEmail (B4, 12/02 Zeke Q-058) reads `ucaba_email_address`; personal email, Meta 138069 (B9, row 6.4,
     // decision 50) reads `personal_email`. Both are the BCBA record's own, not its Contact's.
+    // Zeke 12/14: `email` while `ucaba_email_address` is not a valid email, on a create or a placeholder (BCBA_FALLBACK_EMAIL_PROPERTY).
     BCBA_PRIMARY_EMAIL_PROPERTY,
+    BCBA_FALLBACK_EMAIL_PROPERTY,
     EMPLOYEE_PERSONAL_EMAIL_PROPERTY,
     // Mailing address and phone: read-only Contact mirrors (B7)
     "address",
@@ -109,7 +122,9 @@ export const BCBA_PROPERTIES = Object.freeze({
     CARE_COORDINATOR_OWNER_PROPERTY
   ]),
   signalOnly: Object.freeze([]),
-  mustTrigger: Object.freeze([EMPLOYEE_ENTRY_PROPERTY, BCBA_CHECKLIST_PROPERTY]),
+  // Zeke 12/11 (S6): the Inactive signal, as for BT/RBT above. The BCBA activation property
+  // (Danny item 4; Zeke 12/14: `ucaba_email_address`) is mapped above, so it is not listed here.
+  mustTrigger: Object.freeze([BCBA_CHECKLIST_PROPERTY, EMPLOYEE_INACTIVE_SIGNAL.property]),
   system: Object.freeze([
     "hs_object_id",
     "employee_id",

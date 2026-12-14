@@ -21,6 +21,30 @@ export const HUBSPOT_EMPLOYEE_TYPES = {
 
 export const HUBSPOT_EMPLOYEE_TYPE_SET = new Set(Object.values(HUBSPOT_EMPLOYEE_TYPES));
 
+// Danny item 4 (12/11; Zeke QU a, QV a): the property that makes a created employee Active. An
+// employee the integration creates without one is set Inactive in CentralReach, and set Active once
+// any of these is filled (src/lib/placeholderActivation.mjs). This is the only place they are named.
+// BT/RBT: a confirmed start date (sandbox names; Sara's final choice is PENDING).
+// BCBA, Zeke 12/14: the United Care email, `ucaba_email_address` (was `bcba_informed_start_date`).
+// A BCBA without it is created from `email` (buildEmployeePayload.mjs) and set Inactive; filling it
+// with a valid email sets the BCBA Active and switches the CentralReach primary email to it, in one PUT.
+export const EMPLOYEE_START_DATE_PROPERTIES = Object.freeze({
+  [HUBSPOT_EMPLOYEE_TYPES.BCBA]: Object.freeze(["ucaba_email_address"]),
+  [HUBSPOT_EMPLOYEE_TYPES.BT_RBT]: Object.freeze([
+    "final_confirmed_start_date_1",
+    "final_confirmed_start_date_2"
+  ])
+});
+
+// The Inactive signal (Zeke 12/11, S6): the BCBA and BT/RBT property `inactive` = "Inactive", set
+// by the HubSpot "Make Inactive" flows on Disqualified / Terminated / Resigned. A linked employee
+// that carries it is set Inactive in CentralReach and never re-activated by the integration
+// (src/lib/placeholderActivation.mjs).
+export const EMPLOYEE_INACTIVE_SIGNAL = Object.freeze({
+  property: "inactive",
+  value: "Inactive"
+});
+
 // Guide Requirement 2: skip a Case in these Client Pipeline stages for create and update,
 // regardless of Active status or CR ID. Same ids in production 50317927 and sandbox 52311591
 // (sandbox read 2026-11-16).
@@ -31,15 +55,13 @@ export const CASE_EXCLUDED_STAGE_IDS = Object.freeze([
   "1332962645" // Lost in the Shuffle
 ]);
 
-// Guide Requirement 1 entry gate (the create signal). Case is a multi-checkbox that must contain Yes.
-// Employees (Zeke 2026-12-04, Q-068, D-2026-12-04-17): BCBA and BT/RBT are created when
-// `send_to_credentialing` (enumeration, options Yes / No, on both objects in production and the
-// sandbox) is exactly Yes. It replaces `entered_in_centralreach`, which the integration no longer
-// reads. Updates to a linked employee do not depend on it (Requirement 2).
+// Guide Requirement 1 entry gate (the Case create signal): a multi-checkbox that must contain Yes.
+// BCBA and BT/RBT have no trigger property in the code (Zeke 2026-12-11: "The code shouldn't be
+// hardcoding the trigger"). Their trigger lives only in the HubSpot "creates" workflows, which tick
+// the create gate box (SYNC_CREATE_GATE_PROPERTY); the code reads that box
+// (src/lib/syncEligibility.mjs employeeCreateSignalIsSet).
 export const CASE_ENTRY_PROPERTY = "enter_in_central_reach";
-export const EMPLOYEE_ENTRY_PROPERTY = "send_to_credentialing";
 export const ENTRY_YES_VALUE = "Yes";
-export const EMPLOYEE_ENTRY_YES_VALUE = "Yes";
 // Sandbox rounds are named in docs/workstreams/architecture-update/SANDBOX-TEST-PLAN.md.
 // sandbox_test_field = true. test_record stays blank. npm test does not create those records.
 export const TEST_RECORD_PROPERTY = "test_record";

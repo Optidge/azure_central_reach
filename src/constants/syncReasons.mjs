@@ -14,6 +14,16 @@ export function unreadableValue(fieldName) {
   return `Unreadable value: ${fieldName}`;
 }
 
+// Q8 (Zeke 12/09, D-2026-12-09-18; Q8-1 a): the run synced, but these HubSpot properties held a
+// value that could not be converted and were not sent. Written with status `success`. Property
+// names only, never a value (BR21), sorted and without repeats so that every run with the same
+// bad values builds the identical text (the status write is then skipped, no flip between runs).
+// No name: "" (the success sentence of a run with nothing skipped, as before Q8).
+export function unreadableValuesSkipped(names) {
+  const listed = Array.from(new Set((names || []).map((name) => String(name)).filter(Boolean))).sort();
+  return listed.length > 0 ? `Synced; not sent (unreadable value): ${listed.join(", ")}` : "";
+}
+
 // Row 4.18 (rule 5.8): requested properties that are not keys of the HubSpot answer, for the Case
 // and the employee workers. Property names only, never a value: the first ten, then "and N more".
 const MISSING_PROPERTIES_LISTED = 10;

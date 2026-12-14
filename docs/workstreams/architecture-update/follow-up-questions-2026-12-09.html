@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UCA Follow-up Questions 12/09</title>
+<meta name="claude:search" content="Follow-up questions from the label requirements recheck of the HubSpot to CentralReach integration, grouped by entity: Case, BCBA, BT/RBT and Shared. Each question shows the workbook rows, the choices, the recommendation and the code change that follows. Pick a choice per question and copy the answers as one line. A decision list or question sheet.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a sticky entity bar; one card per question with choices as selectable rows. */
+:root{
+  --bg:#f4f6f7; --surface:#ffffff; --ink:#16232b; --muted:#5a6b75; --line:#d5dde2;
+  --accent:#0b6e7c; --accent-soft:#e0f1f3; --rec:#7a4b00; --rec-soft:#fbefd6;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+    --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+  --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.5}
+.wrap{max-width:820px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:1.6rem;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:1.15rem;font-weight:600;margin:0}
+h3{font-size:1rem;font-weight:600;margin:0;text-wrap:balance}
+p{margin:0}
+.lede{color:var(--muted);max-width:65ch}
+code{font-family:var(--font-mono);font-size:.88em;background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+.nav{position:sticky;top:0;z-index:2;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line)}
+.nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:.9rem;font-weight:500}
+.nav a:hover,.nav a:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.nav .count{font-variant-numeric:tabular-nums;color:var(--muted);margin-left:4px}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:64px}
+.sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.sec-head span{color:var(--muted);font-size:.9rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.card-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.qid{font-family:var(--font-mono);font-weight:500;color:var(--accent);font-size:.95rem}
+.rows{font-size:.82rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
+.ctx{color:var(--muted);max-width:68ch}
+.choices{display:flex;flex-direction:column;gap:6px;border:0;padding:0;margin:0}
+.choices legend{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:0;margin-bottom:6px}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
+.choice:hover{border-color:var(--accent)}
+.choice input{margin-top:4px;accent-color:var(--accent)}
+.choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.free{display:flex;flex-direction:column;gap:4px;font-size:.88rem;color:var(--muted)}
+.free textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:3.4em;width:100%;resize:vertical}
+.free textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tag{font-size:.72rem;font-weight:600;color:var(--rec);background:var(--rec-soft);border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.meta{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:.92rem}
+.meta dt{color:var(--muted)}
+.meta dd{margin:0}
+.note{border-left:3px solid var(--line);padding:2px 0 2px 12px;color:var(--muted);font-size:.93rem}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.answers{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.out{font-family:var(--font-mono);font-size:.9rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere;min-height:2.6em}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-weight:500;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--surface)}
+button.ghost{background:transparent;color:var(--accent)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#copied{color:var(--muted);font-size:.9rem}
+@media (max-width:480px){.meta{grid-template-columns:1fr}.meta dt{margin-top:4px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <h1>Follow-up questions, 9 December 2026, round 5, final label confirmation</h1>
+    <p class="lede">Round 5 is answered. Four questions are open under Case: the ten unmapped stages, final options after the independent review (APPROVE WITH FIXES): confirm eight rows (Q-Eight), then Q-A, Q-B and Q-C. Nothing is built, committed or deployed. The answers so far are under "Answered so far" below. Every question has a free-text field for your own answer or question.</p>
+  </header>
+  <nav class="nav" id="nav" aria-label="Entities"></nav>
+  <main id="main" style="display:flex;flex-direction:column;gap:28px"></main>
+  <section id="answered"><div class="sec-head"><h2>Answered so far</h2><span>recorded 12/09</span></div><div class="card"><dl class="meta" id="answered-list"></dl></div></section>
+  <div class="answers" id="answers">
+    <h2>Your answers</h2>
+    <p class="lede">Pick a choice on each question and add your own answer or question if you want, then copy this into the chat. Unanswered questions are left out. Q-C has no recommendation.</p>
+    <div class="out" id="out" aria-live="polite"></div>
+    <div class="btns">
+      <button type="button" id="copy">Copy answers</button>
+      <button type="button" class="ghost" id="rec">Select all recommendations</button>
+      <button type="button" class="ghost" id="clear">Clear</button>
+      <span id="copied"></span>
+    </div>
+  </div>
+</div>
+<script>
+const ENTITIES = [
+  {id:"case", name:"Case", sub:"CentralReach client labels"},
+  {id:"bcba", name:"BCBA", sub:"CentralReach employee labels and values"},
+  {id:"btrbt", name:"BT/RBT", sub:"CentralReach employee labels and values"},
+  {id:"shared", name:"Shared", sub:"Applies across entities, or to the Requirements Doc"}
+];
+const Q = [
+ {e:"case",id:"Q-Eight",title:"Ten unmapped stages: confirm eight rows as listed",rows:"Case · stages 1, 2, 5, 6, 7, 8, 9, 10",
+  ctx:"OPEN: waiting on your confirmation; nothing is built. Independent review final: APPROVE WITH FIXES (it agreed with seven map / three do not map and changed two label choices, asked below as Q-A and Q-B). Case Status Active sends Active Client 1125427, Inactive sends In-Active Client 1121488, with the labels below added (Inactive also writes the warning case_status_stage_mismatch). 1 Intake Complete (1213733979): no stage label, 5 Cases. 2 Service Ready w/Start Date (1342613895): Service Ready 1132635, 9 Cases. 5 Restaffing-Service Ready (1410598808): Service Ready 1132635, 6 Cases. 6 Restaffing- Service Ready w/Start Date (1438735105): Service Ready 1132635, 8 Cases. 7 Restaffing-New BCBA Service Ready (1438735107): Service Ready 1132635, 0 Cases, its staffing value is NOT PROVEN. 8 Restaffing- First Three Days (1438735106): Ongoing 1052646 + First three days 1132637, 6 Cases, Staffed 97153 1156746. 9 Disqualified (1136629070, 296 Cases) and 10 Closed Lost (closedlost, 644 Cases): no stage label. The staffing label follows the Staffing Status field as already confirmed, and is still sent and removed when Case Status is blank.",
+  choices:[["a","Yes, confirm these eight as listed."],["b","No: say which."]],rec:"a",
+  why:"Facts re-read by an independent reviewer against the Requirements Doc, the workbook, the code at c121de9 and production counts. 33 existing Cases sit in the seven mapped stages (7 / 1 / 10 / 4 / 6 / 0 / 5 in stage order 2, 3, 4, 5, 6, 7, 8).",
+  change:"a: one line of code per mapped row once Q-A to Q-C are answered; no new CentralReach label or label ID. b: the table is rebuilt with your changes first (alternatives: stage 1 a new CentralReach label from United Care; stages 2, 5, 6, 8 no stage label or a new label; stage 7 Ongoing only)."},
+ {e:"case",id:"Q-A",title:"Restaffing-BT to be Replaced (1341581913): which label?",rows:"Case · stage 3 · 2 Cases",
+  ctx:"Both production Cases hold Staffed 97153, so a BT is still billing. The Doc row (Sara, 10/22) says Active + Staffed. Your Questions sheet suggests Restaffing- Paused (no BT). Worker's first recommendation: b, changed by the independent review to a.",
+  choices:[["a","Ongoing 1052646 only."],["b","Restaffing- Paused (no BT) 1052664, as the Questions sheet suggests."],["c","No stage label."]],rec:"a",
+  why:"The Doc row says Active + Staffed and both Cases carry Staffed 97153, so a (no BT) label would sit next to a Staffed label. The worker's reason for b (the restaffing team needs the label from day one) has no source: NOT PROVEN.",
+  change:"a: the client stays Ongoing until the Case moves to Restaffing- Paused-No BT, then gets Restaffing- Paused (no BT). b: (no BT) shows next to Staffed 97153 for about 3 days (median stay) and Ongoing is removed on entry. c: as built; Ongoing is removed and the client holds Active Client with no second label. a or b is one line of code."},
+ {e:"case",id:"Q-B",title:"Restaffing-BCBA AND BT Needed (1350979585): which labels?",rows:"Case · stage 4 · 17 Cases",
+  ctx:"17 Cases, all X 97153: no BT is billing and a BCBA is also needed. Worker's first recommendation: b, changed by the independent review to a.",
+  choices:[["a","Restaffing- Paused (no BT) 1052664 only."],["b","Restaffing- Paused (no BT) 1052664 + Restaffing-BCBA Needed 1052663, without Ongoing, as the Questions sheet suggests."],["c","Ongoing 1052646 + Restaffing-BCBA Needed 1052663 + Restaffing- Paused (no BT) 1052664."]],rec:"a",
+  why:"a keeps the three tiers: a label that sits under Ongoing is never sent without Ongoing. b is the only cell in the Case table that would break that rule; a label under Ongoing held without Ongoing in live CentralReach is NOT PROVEN. c puts two second-level labels on one client and shows Ongoing with no BT billing: not recommended.",
+  change:"a: one line of code; the BCBA need stays visible in HubSpot only. b: one line plus a written exception in the Doc and the matrix, and a test row. c: not recommended."},
+ {e:"case",id:"Q-C",title:"Who makes the ten-stage answer final?",rows:"Case · all ten stages",
+  ctx:"You call the Questions-sheet mappings your own suggestions (Message V). Doc Q-064 Question 3 still shows the ten stages open with United Care, and the Questions sheet Answer column is empty.",
+  choices:[["a","Your confirmation is final, and you fill the Questions-sheet Answer column."],["b","It waits for Sara (Doc Q-064 Question 3 is still open with United Care)."]],rec:null,
+  why:"No recommendation: this is your call.",
+  change:"a: the build starts after your answers to Q-Eight, Q-A and Q-B. b: the ten stages stay unmapped through the sandbox run; nothing is built."}
+];
+const ANSWERED = [
+  ["Q1","b. Active Client follows the stage on rows 18–24."],
+  ["Q2 / C1","IA stages: Active Client IA + the IA label, no Active Client; In-Active Client when case_status is Inactive."],
+  ["Q4 / C2","Paused: In-Active Client only when case_status is Inactive; never Active Client."],
+  ["Q5 i, ii","Staffing labels and base labels kept."],
+  ["Q5 iii / C4","Aetna, Cigna, Carelon from the NY credential only (column D in order). CO Medicaid, NY Medicaid, Billing Hold unchanged."],
+  ["Q6","Q-066 closed: Referring Provider labels not mapped. Q-025 stays open."],
+  ["Q7","Docs updated 12/09: 21 dated notes, change-log D-2026-12-09-07 to -17. Workbook untouched."],
+  ["Q8","12/09 (later): requirement changed — skip only the bad field with a warning, the rest of the record syncs. Not built yet."],
+  ["T1","Not disputed; the five IA stages stand (Initial Assessment, Pending IA Auth, IA - in Process, IA Complete, Pending Ongoing Auth)."],
+  ["BCBA labels (for information)","Aetna, Cigna and Carelon come from the NY status only, so a BCBA holding one through a CO-only or NJ-only status loses it. Billing Hold is removed on No or blank. Production counts stay on the cut-over list. No open question."],
+  ["BT/RBT labels","No open question; nothing changed."],
+  ["Client labels","No funding, Clinic, billing hold or hand-added labels sent or removed."],
+  ["D2","The ten stages with no workbook row are described in the Requirements Doc table \"Stage context from 10/30, corrected by 11/06\"; Re-reviewed in chat 7 and independently reviewed; now asked as Q-Eight, Q-A, Q-B and Q-C."],
+  ["D3","\"We are not adding any payer tags in.\" Result: no hand-added payor label step; the removal of a hand-added payor label stays NOT PROVEN end to end (unit tests only)."],
+  ["BCBA sheet row 13 arrow","Zeke removed the arrow and confirmed it complete. Closed; not asked again."],
+  ["Clinical label","\"if it's already built in, leave it.\" Already built in; stays. Closed."],
+  ["C1 (round 5)", "a. Active Client 1125427 + Active Client IA 1142656 + the IA label on an IA stage with Case Status Active (your 12/09 chat 6 answer as written; what commit c121de9 does). What follows: with C2 a and C3 b it equals the Case table already deployed at c121de9; the working-tree Case table changes are taken back out, with the sandbox copy, tests, matrix lines, dated Doc notes, and the first-run list recomputed plus a 12-Case spot-check."],
+  ["C2 (round 5)", "a. In-Active Client 1121488 + the stage's own labels kept, on one of the seven Active stages with Case Status Inactive (what commit c121de9 does). What follows: same take-back-out as C1."],
+  ["C3 (round 5)", "b. In-Active Client + Paused; In-Active Client + Discharged, whatever Case Status says (your 12/04 rule; commit c121de9). What follows: same take-back-out as C1. Your comment under the heading \"C3\" (verbatim, in part): \"Based the stage it will Be Active or Inactive + service ready, restaffing paused, ongoing) they're ongoing. The ongoing label remains and the sub labels here are updated as the sub label stages under ongoing are updated.\" Reading, not confirmed: three tiers. Tier 1 Active / In-Active Client by Case Status; tier 2 exactly one of Service Ready, Restaffing- Paused (no BT), Ongoing, by stage; tier 3 the labels under Ongoing, swapped while Ongoing stays. This matches the build; the next chat's Case review checks the code against it and asks only if it finds a conflict."],
+  ["C4 (round 5)", "a. Keep the ten unmapped stages as built. Your comment (verbatim): \"These need to be re-reviewed in a new chat that's under the Stage context from 10/30, corrected by 11/06 — reference only; sync reads staffing_status table on the requirements doc ... If you recommend going ahead and mapping to labels I suggested in the question tab on the meta data sheet - let's do so. Be sure to include the proper staffing state based on our most recent confirmation of how to handle the confirmed staffing statuses for each stage as well.\" What follows: the ten stages get a re-review in the next chat against the Doc table \"Stage context from 10/30, corrected by 11/06\". The Questions-sheet mappings are your own suggestions, not unanswered client proposals. If the orchestrator recommends mapping them, they are built, each with the proper staffing label. Two points to settle in that review: Restaffing-BCBA AND BT Needed would carry two stage labels; First three days and Restaffing-BCBA Needed sit under Ongoing, so whether Ongoing is sent with them. Reading: the comment sits under your heading \"C3\" but is about the Questions tab, which is C4's subject."],
+  ["D1 (round 5)", "a. Remove Q-060, Q-035 and Q-066 from the Open questions table the same way as Q-027, with their full text kept in the change log. What follows: one small Docs edit with an independent read-back (pending, not done)."],
+  ["S2 (round 5)", "a. Add one BT/RBT header label row (Behavior Technician/ RBT 1131825) to Requirements Doc section 9 with a dated note. What follows: done in the same Docs edit as D1, with an independent read-back (pending, not done)."],
+  ["Q8-1 (round 5)", "a. Status stays success and last_sync_error names the skipped property, for example \"Synced; not sent (unreadable value): phone\". Your note: \"I have reports set up in sandbox that will push to prod that track the errors. I have the last sync error field so this works great.\" (example report: CentralReach Sync Cases Written). What follows: one new sentence written on every success path. Before build, check that a non-empty last_sync_error on a success record does not break reports that filter on status success or last_sync_error. Not built."],
+  ["Q8-2 (round 5)", "a. A bad value in a field CentralReach requires for a create fails the create as today: status error, nothing sent; it creates on the next edit after the fix. What follows: no change for creates."],
+  ["Q8-3 (round 5)", "a. The Case state warning is also written to last_sync_error, same sentence naming the property. What follows: build pending, not built."],
+  ["Q8-4 (round 5)", "b. Live proof = a malformed email on the NY-W BCBA and the NY-W BT/RBT (update, paired with one good edit, restored in the same step) plus one create leg (a new test BCBA with a malformed primary email at create). What follows: matrix rows BCBA-102 and BT-078 get these steps; one extra test record; no CentralReach write expected on the create leg. Not run."],
+  ["Cutover 1 (chat 7)","b. Hold it and re-run it at that later phase. Your words: \"Hold it and re-run it at that later phase.\" The first-run label list (recompute and 12-Case spot-check) is not done now; it is re-run at the later phase when existing records are switched on. The cutover read moves to the production cutover list in the tracker. Closed. Shared."],
+  ["Cutover 2 (chat 7)","a. No. Your words: \"No (recommended; matches your rule).\" The three entered_in_centralreach_at stamp workflows (Case, BCBA, BT/RBT) do not enrol existing records in production. Closed. Shared."],
+  ["State of the build","Final rules built in the working tree; final review APPROVE WITH FIXES; not committed, not deployed. Final review is in: APPROVE WITH FIXES, no must-fix. Round 5 is answered (12/09, chat 6); the Case table is back to c121de9, independent review APPROVE WITH FIXES (132 cells, 0 differ); Q8 is built (worker's report), independent review running. Your word for the commit and the deploy is still asked."]
+];
+const SARA = {
+  case:["Three examples for Q3: 2nd BT Needed to Restaffing-BT to be Replaced; First Three Days to Restaffing- First Three Days; Service Ready to Service Ready w/Start Date.","Confirm: an Ongoing child moving to Service Ready or Restaffing- Paused (no BT) loses Ongoing, as built."],
+  bcba:[],
+  btrbt:[],
+  shared:[]
+};
+const NOTES = {
+  bcba:"No open question. For information: Aetna, Cigna and Carelon come from the NY status only, so a BCBA holding one through a CO-only or NJ-only status loses it on the next sync. Billing Hold is removed on No or blank. How many production BCBAs are affected is not yet counted; the count stays on the cut-over list.",
+  shared:"Q8-1 to Q8-4: "+"12/09 requirement change by Zeke: skip only the bad field with a warning, and let the rest of the record sync. 15 fields can be skipped; 5 are required for a create (Case date of birth; BCBA primary email and date of birth; BT/RBT email and date of birth). On a create they still stop the record; on an update they are skipped and CentralReach keeps its value. 7 fields already skip or fall back today.",
+  btrbt:"All 11 BT sheet rows match the code. No BT/RBT-only label question. Q8-1 to Q8-4 (under Shared) also apply here.",
+  case:"No change needed: state labels, Home, Discharged, funding source (suspended), School and Clinic (future state)."
+};
+const KEY="uca-followup-2026-12-09-r5";
+let picks={},notes={};
+try{picks=JSON.parse(localStorage.getItem(KEY)||"{}")||{}}catch(e){picks={}}
+try{notes=JSON.parse(localStorage.getItem(KEY+"-notes")||"{}")||{}}catch(e){notes={}}
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function card(q){
+  const ch=q.choices.map(([k,t])=>`<label class="choice"><input type="radio" id="${q.id}-${k}" name="${q.id}" value="${k}" ${picks[q.id]===k?"checked":""}><span><strong>${esc(k)}</strong> &nbsp;${esc(t)}${q.rec===k?'<span class="tag">Recommended</span>':""}</span></label>`).join("");
+  const note=`<label class="free">My own answer or question (optional)<textarea data-note="${q.id}" rows="2">${esc(notes[q.id]||"")}</textarea></label>`;
+  return `<article class="card" id="${q.id.toLowerCase()}"><div class="card-top"><span class="qid">${q.id}</span><h3>${esc(q.title)}</h3><span class="rows">${esc(q.rows)}</span></div>
+  <p class="ctx">${esc(q.ctx)}</p>
+  <fieldset class="choices"><legend>Choices</legend>${ch}</fieldset>${note}
+  <dl class="meta"><dt>Why</dt><dd>${esc(q.why)}</dd><dt>What follows</dt><dd>${esc(q.change)}</dd></dl></article>`;
+}
+function render(){
+  document.getElementById("nav").innerHTML=ENTITIES.map(e=>`<a href="#${e.id}">${e.name}<span class="count">${Q.filter(q=>q.e===e.id).length}</span></a>`).join("")+`<a href="#answers">Your answers</a>`;
+  document.getElementById("main").innerHTML=ENTITIES.map(e=>{
+    const qs=Q.filter(q=>q.e===e.id);
+    const sara=SARA[e.id]||[];
+    return `<section id="${e.id}"><div class="sec-head"><h2>${e.name}</h2><span>${esc(e.sub)} · ${qs.length} question${qs.length===1?"":"s"}</span></div>
+    ${NOTES[e.id]?`<p class="note">${esc(NOTES[e.id])}</p>`:""}
+    ${qs.map(card).join("")}
+    
+    ${sara.length?`<div class="card"><h3>For Sara, through Danny (no decision needed from you)</h3><ul>${sara.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`:""}</section>`;
+  }).join("");
+  line();
+}
+function line(){
+  const parts=Q.filter(q=>picks[q.id]||(notes[q.id]||"").trim()).map(q=>`${q.id} ${picks[q.id]||"(no choice)"}`+((notes[q.id]||"").trim()?` [my own answer: ${notes[q.id].trim().replace(/\s+/g," ")}]`:""));
+  document.getElementById("out").textContent=parts.length?parts.join("; "):"No answers picked yet.";
+}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(picks));localStorage.setItem(KEY+"-notes",JSON.stringify(notes))}catch(e){}}
+document.addEventListener("input",ev=>{const t=ev.target;if(t.matches("textarea[data-note]")){notes[t.dataset.note]=t.value;save();line();}});
+document.addEventListener("change",ev=>{const t=ev.target;if(t.matches('input[type="radio"]')){picks[t.name]=t.value;save();line();}});
+document.getElementById("rec").addEventListener("click",()=>{Q.forEach(q=>{if(q.rec)picks[q.id]=q.rec;});save();render();});
+document.getElementById("clear").addEventListener("click",()=>{picks={};notes={};save();render();});
+document.getElementById("copy").addEventListener("click",async()=>{
+  const msg=document.getElementById("copied");
+  try{await navigator.clipboard.writeText(document.getElementById("out").textContent);msg.textContent="Copied.";}
+  catch(e){msg.textContent="Copy was blocked here: select the line above and copy it.";}
+});
+document.getElementById("answered-list").innerHTML=ANSWERED.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+render();
+if(!Q.length){document.getElementById("answers").style.display="none";}
+</script>
+</body>
+</html>
