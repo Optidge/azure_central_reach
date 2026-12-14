@@ -4,7 +4,8 @@
 // plain text (EMP §1). The code converts the typed text to the date CentralReach gets in
 // `dateOfBirth` (YYYY-MM-DD). Owner: "Make the code transform the format into a date format
 // that's correct for central reach." US people: a date with the year last is month/day/year.
-// Unreadable text ends the run as `error` with no CentralReach call; blank stays blank, and from
+// Unreadable text: Q8 (12/09) skips it on an update (CentralReach keeps its date) and still ends
+// a create as `error` with no CentralReach call; blank stays blank, and from
 // 12/04 a create with a blank date is a missing required field (no placeholder). The BT/RBT
 // `date_of_birth` is text too and uses the same
 // reader (item 16, T2). The Case dates are HubSpot date pickers and stay on the strict `readDate`.
@@ -134,24 +135,33 @@ for (const text of ["01/05/1990", "Jan 5, 1990", "631497600000"]) {
   });
 }
 
+// Q8 (Zeke 12/09, D-2026-12-09-18; Q8-2 a): on an update an unreadable date of birth is skipped:
+// CentralReach's own date is sent back (rule 5.7, never cleared), the run is success and the
+// sentence names date_of_birth, never the text. A create with one still fails (q8 test file).
+async function assertLinkedDateSkipped(text) {
+  const { cr } = setup();
+  const record = linkedBcba(cr, { date_of_birth: text });
+  seedStoredEmployee(cr, "5002", "1000002");
+  const result = await runBcba(record);
+  assert.equal(result.status, "success");
+  assert.equal(record.properties.last_sync_status, "success");
+  assert.equal(record.properties.last_sync_error, "Synced; not sent (unreadable value): date_of_birth");
+  const put = cr.calls.filter((call) => call.name === EMPLOYEE_PUT).at(-1);
+  assert.equal(put.body.dateOfBirth, "1988-04-09T00:00:00.000Z");
+  // A short number ("0", "5") also occurs in IDs and times, so only a longer text is looked for.
+  if (text.length > 4) {
+    assert.equal(JSON.stringify([record.writes, cr.calls]).includes(text), false);
+  }
+}
+
 for (const [name, text] of REJECTED.filter(([name]) => !name.includes("future") && name !== "tomorrow")) {
-  test(`[B5][1.4] a linked BCBA with ${name} as date_of_birth is error, with no CentralReach call`, async () => {
-    const { cr } = setup();
-    const record = linkedBcba(cr, { date_of_birth: text });
-    const result = await runBcba(record);
-    assert.equal(result.status, "error");
-    assert.equal(record.properties.last_sync_error.includes("date_of_birth"), true);
-    assert.equal(record.properties.last_sync_error.includes(text), false);
-    assert.deepEqual(cr.calls, []);
+  test(`[B5][1.4] Q8: a linked BCBA with ${name} as date_of_birth is skipped: CentralReach keeps its date, the rest syncs, status success`, async () => {
+    await assertLinkedDateSkipped(text);
   });
 }
 
-test("[B5][1.4] a linked BCBA with a date of birth in the future is error, with no CentralReach call", async () => {
-  const { cr } = setup();
-  const record = linkedBcba(cr, { date_of_birth: "01/05/2999" });
-  const result = await runBcba(record);
-  assert.equal(result.status, "error");
-  assert.deepEqual(cr.calls, []);
+test("[B5][1.4] Q8: a linked BCBA with a date of birth in the future is skipped: CentralReach keeps its date, status success", async () => {
+  await assertLinkedDateSkipped("01/05/2999");
 });
 
 test("[B5][1.4] a blank BCBA date of birth is still blank", () => {

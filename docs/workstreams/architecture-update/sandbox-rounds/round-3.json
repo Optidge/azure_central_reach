@@ -1,0 +1,49 @@
+{
+  "round": 3,
+  "set": "NJB",
+  "state": "New Jersey",
+  "createdBy": "poller (Case, BCBA, BT/RBT 1, inside WH-503)",
+  "pattern": "C",
+  "btType": "BT",
+  "bt2Pushed": false,
+  "createdAt": "2026-11-25T23:37:55.435Z",
+  "workdayLater": {},
+  "ids": {
+    "guardianContact": "265596875113",
+    "bcba": "67369271871",
+    "bcba2": "67394355889",
+    "bt1": "67385214273",
+    "bt2": "67385109912",
+    "deal": "68713241897"
+  },
+  "credentialOptions": {
+    "ny_insurance_labels": [],
+    "co_insurance_labels": [],
+    "nj_insurance_labels": [
+      "MCD-NJ"
+    ]
+  },
+  "report": {
+    "bcba": {
+      "coordinator": {
+        "status": "blank",
+        "testNames": false,
+        "emailHash": null
+      }
+    },
+    "bt1": {
+      "activeCasesCount": null
+    },
+    "bt2": {
+      "activeCasesCount": null
+    },
+    "deal": {
+      "coordinator": {
+        "status": "ready",
+        "testNames": false,
+        "emailHash": null
+      }
+    }
+  },
+  "readBackAt": "2026-11-26T00:07:44.092Z"
+}

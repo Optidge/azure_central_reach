@@ -1,8 +1,8 @@
 // Lane L, rows L.1 to L.4: the label sender (BUILD-PLAN rule 5.6, requirement BR19).
 //
 // Guide rows these tests are written from (guide-extract-2026-11-20.md):
-// - [G19]: only 97151 Services, Staffed 97153 and X 97153 stay; the three retired staffing labels
-//   are never sent.
+// - [G19]: only 97151 Services, Staffed 97153 and X 97153 stay. Zeke 12/11 (Z4): Pending 97151
+//   Services is sent again, so four staffing labels are sent and two retired ones are never sent.
 // - [G07]: "Send the matching staffing label and remove the previous one when the value changes";
 //   a client holds one of Active / Inactive at a time.
 // - [G08]: Billing Hold: "Remove the label when it goes back to No."
@@ -34,7 +34,8 @@ const SERVICES_97151 = 1156743;
 const STAFFED_97153 = 1156746;
 const X_97153 = 1156747;
 const STAFFING_PARENT = 1156741;
-const RETIRED_PENDING_97151 = 1156742;
+// 12/11 Zeke Z4: Pending 97151 Services is sent again (a staffing label), no longer retired.
+const PENDING_97151 = 1156742;
 const RETIRED_PENDING_97153 = 1156744;
 const RETIRED_STARTING_97153 = 1156745;
 // CR labels held on a contact but outside the managed list a test passes ([G07B] School; Aetna).
@@ -51,7 +52,7 @@ const BILLING_HOLD = 1103437;
 const BCBA_LBA_NY = 1052629;
 const GRAD_STUDENT_LBA_NY = 1092164;
 
-// The Case managed list of section 9.2: CL1 to CL4, with the three retired staffing IDs.
+// The Case managed list of section 9.2: CL1 to CL4, with the four staffing IDs and the two retired ones.
 const CLIENT_MANAGED = [
   NY_CLIENT,
   NJ_CLIENT,
@@ -62,7 +63,7 @@ const CLIENT_MANAGED = [
   SERVICES_97151,
   STAFFED_97153,
   X_97153,
-  RETIRED_PENDING_97151,
+  PENDING_97151,
   RETIRED_PENDING_97153,
   RETIRED_STARTING_97153
 ];
@@ -86,7 +87,7 @@ function postBodies(cr) {
 // --- L.1: only known IDs are sent, and never an empty list ---
 
 test("[BR19][L.1] a required label outside the sendable list is never posted: CR_LABEL_NOT_SENDABLE, permanent", async () => {
-  for (const notSendable of [STAFFING_PARENT, RETIRED_PENDING_97151, SCHOOL, 999999999]) {
+  for (const notSendable of [STAFFING_PARENT, RETIRED_PENDING_97153, SCHOOL, 999999999]) {
     const cr = fakeCentralReach();
     cr.labels.set(CLIENT, [ALL_CLIENTS]);
     let thrown = null;

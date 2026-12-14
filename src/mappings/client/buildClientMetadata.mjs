@@ -7,7 +7,7 @@ import {
 } from "../../constants/centralReach.mjs";
 import { HUBSPOT_CASE_OBJECT_TYPE_ID } from "../../constants/hubspot.mjs";
 import { readDate } from "../../lib/dates.mjs";
-import { readCaseStateCode, readStateCode } from "../../lib/fieldFormats.mjs";
+import { readCaseStateCode, readStateCode, UNREADABLE_SKIP_WARNINGS } from "../../lib/fieldFormats.mjs";
 import { careCoordinatorValue } from "../shared/careCoordinator.mjs";
 import { CASE_STAGE_LABEL_GROUP_IDS, stageLabelsFor } from "./caseStageLabels.mjs";
 
@@ -44,7 +44,7 @@ function toMetadataDate(value) {
 // the HubSpot formula total_hours_btrbt_12 (blank unless both inputs are filled). A blank input
 // counts as 0; both blank sends a blank. The sum is rounded to 4 decimals (no 7.5 + 8.1 noise)
 // and sent as text like the other Meta values. A filled input that is not a finite number is
-// named in unreadableValueProperties (F-1): the worker ends the run as `error` and sends nothing.
+// named in unreadableValueProperties (F-1); Q8: the whole field is skipped with a warning.
 function sumAssignedHours(dealProps, noteUnreadable) {
   const parts = ["hours_bt_work_schedule_1", "bt_rbt_2_work_schedule"].map((property) => {
     const text = toTrimmedOrNull(dealProps[property]);
@@ -522,7 +522,9 @@ function ownLabel(labelsByStoredValue, storedValue) {
 // 12/04: the stage labels of the current dealstage (caseStageLabels.mjs) follow the main label.
 // caseStatus: the case_status whose main label is sent (caseStageLabels.mjs rule 7: Paused and
 // Discharged force In-Active Client; otherwise the Case's own case_status).
-function requiredClientLabelIds(dealProps, stageLabelIds, caseStatus) {
+// sendsStaffingLabel: false on Paused, Discharged, Disqualified and Closed Lost (caseStageLabels.mjs
+// rule 9, 12/11).
+function requiredClientLabelIds(dealProps, stageLabelIds, caseStatus, sendsStaffingLabel) {
   const home = HOME_SERVICE_LOCATIONS.includes(toTrimmedOrNull(dealProps.specific_home_location))
     ? CENTRAL_REACH_CLIENT_LABELS.HOME
     : null;
@@ -532,13 +534,13 @@ function requiredClientLabelIds(dealProps, stageLabelIds, caseStatus) {
     home,
     ownLabel(CASE_STATUS_LABELS, caseStatus),
     ...stageLabelIds,
-    // CL4: a staffing_status equal to one of the three label names; any other value: no label.
-    ownLabel(CENTRAL_REACH_CLIENT_STAFFING_LABELS, dealProps.staffing_status)
+    // CL4: a staffing_status equal to one of the four label names; any other value: no label.
+    sendsStaffingLabel ? ownLabel(CENTRAL_REACH_CLIENT_STAFFING_LABELS, dealProps.staffing_status) : null
   ].filter(Boolean);
 }
 
 // Every label the integration maps for a Case. One that is not required is removed (rule 5.6).
-// The three remove-only IDs are the retired staffing labels: managed, never required. The stage
+// The two remove-only IDs are the retired staffing labels: managed, never required. The stage
 // label group (12/04) is managed, so a stage label the current stage does not call for is removed.
 const CLIENT_MANAGED_LABEL_IDS = Object.freeze([
   CENTRAL_REACH_CLIENT_LABELS.NY_CLIENT,
@@ -620,11 +622,13 @@ function buildHubspotDealUrl(hsObjectId, portalId) {
 //                 dates and the policy holder date of birth. An empty list when there is none.
 //                 The mapper leaves that date's field out of metadataValues, so it is neither
 //                 sent nor cleared; one unreadable auth date leaves the whole Auth Period out.
-//                 The worker (lane D, wave 2) must end the run as `error` when the list is not
-//                 empty, with a reason that names the properties, and make no CentralReach write.
+//                 Q8 (D-2026-12-09-18): the field is skipped, the rest of the record syncs; the
+//                 answer's `warnings` holds { code: date_unreadable_skipped, property } and
+//                 skippedFieldIds names the field ID left out (the worker keeps its saved hash).
 //   unreadableValueProperties (in the answer, F-1)  the same for a filled input that is not a
-//                 date and is not a value of its format (the C20 hours inputs). Same handling,
-//                 with the reason "Unreadable value: <property>".
+//                 date and is not a value of its format (the C20 hours inputs: one bad input
+//                 leaves the whole Total Assigned Hours out, never a partial sum). Same handling,
+//                 with the warning code value_unreadable_skipped.
 // What the worker must do for an omitted field (row 3.18): keep the field's saved hash in the
 // link record as it was, and leave the field out of the changed fields. If the saved hash were
 // dropped, a later blank in HubSpot would send no clear and CentralReach would keep the old value.
@@ -755,11 +759,21 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
   for (const fieldId of omitFieldIds ?? []) {
     delete metadataValues[fieldId];
   }
-  // Rule 5.7: a field whose date could not be read is not sent and not cleared.
+  // Rule 5.7: a field whose date (or C20 hours input) could not be read is not sent and not
+  // cleared. Q8 (D-2026-12-09-18): the field is skipped with a warning (code and property, never
+  // the value), and skippedFieldIds names it so the worker keeps its saved hash (row 3.18).
+  const skippedFieldIds = [];
   for (const [fieldId, value] of Object.entries(metadataValues)) {
     if (value === UNREADABLE) {
       delete metadataValues[fieldId];
+      skippedFieldIds.push(Number(fieldId));
     }
+  }
+  for (const property of unreadableDateProperties) {
+    warnings.push({ code: UNREADABLE_SKIP_WARNINGS.DATE, property });
+  }
+  for (const property of unreadableValueProperties) {
+    warnings.push({ code: UNREADABLE_SKIP_WARNINGS.VALUE, property });
   }
 
   // 12/04 stage labels: a case_status that does not match the stage is logged, never overridden.
@@ -771,7 +785,8 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
   const requiredLabelIds = requiredClientLabelIds(
     dealProps,
     stageLabels.labelIds,
-    stageLabels.mainCaseStatus ?? dealProps.case_status
+    stageLabels.mainCaseStatus ?? dealProps.case_status,
+    stageLabels.sendsStaffingLabel !== false
   );
   return {
     requiredLabelIds,
@@ -782,6 +797,7 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
     metadataValues,
     unreadableDateProperties,
     unreadableValueProperties,
+    skippedFieldIds,
     warnings
   };
 }

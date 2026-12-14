@@ -1,10 +1,10 @@
 // 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what handles
 // the creates. The pollers are for back ups only." A BT/RBT or BCBA is created from the HubSpot
-// workflow webhook. The hourly poller and the daily sweep may create an unlinked employee with
-// Send to Credentialing = Yes only as a backup create, once it has waited at least
-// EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES (60 when not set). The clock is hs_lastmodifieddate: no
-// stamp property exists for Send to Credentialing, and setting it moves hs_lastmodifieddate, so a
-// record is never created early. The Case's rule (caseCreateWebhookOnly.test.mjs) is unchanged.
+// workflow webhook. The hourly poller and the daily sweep may create an unlinked employee whose
+// workflow-ticked create gate box is true (12/11 Zeke: no trigger property in the code) only as a
+// backup create, once it has waited at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES (60 when not
+// set). The clock is hs_lastmodifieddate: no stamp property exists for the box, and ticking it
+// moves hs_lastmodifieddate, so a record is never created early. The Case's rule (caseCreateWebhookOnly.test.mjs) is unchanged.
 // HubSpot is faked, Cosmos is the in-memory container and CentralReach the fake HTTP adapter.
 // No live call.
 import test from "node:test";
@@ -23,9 +23,10 @@ import {
   SANDBOX_BCBA_TYPE,
   SANDBOX_BT_TYPE,
   recordIds,
+  pollerConfig,
   setupPoller
 } from "./stage3PollerFakes.mjs";
-import { SANDBOX_PORTAL, employeeWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
+import { CREATES_BOX, SANDBOX_PORTAL, employeeConfig, employeeWorkflowDeps } from "./stage2Fakes.mjs";
 import { counters, linkedBt, setup, stage3Bcba, stage3Bt } from "./stage3WorkerFakes.mjs";
 
 const REQ = "12/04 Zeke: employee creates come from the webhook; the poller is a backup";
@@ -52,7 +53,7 @@ const TYPES = [
 function runEmployee({ employeeType, recordId, record, source, logs = [], sync = {} }) {
   return runEmployeeSyncWorkflow(
     { recordId, employeeType, source },
-    { ...employeeWorkflowDeps({ record, logs, config: workflowConfig({ sync }) }), now: () => WORKER_NOW }
+    { ...employeeWorkflowDeps({ record, logs, config: employeeConfig({ sync }) }), now: () => WORKER_NOW }
   );
 }
 
@@ -160,16 +161,16 @@ test(`[BR2][3.9] ${REQ}: a linked employee changed a moment ago is never held by
 // The poller
 // ---------------------------------------------------------------------------------------------
 
-test(`[BR1][3.2] ${REQ}: the poller queues an unlinked employee with Send to Credentialing = Yes once, from the backup search, only after the waiting time`, async () => {
+test(`[BR1][3.2] ${REQ}: the poller queues an unlinked employee whose create box is ticked once, from the backup search, only after the waiting time`, async () => {
   const start = Date.parse("2026-12-04T06:00:00.000Z");
   const at = (minutes) => new Date(start + minutes * 60000).toISOString();
-  const poller = setupPoller({ now: at(0) });
+  const poller = setupPoller({ config: pollerConfig({ createGateProperty: CREATES_BOX }), now: at(0) });
   const changed = at(-30);
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: changed }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: changed }));
-  // Not asked for (No), and outside the record gate: never queued.
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ send_to_credentialing: "No", hs_lastmodifieddate: changed }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { send_to_credentialing: "Yes", hs_lastmodifieddate: changed });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ [CREATES_BOX]: "true", hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ [CREATES_BOX]: "true", hs_lastmodifieddate: changed }));
+  // No workflow tick (the trigger alone is not read), and outside the record gate: never queued.
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ send_to_onboarding: "true", hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [CREATES_BOX]: "true", hs_lastmodifieddate: changed });
 
   // 30 minutes after the change: not due, not queued.
   await poller.run();

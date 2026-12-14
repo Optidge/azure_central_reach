@@ -2,7 +2,165 @@
 
 For any agent continuing the sandbox testing work. Read this first, then the files it names.
 
-## START HERE: state at 2026-11-24 ~19:30 UTC (latest; read this first)
+## START HERE: state at 2026-11-25 (latest; read this first)
+
+**Night state (2026-11-25, latest; wins over everything below):** the end-to-end test run continues in a new chat from `NEW-CHAT-PROMPT-E2E-TEST-2-2026-11-25.md` (state, today's rulings, open items, next steps). Run sheet is at Revision 4; E0 and E1 are done; second plan check, safety review 2 and the open-questions record are written (`E2E-PLAN-INDEPENDENT-CHECK-2-2026-11-25.md`, `e2e-scripts-safety-review-2-2026-11-25.md`, `E2E-OPEN-QUESTIONS-ANSWERED-2026-11-25.md`). The three build commits are pushed. The first E2E orchestrator chat of 2026-11-25 is closed: do not reuse it.
+
+**Late-evening state (2026-11-25; superseded where the night state above differs):**
+- **Closed chat:** the Stage 8 testing chat of 2026-11-25 is at its context limit: do not use it or any closed thread. Continue in a new chat from `NEW-CHAT-PROMPT-E2E-TEST-2026-11-25.md`. CentralReach calls by the closing chat today: 17 (label tests), none since. Tracker 113 open / 87 closed.
+- **Zeke's rulings, 2026-11-25 (verbatim; also in the prompt and in "Eighth set, test-record corrections (2026-11-25, late)" of `BUILD-PACKAGE-DRAFT-2026-11-23.md`):** "You must create a contact for the bcba and bt/rbt first - this was supposed to be noted - the contact in hubspot will trigger the workflow." / "Do not create any employees with the Workday IDs. That is not how it will work in production. I've already noted this to you." / "created for all records means the record was created in hubspot then azure creates the record in hubspot" [orchestrator's reading: the second "hubspot" means CentralReach] / "the hubspot record id for employees will populated the External System ID CentralReach. We include testing updating the workday id and replacing the hubspto record id in central reach as part of the sandbox end to end test." Orchestrator's reading: Contact first, then the BCBA / BT/RBT record associated to it (Guardian first for the Case); Contact-fed fields are filled by HubSpot workflows, never by a script; no test employee is created with `workday_id`; Azure creates the employee in CentralReach with the HubSpot record ID as External System ID; adding `workday_id` and replacing the temporary ID are UPDATE tests. Do not ask him about Workday IDs at create again. Where `REQUIRED-FIELDS-CREATE-UPDATE-2026-11-25.md` says an employee needs a Workday ID for `success`, this wins.
+- **First work for the new chat, in order:** (1) read the builder chat's result (session "Architecture Build 3: Stage 8 follow-up build", id local_1847f416-38b1-453b-828b-5df01a99484d; `build-chat-3-handover-2026-11-25.md`, `build-chat-3-e2e-scripts-stops-2026-11-25.md`): scripts rebuilt to Revision 3 with the required-fields check, Contact-first order, no Workday ID at create; NO `--write` until its independent safety review passes (G0-2); if that chat is closed or full, start a fresh builder (Opus 5.5 high) and reviewer (Opus 5.5 high); (2) first webhook create as smoke test, NY-W only, HubSpot link of every record to Zeke, confirm from logs and a CentralReach read-back that the WEBHOOK created the three records; (3) report to Zeke, poller on only on his word (Azure write); (4) second independent check (Opus 5.5 high, files not conclusions) of run sheet Revisions 2 and 3 against M1 to M11 and the live Google Doc; (5) commit of the testing documents on his word (named files only, never `git add -A`, tracker backup JSON out; he runs `git push origin architecture-update`; f213e02, fc61eb8, ab9fddf local); (6) run sheet from G0 onward.
+- **Open with Zeke:** is the BCBA email mirror workflow on in the sandbox (G0-13); the forced webhook-failure window needs his Azure go-ahead; the exception list after the run; deferred to after the sandbox test: production gate property, production webhook filters, creates-checkbox trigger on production entry workflows, production poller interval, the four missing production coordinator properties, comparison of holders of labels 1107649 / 1107650 / 1132654 / 1107651, one final round with test records in production.
+- **Known limits:** an agent running a script that loads HubSpot or CentralReach credentials has been refused by the app's permission check in this project; hand Zeke the exact command and wait for his paste. `az` runs one plain command per call. Never print setting values.
+- **Plan scale (Revision 3):** one webhook set per state (NY-W, CO-W, NJ-W) plus poller-backup set NJ-B; 18 to 23 new CentralReach test records; about 2,150 CentralReach calls. Creates workflows 1936103707 / 1936137336 / 1936103012 ON (date filter includes 2026-11-25); promote workflows 1935391552 / 1935383679 / 1935391616 ON; poller OFF, 5-minute schedule.
+- **Committed and deployed.** Local commits on `architecture-update`, not pushed (3 ahead of origin; check `git status -sb`): f213e02 (follow-up build), fc61eb8 (gate review follow-up, decision 76), ab9fddf (sandbox guard, decision 77). Offline suite 1,527 pass. Build ab9fddf was deployed to `centralreachserverless` on 2026-11-25; verified: app Running, webhook and both queue workers enabled, poller disabled (5-minute schedule), gate settings name `sandbox_test_field` / `centralreach_creates_only` / `centralreach_updates_only`, unsigned webhook POST returned 401, no start-up error. A real webhook create is NOT yet tested. Any "nothing is committed or deployed" line below is superseded.
+- **Zeke's set-up (verbatim in "Eighth set, deploy and set-up state (2026-11-25, late)" in `BUILD-PACKAGE-DRAFT-2026-11-23.md`):** creates workflows enrol records created today; `centralreach_creates_only` is a trigger on the three entry webhook workflows (G0-7b, verify at first create); BCBA and Case webhook triggers accounted for; Stage Detail and BT Active Cases Sync on in the sandbox; poller on only after the first webhook create is confirmed and he says so; testers may run commands.
+- **Plan of record:** `E2E-RUN-SHEET-2026-11-25.md` Revision 3 (one webhook set per state plus poller-backup set NJ-B). Second independent plan check OWED (tracker E2E-CHECK-2). E2E scripts being rebuilt to Revision 3 by the builder chat; second safety review OWED; no `--write` of the e2e scripts until it passes (G0-2; tracker E2E-SCRIPTS).
+- **Next:** fresh orchestrator chat with `NEW-CHAT-PROMPT-E2E-TEST-2026-11-25.md` (Fable 5.2, medium) once the script review and the plan check pass.
+- **Tracker** (artifact `6Z4D76RYUdTdbMoWGgnHqh`): 113 open, closed list 87. Closed GATE-AND, PROMOTE-ON, README-APP; added CUTOVER-CREATES-TRIGGER, POLLER-INTERVAL-PROD, E2E-SCRIPTS, E2E-CHECK-2. Closing method: remove from `items`, add to the `meta` closed list; never write `status`.
+
+**Evening update 2 (2026-11-25, earlier; superseded where the late-evening state differs):**
+- **End-to-end configuration answered** (verbatim in "Eighth set, end-to-end configuration answers (2026-11-25, evening)" in `BUILD-PACKAGE-DRAFT-2026-11-23.md`). The whole test runs in the production configuration: creates and promote workflows on throughout (the three creates workflows, created 2026-11-25, are on by Zeke's choice; filter date 2026-11-26); real sandbox workflows instead of hand-set values; two fresh record sets per state (webhook and poller), each with Case, BCBA, BT/RBT and Contacts, named per the guide's 11/20 note, created with the test-record script; the same records serve the update tests.
+- **Gate:** record gate property (`sandbox_test_field` in the sandbox) AND the path checkbox, enforced in code (builder item started; decision 76 owed). Production's extra gate property is confirmed after the sandbox test.
+- **Decided:** same Function App with a settings switch at cutover (PT-42); TRG-322 after cutover; LV-45 dropped; label screen-edit test is a gate row; guide update authorised before the test. After the sandbox test: workflows and fields to production, then one final round with test records in production.
+- **Still unanswered:** question 8 (active-cases workflow), 9 (who runs credentialed scripts), 10 (promote trigger screenshot), 12 (commit go-ahead). The 1 PM property is not named in the guide; candidates in `e2e-lookups-2026-11-25.md`.
+- **Tracker:** 112 open (Deploy to sandbox 6, Sandbox retest 43, Phase one cutover 39, After cutover 9, Phase two 15), 32 need Zeke's decision, 36 blocker priority; closed list 84. Added GATE-AND, PROD-GATE-PROP, PROD-FINAL-ROUND, E2E-CONFIG, GUIDE-E2E; updated E2E-RULE, E2E-CHAT, P-5, PT-42, P-10.
+
+**Late update (2026-11-25, earlier):**
+- **New hard rule (Zeke, verbatim):** "I expect every line that can run in the sandbox to be run live, with exceptions only where it is physically impossible." Batch 5 is NOT approved; the draft sheet `BATCH-5-COVERAGE-CONDITIONS-2026-11-25.md` is superseded and the coverage is being re-audited (`coverage-reaudit-run-everything-live-2026-11-25.md`, in progress). Recommended, awaiting his word: re-run all 45 old-build cells on the new build; the label screen-edit test is part of the gate.
+- **The end-to-end test runs in a separate orchestrator chat with testers and reviewers of the testers** (prompt owed); this chat prepares it with background workers.
+- **Batch 4 answers** (verbatim in "Eighth set, batch 4 and 5 answers and the end-to-end rule"): 26 NL-d not included (SSN is not a mapped field in the guide); 29 and 36 yes (LG-UC stays open, Danny chasing; PT-09 closed); a second sandbox user exists (B11-2 can run); test labels stay until clean-up. Being asked again: 25 NL-f, 27 SG-5, 30 O-29, 31 O-61.
+
+**Night update (2026-11-25, earlier; read after the late update, then the blocks below):**
+- **Build complete ("Architecture Build 3"):** item 20, SG-1, SG-2, the README name, Care Coordinator on both fields, BL6 labels and the fresh label read (R-6) are built and each independently reviewed. 1,483 offline tests pass on the testing chat's own run. Nothing is committed (HEAD `fcb300e`) or deployed. Handover: `build-chat-3-handover-2026-11-25.md`. Decision numbers 70 and up are owed in BUILD-PLAN with the commit. The earlier "builder chat is NOT started" and "Builder:" work list lines below are superseded.
+- **Zeke's answers (verbatim in "Eighth set, builder questions and build complete"):** keep the third sweep retry exemption as built; the `no_owner` clear stays as built (CC-2 closed); the test coordinator's email is stored as a hash in the round file (the builder chat is making that script change); Aetna and Cigna added to the sandbox `nj_insurance_labels` by hand (NJ-OPTIONS closed; not re-read).
+- **Tracker** (same artifact): 106 open (Deploy to sandbox 5, Sandbox retest 39, Phase one cutover 37, After cutover 10, Phase two 15), 30 need Zeke's decision, 32 blocker priority; closed list 83. The "110" below is stale. Added: PRECUT-LABELS (compare CentralReach holders of labels 1107649, 1107650, 1132654, 1107651 with HubSpot before cutover), DECISIONS-70. Built items (O-17, R-6, P-1b, SG-1, SG-2, README-APP, B38) stay open until commit, deploy and retest.
+- **R-6:** fix built and reviewed; the screen-edit case is unproven and label testing is paused.
+- **Waits on Zeke:** (1) `--write` of the creates workflow (the preflight passed 2026-11-25 with `--cutover-date 2026-11-26`, 28 HubSpot calls); (2) read the event of the three promote workflows on the HubSpot screen (the preflight could not name it); (3) his word to commit, then the one deploy (poller off); (4) the seven batch 4 questions; (5) batch 5 coverage conditions. Open for the builder or retest: CC-1, CC-3, the decoy lines in `create-test-records.mjs:397`, the BCBA webhook triggers on `co_insurance_labels` and `nj_insurance_labels`.
+
+**Evening update (2026-11-25, earlier; superseded where the night update differs):**
+- **Builder chat started** ("Architecture Build 3", on Zeke's word "Yes, start builder"); its notes are `build-chat-3-*.md`. The line "the fresh builder chat is NOT started" below is superseded.
+- **Label test paused** on his word; Part 2 of the R-6 label test was not run (see the label sections of the eighth set).
+- **Batch 4 verified** (`batch4-verification-2026-11-25.md`): 32 OI-4, 33 R-41 group, 34 PT-55/PT-56, 35 GD-LEFT settled and closed; 7 questions left for Zeke (25, 26, 27, 29, 30, 31, 36).
+- **Cutover day decided** ("Yes to cutover day."): records created ON the cutover day are enrolled; `create-creates-workflow.mjs` changed to match; dry run checked. The 1 PM hand-set step and question 22's method are read as accepted (not explicit yes); see "Eighth set, afternoon answers and batch 4 verification".
+- **Waits on Zeke:** (1) second creates-workflow preflight, then `--write` (it also prints the promote workflows' event type); (2) add `Aetna` and `Cigna` to the sandbox `nj_insurance_labels` (NJ-OPTIONS); (3) the seven batch 4 questions; (4) batch 5 coverage conditions; (5) CC-2, the `no_owner` clear still "Proposed" in the guide. Open for the builder: CC-1 (line breaks in the CentralReach input fields, settled at retest), CC-3 (one sandbox read of the test coordinator's name and email).
+
+Older sections below stay as written. Where they differ from this block, this block wins (checked against the files named here).
+
+**Decided today (Zeke, verbatim in the "Eighth set" sections at the end of `BUILD-PACKAGE-DRAFT-2026-11-23.md`; do not retell them here).** Read all of them: batch 1, batch 2, batch 3, batch 3 follow-up, question 11 follow-up, questions A and B and the cutover date, promote workflows state, label read-lag fix chosen (R-6), guide write authorised, BCBA label group and the 1 PM switch. "Orchestrator's reading" lines are not his words.
+
+**Tracker** (artifact `6Z4D76RYUdTdbMoWGgnHqh`, files in `open-items-tracker/`; log `apply-reviews-log-2026-11-25.md`): 110 open (Deploy to sandbox 5, Sandbox retest 37, Phase one cutover 36, After cutover 12, Phase two 20), 38 need Zeke's decision, 31 blocker priority; closed list 73. Closed this evening: P-8, GUIDE-B1, B2, B3, O-20, GT-138702. Added: PROMOTE-ON, GUIDE-INDEX-LINKS. RECHECK-2 and RUN-RETEST corrected, not closed.
+
+**Guide:** the Google Doc was written 2026-11-25T16:41:41Z (146 inserts, 132 requests, insert-only, verified). Revision before `AHj4eMRPezFu...` (modified 2026-11-24T15:58:28Z); after `AHj4eMQ3KlsA...` (modified 2026-11-25T16:41:41Z); full IDs in the write log. Details: `GUIDE-UPDATE-WRITE-LOG-2026-11-25.md`, `GUIDE-UPDATE-PREVIEW-2026-11-25.md`. Re-read the live revision before any further guide edit.
+
+**Scripts written today (`scripts/sandbox/`):**
+- `find-cr-new-metadata-fields.mjs`: run (read-only; found Care Coordinator 140495 on Employee, 138851 on Client).
+- `create-creates-workflow.mjs`: reviewed safe; preflight run by Zeke stopped on an action-shape difference, now fixed; preflight to be re-run; `--write` pending (creates the workflows OFF).
+- `test-cr-label-read-lag.mjs`: part 1 run (plain read showed the API-written label after 3.2 s; lag not reproduced; record restored); part 2 (one hand-added label) pending. The fresh-read fix is not proven until part 2 runs.
+
+**Live calls today:** CentralReach 12 so far (2 + 10), all run by Zeke. HubSpot by scripts: 28 (the preflight, sandbox) plus 29 production reads by a verification worker (read-only, counts and definitions). No Azure call.
+
+**Waiting on Zeke:**
+- Part 2 label test output (R-6).
+- The cutover-day boundary: "Keep cutover day itself as counting" is read as records created on the cutover day are enrolled; unconfirmed; the creates script changes if confirmed. Also the sandbox deploy date.
+- Hand-set 1 PM test step (set staffing_status to Staffed 97153 on the CO and NJ test Cases; P-10).
+- Adding the New Jersey Aetna / Cigna options to the sandbox (they exist in production only).
+- Question 22 (P-11, label removal on test record 5385357).
+- "17 Yes, none" is read as question 16; reading unconfirmed.
+- Batch 4 of `QUESTIONS-FOR-ZEKE-2026-11-25.md` (questions 25 to 36); check each against the live guide first.
+- Batch 5 coverage conditions, including the 45 cells that cite old-build runs on unchanged code (third check: 0 gaps, 41 BLOCKED, corrections applied; conditions not yet approved).
+- Production set-up questions 17 to 19 (PT-42, PW-FILTER, PD1): deferred by him until the sandbox end-to-end test is complete. Do not ask before then.
+
+**Builder:** the fresh builder chat is NOT started. Work list: SG-1, SG-2, item 20 (P-1b), README fix (README-APP), Care Coordinator for both fields (O-17), BL6 mapping (B38), fresh label read before every label write (R-6).
+
+**Git and deploy:** nothing committed since `fcb300e`; nothing deployed; poller state as last recorded (off), not re-read today.
+
+**Standing rule added today:** check every open item against the LIVE Google Doc through the connector first, then read-only HubSpot production, CentralReach, then the sandbox. CentralReach scripts and any script that loads credentials are given to Zeke to run; he pastes the output.
+
+## START HERE: state at 2026-11-24 ~22:30 UTC (latest; read this first)
+
+**PAUSED on Zeke's word (2026-11-25 ~00:30 UTC): "Let's pause after the reveiws finish here." Start nothing until he says resume. Read this block first; it updates the section below.**
+
+- **Pushed.** Zeke ran `git push origin architecture-update`; origin = local = `fcb300e` (verified with `git ls-remote`). Written after that commit and NOT committed: `open-items-tracker/`, `sandbox-coverage-recheck-2-…`, `sandbox-coverage-recheck-3-…`, `apply-recheck-2-log-…`, `cr-live-checks-remaining-…`, `scripts/sandbox/check-cr-remaining-sendback.mjs`, the ledger / matrix / run sheet / test plan edits of the re-check 2 fix, and this file. A follow-up commit needs his word.
+- **Coverage gate: MET WITH CONDITIONS, per the third independent check** (`sandbox-coverage-recheck-3-2026-11-24.md`): 0 true gaps. True counts of 1,282 lines: COVERED 887, OFFLINE-ONLY 155, RETIRED 107, BLOCKED 41, PRODUCTION-ONLY 33, DEFERRED 32, PHASE-TWO 20, DOCUMENTATION 7. NOT yet applied (first job on resume, ledger only, no new push): re-cite 78 old-build cells to their pending-build rows (after which 0 lines depend on the old build; 45 cells touch unchanged code), re-point 10 lines from blocked steps to runnable rows (for example TRG-191/200/201/223 to R2-13, R3-8), move TRG-321 and TRG-330 to BLOCKED (P-11). Conditions for Zeke's approval, NOT yet put to him as a list: the exception classes; the 41 BLOCKED lines by cause; the two conventions "not state-dependent" (607 lines, about 400 cite fewer than three states) and "path n/a" (120 cells). Reported to him in summary only; he has not approved anything. Run sheet: 33 pushes, 18 new CR records, about 1,935 CR calls, about 12.25 hours, 2 days.
+- **Tracker reviewed, all 160 items** (four workers; files `open-items-tracker/review-1-…` to `review-4-…`; each has a per-item verdict, a "Questions for Zeke" section and a "can be closed now" list). Totals: CONFIRMED-OPEN 89, NOT-NEEDED-FOR-PHASE-ONE 26, STALE-OR-WRONG 21, ALREADY-DONE 17, DUPLICATE 7. Real cutover blockers: about 45 (5 + 20 + 5 + 15). Questions for Zeke: 41 (11 + 12 + 9 + 9), down from 70. NOT yet done: applying the verdicts to the tracker database (close the done / stale / duplicate items, correct wrong fixes), and walking the 41 questions with Zeke.
+- **New launch risks the reviews found, not on the tracker yet:** (1) the creates workflow only ticks records created after the cutover date, so Cases and new hires already in progress at cutover are never created by the integration, and a later hand tick on one makes a duplicate; (2) the PW-FILTER fix is wrong as worded: only "create date after cutover" stops the mistake case, "updates not true" does not; (3) PT-42's production settings list omits `ALLOW_EMPLOYEE_CREATE=true` and `PUT_ONLY_MODE=false` (without them every production employee create is blocked, `config.mjs:297-307`), the production token's sensitive-data scope and the webhook secret; (4) test 7-digit Workday IDs sit as External System IDs on production CentralReach test employees and could match a real new hire after cutover: rewrite them to a non-7-digit value at clean-up; (5) pay types / pay codes: the only send-back still unproven, no guard in `src/`; (6) O-62's call-count query and `prod-change-rates.mjs` exist only in a scratchpad a reboot can clear; (7) item 20, SG-1, SG-2 not built; README names the wrong Function App.
+- **Remaining CentralReach checks done** (`cr-live-checks-remaining-2026-11-24.md`): client diagnosis code, additional contact, secondary payor, latitude/longitude all PASS on a full echo. Test client 5384589 holds latitude/longitude test values the API cannot clear; Zeke was asked whether to leave them and has not answered.
+- **Zeke's plan for the next step (his words):** "Walk the tracker please. Please have background workers review and confirm for each tracker so after we can finish this and push to production for phase 1, that is the goal.." The testing chat recommended a fresh testing chat for the walk; he asked "Do we need to start this in a new chat?" and was told yes, after the reviews. A fresh builder chat is also owed (SG-1, SG-2, item 20, README). Neither is started.
+- **On resume, in order:** (1) one worker applies the re-check 3 citation fixes to the ledger; (2) one worker applies the four review files to the tracker database and adds the new risks above; (3) walk the 41 questions with Zeke in short numbered batches, shortest first, with the exceptions / BLOCKED / conventions approval; (4) guide text; (5) fresh builder chat; (6) follow-up commit on his word.
+- **Sign-in note:** "401 OAuth access token has expired" stopped workers twice today; it is the Claude account sign-in. Resume a stopped worker by messaging it; nothing is lost.
+
+
+This section is enough to continue with no other context. The sections below it are older and keep the detail. Where a line says "file says", it was checked against that file at 22:30 UTC.
+
+### Live state and git
+- Poller OFF (`AzureWebJobs.intakePoller.Disabled=true`); webhooks and queue workers run. Deployed code is still `655b385` on Function App `centralreachserverless` (Zeke's Azure screenshot). `README.md` line 57 says `centralreachfunction`; that is wrong, and the builder chat owes the fix (tracker item README-APP).
+- Committed today on `architecture-update`: `3a02f26` (build, 74 files, 1,412 tests pass; committed in the build chat on Zeke's "Yes, commit") and `fcb300e` (testing side, 60 files; committed in the testing chat on Zeke's word).
+- NOT pushed: `git status -sb` at 22:30 shows `ahead 2`. The testing chat's push was refused by the app's permission check, so Zeke was given `git push origin architecture-update` to run himself. Check `git status -sb` for whether he has.
+- Agreed with the build chat, accepted by Zeke ("We will do your recommendation please"): push the branch; do NOT merge main now (main has 2 docs-only commits; a merge has 2 add/add conflicts in `docs/workstreams/sandbox-integration/START.md` and `STATE.md`; resolve them at the PR to main after the retest); deploy from the local checkout at the pushed head; lane worktrees are cleaned up later.
+- Uncommitted at 22:30 (`git status --short`): `docs/workstreams/architecture-update/cr-live-checks-remaining-2026-11-24.md`, `open-items-tracker/`, `sandbox-coverage-recheck-2-2026-11-24.md`, `scripts/sandbox/check-cr-remaining-sendback.mjs`; plus this file's edit and anything the test-plan fix writes (ledger, matrix, run sheet, `apply-recheck-2-log-2026-11-24.md`).
+
+### Zeke's rulings today (verbatim)
+- "If it makes sense to actually use test records in the sandbox and then in central reach do so. Live calls from test records are ok. If this will cut the testing time for you to test with acutal test records taht we craete for each entity and the states then do so."
+- "The only fields we should be sending over that are updating in CentralReach are the fields that are listed on the Google Doc as requirements."
+- Keep the send-back fix with an SSN guard: "Yes, with SSN guard".
+- "Do L1 - L3 please."
+- Leftover "English" language entry on test employee 5338681: "This is uncesssary - mark completed".
+- The BT/RBT link property `central_reach_link_to_rt_rbt` exists in the sandbox (his paste).
+- "we're going to use a new builder chat with fresh context, as both builder chats are at their context capacity."
+
+### CentralReach live findings today
+Files: `sandbox-rounds/cr-unmapped-fields-run-2026-11-24.txt`, `cr-update-semantics-and-sendback-risks-2026-11-24.md`, `cr-live-checks-L1-L3-2026-11-24.md`, `cr-live-checks-remaining-2026-11-24.md`.
+- A subset core PUT blanks unmapped text fields (proved: employee `jobTitle`, `chosenName`; client `chosenName`). The public API spec has no partial update for profile fields. Hence the fix (BUILD-PLAN decision 67): the update body is every key of the read with the mapped keys laid over it; no core PUT when no mapped core key differs; SSN guard.
+- Full echo proven unchanged on the test employee (28 keys, languages) and the test client (payor, diagnosis code, additional contact, secondary payor, latitude/longitude).
+- Still open: (1) pay types / pay codes: free-text names, none known; either Zeke names an existing one, or the build stops employee updates when those lists are filled (tracker NL-f); (2) the read form of a filled SSN: ask CentralReach support (NL-d); (3) date of birth is absent on 14 of 15 production employee reads (phase two impact, NL-b); (4) SG-1 and SG-2 should-fixes (builder).
+- Resting test data: employee 5338681 has one language entry. Client 5384589 has one primary payor, one secondary payor (plus a `SecondaryInsurance` payor record), one diagnosis code F84.0, one additional contact, and latitude/longitude test values (40.123456 / -75.654321) that the API cannot clear. Awaiting Zeke: accept as resting data or clear by hand (tracker NL-g).
+- CentralReach calls on 2026-11-24, derived from the files: 27 (earlier section: production checks, Zeke's B21 run, test-record reads) + 16 (unmapped-fields run: 13 plus 3 dry-run) + 24 (send-back risks) + 42 (L1-L3) + 8 (Zeke's client L1 run, addendum) + 40 (remaining checks) = **157**. The figure "about 180" is not supported by the files; overlap between the 27 and the later runs was not checked.
+
+### Test plan
+- Four independent reviews applied; the first re-check (20 gaps, 41 findings) applied.
+- Second re-check, `sandbox-coverage-recheck-2-2026-11-24.md`: verdict GATE NOT MET as written; 2 true gaps (BCBA-034, BCBA-027, one cause: the poller leg for a Workday ID / checklist change), 5 expected-value mismatches, 7 run-sheet defects, 3 exception defects, 26 citation fixes. One fix (+1 push, about 10 CR calls) closes both gaps.
+- A worker is applying them. Its log `apply-recheck-2-log-2026-11-24.md` does not exist at 22:30, so the fix is in progress. (`apply-recheck-log-2026-11-24.md` is the log of the FIRST re-check.)
+- THE GATE IS NOT YET CONFIRMED. After the fix, a short third independent confirmation is needed. Only then report "0 gaps" to Zeke, with the exceptions list by class (354 lines: offline-only 155, production-only 34, phase two 20, deferred 32, retired 107, documentation 6) and the BLOCKED lines (39, by cause) for his approval.
+- Run sheet size (file says): 32 pushes (about 33 with the gap fix), 18 new CR records, about 1,890 CR calls, about 12 hours over 2 days.
+
+### Guide-to-code trace (`guide-to-code-trace-2026-11-24.md`)
+Zeke asked: "have we confirmed for each entity on the google drive EVERY requirement is being mapped or accounted for in the code?" Answer: yes, with qualifications. All 192 requirement rows are accounted for: 130 implemented as written, 29 implemented differently by a recorded client decision not yet in the Google Doc, 25 owned outside the code, 4 deliberately held. DIFF-U = 0 (no difference without a client decision). 4 rows have no code because a decision or CR field is still open (Location #2 work schedules, per-BT hours, `insurance_id_3`, BCBA Care Coordinator).
+Four "code writes not listed in the guide" items await Zeke (keep and add to the guide, or stop sending): (1) labels All Clients, All Employees, Clinical, and the label removals; (2) Case meta `138702` (HubSpot Link to Case Record); (3) BT/RBT `home_apt` as address line 2 (O-20, the only one without a decision); (4) contact form `RBT CO` for Colorado-only BT/RBTs.
+
+### Promote workflows
+Built in the sandbox by the builder, OFF, list-enrolment (not a property-change trigger); end section of `PROMOTE-WORKFLOW-PROMPT-2026-11-24.md`. Consequences: a linked record whose creates box is ticked is promoted at once, so every gate row needing "linked, creates ticked, updates blank" runs with them OFF; list-join timing is usually slower than an event (BR4-P measures it; over about 160 s the record finishes at the next poll). The production list-filter decision (Zeke): an existing linked record whose creates box is ticked by mistake would start receiving updates (a phase two record); recommended filter: created after the cutover date, or updates not already true. Each list's filters and IDs are not yet verified by opening them.
+
+### Contact workflow O-21
+Recommended: no separate Contact workflow (the Guardian name, email and phone are Case sync properties since 11/09; basis `requirements-recency-audit-2026-11-24.md`). Awaiting Zeke's confirmation; he has not said it in his own words.
+
+### Guide text
+`GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md`: Batch 1 (46 inserts), Batch 2 (34), Batch 3 (51 inserts, 23 texts, corrected against the recency audit). NOT shown to Zeke yet, NOT written. Show the exact text; write only on his word; re-read the doc revision first; Batch 2 and 3 indexes are recomputed after Batch 1.
+
+### Tracker
+"Phase 1 Launch Tracker", https://claude.ai/artifact/6Z4D76RYUdTdbMoWGgnHqh (160 open items; data in the artifact database; how to change items: `open-items-tracker/BUILD-NOTES.md`). Zeke wants to go through it item by item until the phase one launch.
+
+### Chats
+- Build chat "p.o - Architecture Build 2" (`local_9a7283cf-7e1c-4d6a-8ea0-cb7976923a64`) is at capacity. Start a FRESH builder chat from `N/build-chat-2-handover-FINAL-2026-11-24.md` (N = `/Users/zeke/Library/Application Support/Claude/side-session-notes/local_2ccd8fb8-b5cd-48eb-9100-fe083b3cfd81/`). First work: SG-1, SG-2, the README app name, item 20. Its open items: `N/build-chat-2-open-items-2026-11-24.md`.
+- The previous testing chat (`local_2ccd8fb8-...`) is retired; its open items: `N/previous-testing-chat-open-items-2026-11-24.md`.
+
+### Next steps, in order
+1. Finish and independently confirm the test plan fix; report to Zeke with the exceptions, BLOCKED lines and decisions.
+2. Walk the tracker with Zeke (70 decisions).
+3. Show the guide text.
+4. Fresh builder chat: SG-1/SG-2, item 20, README; commit on his word there.
+5. Push; deploy on his go-ahead (poller off); sandbox record refresh; poller on; run sheet. Each Azure step on his word.
+6. A follow-up commit of the files written after `fcb300e`, on his word.
+
+### Hard rules (unchanged, plus new)
+- HubSpot production `50317927` is read-only, always. Reads go only through a guarded GET and search script that checks the portal first and prints counts and names only.
+- Every CentralReach write to a non-test record is production and needs Zeke's go-ahead at that step.
+- Only create tests that prove a section 9 requirement. Each record or step names its requirement ID.
+- Check the Google Drive guide (local copy `guide-extract-2026-11-24.md`) before asking Zeke any question.
+- No commit, push or deploy without Zeke's word. Never open `.env` or `local.settings.json`, and never print secrets.
+- New today: live calls on test records need no per-step ask (his ruling above). Production CentralReach reads were approved once, for L2/L3 only. A commit word relayed from another chat is not accepted by the build chat; Zeke gives it in that chat. A push from the testing chat is refused by the app's permission check; Zeke pushes.
+
+## State at 2026-11-24 ~19:30 UTC (superseded by the section above)
 
 The testing chat was handed to a new chat at this point (Zeke: "at 65% we're going to create a hand of and pass of to new a chat to manage context. Same for the @[i.p - Architecture Build 2]"). Do not use closed threads.
 

@@ -499,9 +499,11 @@ test("[BR15][3.20] an excluded_stage skip logs exactly the keys, with no gate ke
   assert.deepEqual(cr.calls, []);
 });
 
-test("[BR15][3.20] error decided by the worker (an unreadable date): outcome error, a reason code, no CentralReach call, the error status written", async () => {
+// Q8 (12/09): an unreadable date on an update is now skipped, not an error, so the decided error
+// here is a CR ID that is not digits only (rule 5.5).
+test("[BR15][3.20] error decided by the worker (a CR ID that is not digits): outcome error, a reason code, no CentralReach call, the error status written", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, distinctiveCase({ ongoing_auth_period_start_date: "2026-02-30" }));
+  const record = linkedCase(cr, distinctiveCase({ client_id_number: "20x1" }));
   const logs = [];
   const result = await runClientSyncWorkflow(
     input(),
@@ -513,11 +515,11 @@ test("[BR15][3.20] error decided by the worker (an unreadable date): outcome err
   assert.deepEqual(Object.keys(line.meta).sort(), SUMMARY_KEYS);
   assert.equal(line.level, "warn");
   assert.equal(line.meta.outcome, "error");
-  assert.equal(line.meta.reasonCode, "UNREADABLE_DATE");
+  assert.equal(line.meta.reasonCode, "CR_ID_NOT_DIGITS");
   assert.equal(line.meta.operation, "none");
   assert.deepEqual(line.meta.crCalls, []);
   assert.deepEqual(line.meta.writeback, { written: true, status: "error" });
-  assert.equal(JSON.stringify(line.meta).includes("2026-02-30"), false);
+  assert.equal(JSON.stringify(line.meta).includes("20x1"), false);
 });
 
 test("[BR15][3.20] error from a CentralReach rejection (400): the failed call is in crCalls with its HTTP status, the operation is update", async () => {

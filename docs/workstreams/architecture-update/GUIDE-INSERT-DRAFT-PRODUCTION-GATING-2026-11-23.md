@@ -1,6 +1,6 @@
 # Guide insert draft: production gating, decisions of 11/23 and 11/24, crosswalk and index lines
 
-**Status: FINAL TEXT FOR ZEKE'S APPROVAL, 2026-11-24 (third pass, after the independent review; corrected the same day against the requirements recency audit, which adds Batch 3); nothing written to the doc.**
+**Status (2026-11-25): superseded for the write by `GUIDE-UPDATE-PREVIEW-2026-11-25.md`, which holds every text and position against the live revision, plus Batch 4; texts below are corrected to match (see "2026-11-25 pass" at the end). Earlier status: FINAL TEXT FOR ZEKE'S APPROVAL, 2026-11-24 (third pass, after the independent review; corrected the same day against the requirements recency audit, which adds Batch 3); nothing written to the doc.**
 
 **Confirmed by Zeke, 2026-11-24:** "Yes, all three", to (1) "Care Coordinator field 138851 is not omitted, as your decision."; (2) "Phase one records still receive later updates. The gating insert says a record the integration created in phase one gets its later HubSpot changes sent to CentralReach; only records that already existed in CentralReach wait for phase two."; (3) "'these rules are rig' means 'right', for the outgoing-roles rule." Applied: X-15+45 and X-15b read "11/24 — Zeke" for 138851; A bullet 6's last sentence is part of his bullet; X-20 and X-21a keep "— Zeke".
 
@@ -140,7 +140,7 @@ Each block is the exact `text` of the request(s) named above it. A leading space
 11/23 — Zeke: production gating. The sandbox does not change: everything is gated with the sandbox test property sandbox_test_field (app setting SYNC_RECORD_GATE_PROPERTY = sandbox_test_field), with segments 1463, 1464 and 1465 as above. In production, each workflow that sends a webhook to Azure is gated by two segments per object (Case, BCBA and BT/RBT): "CentralReach creates only" for creates and "CentralReach updates only" for updates. A record that is in neither segment is not created or updated in CR until United Care confirms the outstanding items.
 11/23 — Zeke: the production gate is two checkboxes with the same internal names on the Case, the BCBA and the BT/RBT: centralreach_creates_only ("CentralReach creates only") and centralreach_updates_only ("CentralReach updates only"). Each segment is only "its checkbox is true". The integration reads the two checkboxes itself on every path (webhook, Contact changes, the hourly poller, the daily sweep and retries): a record with no CR ID in HubSpot is created only when centralreach_creates_only is true, and a record with a CR ID in HubSpot is updated only when centralreach_updates_only is true. A record with both blank gets no CR call on any path. App settings at cutover: SYNC_CREATE_GATE_PROPERTY = centralreach_creates_only and SYNC_UPDATE_GATE_PROPERTY = centralreach_updates_only; in production the integration requires these exact two names, and with any other value every run fails and alerts. No workflow copies a segment into another property, and sync_to_centralreach is not used. The two checkboxes also exist in the sandbox (created 11/23) for testing; the sandbox gate stays sandbox_test_field.
 11/24 — Zeke: how a record enters a segment. A HubSpot workflow ticks centralreach_creates_only only on records created after the cutover date with Entered = Yes and no CR ID. It is never ticked on a person who is already in CR: with a blank CR ID in HubSpot that makes a duplicate, and a Case has no name check at all. After the integration creates the record and writes its CR ID to HubSpot, a second HubSpot workflow ticks centralreach_updates_only, so the new record receives later updates. It fires only when the integration wrote the CR ID (the CR ID changes to known, centralreach_creates_only is true and the CentralReach link property is known). It does not fire when staff type a CR ID by hand; those records go to the existing-records review. Nothing unticks a checkbox automatically; a person unticks it to stop a record.
-11/23 — Zeke: new production properties. Zeke creates these in production before the deploy that reads them: the two gate checkboxes above on the Case, the BCBA and the BT/RBT; the Care Coordinator properties care_coordinator_first_name, care_coordinator_last_name, care_coordinator_email and coordinator_export_status on the Case and the BCBA; and referral_other ("Referral - Other") on the Case, with the same internal names as the sandbox. Before each deploy, a read-only check confirms each property by internal name; if a mapped property is missing, the production deploy waits until it exists, and if a gate checkbox is missing, every run fails and alerts. The integration reads the Case's care_coordinator_first_name, care_coordinator_last_name, coordinator_export_status and referral_other: built now and proven in the sandbox first, and in production once each property exists in production and its change is deployed. The production Case sync workflow triggers on those properties, not on the Case owner.
+11/23 — Zeke: new production properties. Zeke creates these in production before the deploy that reads them: the two gate checkboxes above on the Case, the BCBA and the BT/RBT; the Care Coordinator properties care_coordinator_first_name, care_coordinator_last_name, care_coordinator_email and coordinator_export_status on the Case and the BCBA; and referral_other ("Referral - Other") on the Case, with the same internal names as the sandbox. Before each deploy, a read-only check confirms each property by internal name; if a mapped property is missing, the production deploy waits until it exists, and if a gate checkbox is missing, every run fails and alerts. The integration reads the four Care Coordinator properties on the Case and (from 11/25) on the BCBA, and the Case's referral_other: built now and proven in the sandbox first, and in production once each property exists in production and its change is deployed. The production Case and BCBA sync workflows trigger on those properties, not on the record owner.
 11/23 — Zeke: existing records are a separate phase. HubSpot records that are already in CentralReach stay out of both segments at cutover (both checkboxes blank): no create and no update. Before any existing record goes into either segment, the team reviews HubSpot against CentralReach on the required properties and lists the mismatches for United Care to confirm. This review happens after sandbox testing is complete. Only then are the reviewed records ticked into "CentralReach updates only", batch by batch. Records linked to CentralReach by email or name only need their employee_id / Client ID written first; ticking centralreach_creates_only on them makes a duplicate.
 11/24 — Zeke: production is pushed in two phases. Phase I creates records only: the integration creates in CentralReach only HubSpot records that are new in CentralReach. Phase II reviews the existing HubSpot records against the existing CentralReach records, so that the existing CentralReach records reflect HubSpot; any discrepancy found between HubSpot and CentralReach is a Phase II production build. Every property, workflow, list and report that exists in the sandbox but not in production is deployed from the sandbox to production. A record the integration creates in Phase I still receives later updates through the second workflow above; only records that already existed in CentralReach wait for Phase II.
 11/24 — Decided (Zeke approved the recommendation): the creates workflow triggers on Entered = Yes, with "created after the cutover date" as a filter, so a new record whose Entered becomes Yes later is still picked up. New records created after the cutover need no further hold.
@@ -189,7 +189,7 @@ Reviewer change: "11/24 — Zeke" re-labelled, as in C.
 **CALLOUT-1, CALLOUT-2** (starts with a space; 1069 characters)
 
 ```text
- 11/24 — Note: decisions made on Monday 11/23 and Tuesday 11/24 are added to this document as dated notes. "11/23 — Zeke" or "11/24 — Zeke" marks a rule in his recorded words; "Decided (Zeke approved the recommendation)" marks a rule he approved as recommended, and "Decided (applied from Zeke's 11/24 rulings)" one that follows from his rulings, both in the team's wording; "Finding (read 11/23)" or "Finding (read 11/24)" marks what a read-only check of HubSpot, CentralReach or the code found that day; "Proposed, for Zeke to confirm" marks a proposal he has not confirmed. Unless a note says it is already in place, a rule dated 11/23 or 11/24 that changes what the integration sends ships with the next deploy: the sandbox first, then production once its HubSpot properties exist. The full record, with his words quoted, is in the repository: docs/workstreams/architecture-update/BUILD-PACKAGE-DRAFT-2026-11-23.md and BUILD-PLAN.md section 4 (decision 39 onward). Where this document and those files differ, the repository files win until this document is updated.
+ 11/24 — Note: decisions made on Monday 11/23, Tuesday 11/24 and Wednesday 11/25 are added to this document as dated notes. "11/23 — Zeke", "11/24 — Zeke" or "11/25 — Zeke" marks a rule in his recorded words; "Decided (Zeke approved the recommendation)" marks a rule he approved as recommended, and "Decided (applied from Zeke's 11/24 rulings)" one that follows from his rulings, both in the team's wording; "Finding (read 11/23)" or "Finding (read 11/24)" marks what a read-only check of HubSpot, CentralReach or the code found that day; "Proposed, for Zeke to confirm" marks a proposal he has not confirmed. Unless a note says it is already in place, a rule dated 11/23 to 11/25 that changes what the integration sends ships with the next deploy: the sandbox first, then production once its HubSpot properties exist. The full record, with his words quoted, is in the repository: docs/workstreams/architecture-update/BUILD-PACKAGE-DRAFT-2026-11-23.md and BUILD-PLAN.md section 4 (decision 39 onward). Where this document and those files differ, the repository files win until this document is updated.
 ```
 
 Reviewer change: the callout was itself labelled "11/24 — Zeke" with no words of his behind it; it now names the "Decided (…)" labels used below, and says that the 11/23–11/24 sending rules are the pending build (not deployed at `655b385`), so the present-tense texts below do not read as live.
@@ -239,7 +239,7 @@ Third-pass change: X-34 is merged here. It sat on the G02 date-fields bullet, wh
 **X-15+45** (starts with a space; 1255 characters)
 
 ```text
- 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: status ready sends "<First> <Last>"; no_owner sends no name (a name the integration wrote earlier is cleared); any other status leaves the CentralReach value unchanged and logs a warning. Finding (read 11/23): CentralReach's 138851 holds a name and CentralReach has no coordinator email field, so no email is sent. 11/24 — Zeke: the two coordinator workflows, like every property, workflow, list and report that exists only in the sandbox, are deployed from the sandbox to production. 11/24 — Proposed, for Zeke to confirm: before the first production sync, every coordinator has an active Team Member record and every in-scope Case is enrolled once, so coordinator_export_status is ready.
+ 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: no_owner sends no value (a value the integration wrote earlier is cleared); any status other than ready or no_owner leaves the CentralReach value unchanged and logs a warning. 11/24 — Zeke: the two coordinator workflows, like every property, workflow, list and report that exists only in the sandbox, are deployed from the sandbox to production. 11/24 — Proposed, for Zeke to confirm: before the first production sync, every coordinator has an active Team Member record and every in-scope Case is enrolled once, so coordinator_export_status is ready. 11/25 — Zeke: the Case Care Coordinator (138851) changes from a name to three lines: care_coordinator_first_name, care_coordinator_last_name and care_coordinator_email, each on its own line; a blank part is skipped, with no empty line. It is written only when coordinator_export_status is ready.
 ```
 
 Reviewer change: "138851 is not omitted; built now" was under "11/24 — Zeke"; his words are "Please refer to the above" (Ruling B) and "Sandbox testing: need to confirm fulfilling requirements is populated."; "not omitted" is the orchestrator's application (package seventh set, row 2; the earlier recommendation was to omit), so it is re-labelled and his own sentence kept separately. Added: no email is sent (package item 6: `care_coordinator_email` is not read; O-17) and "replaces the owners API note above" (anchors L361 and L510 say "Resolve name and email using GET /crm/v3/owners/{id}").
@@ -328,14 +328,14 @@ Reviewer change: "per-BT hours" now "as separate fields" (Total Assigned Hours i
  11/23 — Zeke: the BCBA Personal Email (138069) is read from the BCBA record's own personal_email, not from the linked Contact (already in place). 11/21 — Zeke: Contact changes reach Cases only. Finding (read 11/24): the Guardian first name, last name, email and phone are Case property-sync fields (created in production 11/09) and the BCBA personal email is the BCBA's own personal_email, so no separate Contact workflow is needed. 11/23 — Zeke: the BT/RBT personal email is left out until the field is confirmed with Danny and United Care.
 ```
 
-Audit correction (2026-11-24 recency audit, section C and C4; table 2 row R02 "X-33"; decisions 24, 42, 44, 50 and guide note 11/09): added the finding that the Guardian values are Case property-sync fields and the BCBA personal email is the BCBA's own personal_email, so no separate Contact workflow is needed. Notes: [needs Zeke: Contact workflow confirmation].
+Audit correction (2026-11-24 recency audit, section C and C4; table 2 row R02 "X-33"; decisions 24, 42, 44, 50 and guide note 11/09): added the finding that the Guardian values are Case property-sync fields and the BCBA personal email is the BCBA's own personal_email, so no separate Contact workflow is needed. Notes: Contact workflow confirmed by Zeke 2026-11-25 ("1 yes"; no separate Contact workflow).
 
 Reviewer change: "Contact changes now reach Cases only" is decision 44 of 11/21, not 11/23 (BUILD-PLAN row 44); dated correctly. "Already in place" added: `personal_email` is read at deployed `655b385`, so the callout's "ships with the next deploy" does not apply.
 
 **X-43+16** (starts with a space; 349 characters)
 
 ```text
- 11/23 — Zeke: Salaried is a CentralReach label. work_status = Salaried sends the employee label Salaried (1132653), already in place. Finding (read 11/23): CentralReach has no employee Care Coordinator field (138851 is client-only). 11/24 — Proposed, for Zeke to confirm: the BCBA Care Coordinator is not sent until Danny or United Care create one.
+ 11/23 — Zeke: Salaried is a CentralReach label. work_status = Salaried sends the employee label Salaried (1132653), already in place. 11/25 — Zeke: the BCBA Care Coordinator is sent to the CentralReach Employee metadata field Care Coordinator (140495) as three lines: the BCBA record's care_coordinator_first_name, care_coordinator_last_name and care_coordinator_email, each on its own line; a blank part is skipped, with no empty line. It is written only when the BCBA's coordinator_export_status is ready, as on the Case. hubspot_owner_id, the owners API and crm.objects.owners.read are not used. This replaces the owner note above.
 ```
 
 Third-pass change: the "CentralReach has no employee Care Coordinator field" half is a finding (CF §9.5, 11/23), so it is labelled one; only "not sent until Danny or United Care create one" stays Proposed (package D8 is not Zeke's decision).
@@ -343,7 +343,7 @@ Third-pass change: the "CentralReach has no employee Care Coordinator field" hal
 **X-15b** (starts with a space; 880 characters)
 
 ```text
- 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: status ready sends "<First> <Last>"; no_owner sends no name (a name the integration wrote earlier is cleared); any other status leaves the CentralReach value unchanged and logs a warning. Finding (read 11/23): CentralReach's 138851 holds a name and CentralReach has no coordinator email field, so no email is sent.
+ 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: no_owner sends no value (a value the integration wrote earlier is cleared); any status other than ready or no_owner leaves the CentralReach value unchanged and logs a warning. 11/25 — Zeke: the Case Care Coordinator (138851) changes from a name to three lines: care_coordinator_first_name, care_coordinator_last_name and care_coordinator_email, each on its own line; a blank part is skipped, with no empty line. It is written only when coordinator_export_status is ready.
 ```
 
 Reviewer change: as X-15+45 (re-label, email sentence, "replaces").
@@ -432,7 +432,7 @@ Send order: CALLOUT-1 (306), X-21b (120542), X-41a (106493), X-25a (96852), X-19
           "index": 306,
           "tabId": "t.yt4axx5fffdf"
         },
-        "text": " 11/24 — Note: decisions made on Monday 11/23 and Tuesday 11/24 are added to this document as dated notes. \"11/23 — Zeke\" or \"11/24 — Zeke\" marks a rule in his recorded words; \"Decided (Zeke approved the recommendation)\" marks a rule he approved as recommended, and \"Decided (applied from Zeke's 11/24 rulings)\" one that follows from his rulings, both in the team's wording; \"Finding (read 11/23)\" or \"Finding (read 11/24)\" marks what a read-only check of HubSpot, CentralReach or the code found that day; \"Proposed, for Zeke to confirm\" marks a proposal he has not confirmed. Unless a note says it is already in place, a rule dated 11/23 or 11/24 that changes what the integration sends ships with the next deploy: the sandbox first, then production once its HubSpot properties exist. The full record, with his words quoted, is in the repository: docs/workstreams/architecture-update/BUILD-PACKAGE-DRAFT-2026-11-23.md and BUILD-PLAN.md section 4 (decision 39 onward). Where this document and those files differ, the repository files win until this document is updated."
+        "text": " 11/24 — Note: decisions made on Monday 11/23, Tuesday 11/24 and Wednesday 11/25 are added to this document as dated notes. \"11/23 — Zeke\", \"11/24 — Zeke\" or \"11/25 — Zeke\" marks a rule in his recorded words; \"Decided (Zeke approved the recommendation)\" marks a rule he approved as recommended, and \"Decided (applied from Zeke's 11/24 rulings)\" one that follows from his rulings, both in the team's wording; \"Finding (read 11/23)\" or \"Finding (read 11/24)\" marks what a read-only check of HubSpot, CentralReach or the code found that day; \"Proposed, for Zeke to confirm\" marks a proposal he has not confirmed. Unless a note says it is already in place, a rule dated 11/23 to 11/25 that changes what the integration sends ships with the next deploy: the sandbox first, then production once its HubSpot properties exist. The full record, with his words quoted, is in the repository: docs/workstreams/architecture-update/BUILD-PACKAGE-DRAFT-2026-11-23.md and BUILD-PLAN.md section 4 (decision 39 onward). Where this document and those files differ, the repository files win until this document is updated."
       }
     },
     {
@@ -576,7 +576,7 @@ Send order: CALLOUT-1 (306), X-21b (120542), X-41a (106493), X-25a (96852), X-19
           "index": 65363,
           "tabId": "t.0"
         },
-        "text": " 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: status ready sends \"<First> <Last>\"; no_owner sends no name (a name the integration wrote earlier is cleared); any other status leaves the CentralReach value unchanged and logs a warning. Finding (read 11/23): CentralReach's 138851 holds a name and CentralReach has no coordinator email field, so no email is sent."
+        "text": " 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: no_owner sends no value (a value the integration wrote earlier is cleared); any status other than ready or no_owner leaves the CentralReach value unchanged and logs a warning. 11/25 — Zeke: the Case Care Coordinator (138851) changes from a name to three lines: care_coordinator_first_name, care_coordinator_last_name and care_coordinator_email, each on its own line; a blank part is skipped, with no empty line. It is written only when coordinator_export_status is ready."
       }
     },
     {
@@ -603,7 +603,7 @@ Send order: CALLOUT-1 (306), X-21b (120542), X-41a (106493), X-25a (96852), X-19
           "index": 47138,
           "tabId": "t.0"
         },
-        "text": " 11/23 — Zeke: Salaried is a CentralReach label. work_status = Salaried sends the employee label Salaried (1132653), already in place. Finding (read 11/23): CentralReach has no employee Care Coordinator field (138851 is client-only). 11/24 — Proposed, for Zeke to confirm: the BCBA Care Coordinator is not sent until Danny or United Care create one."
+        "text": " 11/23 — Zeke: Salaried is a CentralReach label. work_status = Salaried sends the employee label Salaried (1132653), already in place. 11/25 — Zeke: the BCBA Care Coordinator is sent to the CentralReach Employee metadata field Care Coordinator (140495) as three lines: the BCBA record's care_coordinator_first_name, care_coordinator_last_name and care_coordinator_email, each on its own line; a blank part is skipped, with no empty line. It is written only when the BCBA's coordinator_export_status is ready, as on the Case. hubspot_owner_id, the owners API and crm.objects.owners.read are not used. This replaces the owner note above."
       }
     },
     {
@@ -747,7 +747,7 @@ Send order: CALLOUT-1 (306), X-21b (120542), X-41a (106493), X-25a (96852), X-19
           "index": 32318,
           "tabId": "t.0"
         },
-        "text": " 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: status ready sends \"<First> <Last>\"; no_owner sends no name (a name the integration wrote earlier is cleared); any other status leaves the CentralReach value unchanged and logs a warning. Finding (read 11/23): CentralReach's 138851 holds a name and CentralReach has no coordinator email field, so no email is sent. 11/24 — Zeke: the two coordinator workflows, like every property, workflow, list and report that exists only in the sandbox, are deployed from the sandbox to production. 11/24 — Proposed, for Zeke to confirm: before the first production sync, every coordinator has an active Team Member record and every in-scope Case is enrolled once, so coordinator_export_status is ready."
+        "text": " 11/23 — Zeke: the Case Care Coordinator (138851) is read from the workflow fields care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows; the owners API, crm.objects.owners.read and care_coordinator_name (read since 11/20) are no longer used for it. This replaces the owners API note above. 11/24 — Zeke: the Care Coordinator field (138851) is not omitted; it is built now and proven in the sandbox before production, where testing must confirm the field is populated. 11/24 — Proposed, for Zeke to confirm: no_owner sends no value (a value the integration wrote earlier is cleared); any status other than ready or no_owner leaves the CentralReach value unchanged and logs a warning. 11/24 — Zeke: the two coordinator workflows, like every property, workflow, list and report that exists only in the sandbox, are deployed from the sandbox to production. 11/24 — Proposed, for Zeke to confirm: before the first production sync, every coordinator has an active Team Member record and every in-scope Case is enrolled once, so coordinator_export_status is ready. 11/25 — Zeke: the Case Care Coordinator (138851) changes from a name to three lines: care_coordinator_first_name, care_coordinator_last_name and care_coordinator_email, each on its own line; a blank part is skipped, with no empty line. It is written only when coordinator_export_status is ready."
       }
     },
     {
@@ -792,7 +792,7 @@ Send order: CALLOUT-1 (306), X-21b (120542), X-41a (106493), X-25a (96852), X-19
           "index": 19486,
           "tabId": "t.0"
         },
-        "text": "\n11/23 — Zeke: production gating. The sandbox does not change: everything is gated with the sandbox test property sandbox_test_field (app setting SYNC_RECORD_GATE_PROPERTY = sandbox_test_field), with segments 1463, 1464 and 1465 as above. In production, each workflow that sends a webhook to Azure is gated by two segments per object (Case, BCBA and BT/RBT): \"CentralReach creates only\" for creates and \"CentralReach updates only\" for updates. A record that is in neither segment is not created or updated in CR until United Care confirms the outstanding items.\n11/23 — Zeke: the production gate is two checkboxes with the same internal names on the Case, the BCBA and the BT/RBT: centralreach_creates_only (\"CentralReach creates only\") and centralreach_updates_only (\"CentralReach updates only\"). Each segment is only \"its checkbox is true\". The integration reads the two checkboxes itself on every path (webhook, Contact changes, the hourly poller, the daily sweep and retries): a record with no CR ID in HubSpot is created only when centralreach_creates_only is true, and a record with a CR ID in HubSpot is updated only when centralreach_updates_only is true. A record with both blank gets no CR call on any path. App settings at cutover: SYNC_CREATE_GATE_PROPERTY = centralreach_creates_only and SYNC_UPDATE_GATE_PROPERTY = centralreach_updates_only; in production the integration requires these exact two names, and with any other value every run fails and alerts. No workflow copies a segment into another property, and sync_to_centralreach is not used. The two checkboxes also exist in the sandbox (created 11/23) for testing; the sandbox gate stays sandbox_test_field.\n11/24 — Zeke: how a record enters a segment. A HubSpot workflow ticks centralreach_creates_only only on records created after the cutover date with Entered = Yes and no CR ID. It is never ticked on a person who is already in CR: with a blank CR ID in HubSpot that makes a duplicate, and a Case has no name check at all. After the integration creates the record and writes its CR ID to HubSpot, a second HubSpot workflow ticks centralreach_updates_only, so the new record receives later updates. It fires only when the integration wrote the CR ID (the CR ID changes to known, centralreach_creates_only is true and the CentralReach link property is known). It does not fire when staff type a CR ID by hand; those records go to the existing-records review. Nothing unticks a checkbox automatically; a person unticks it to stop a record.\n11/23 — Zeke: new production properties. Zeke creates these in production before the deploy that reads them: the two gate checkboxes above on the Case, the BCBA and the BT/RBT; the Care Coordinator properties care_coordinator_first_name, care_coordinator_last_name, care_coordinator_email and coordinator_export_status on the Case and the BCBA; and referral_other (\"Referral - Other\") on the Case, with the same internal names as the sandbox. Before each deploy, a read-only check confirms each property by internal name; if a mapped property is missing, the production deploy waits until it exists, and if a gate checkbox is missing, every run fails and alerts. The integration reads the Case's care_coordinator_first_name, care_coordinator_last_name, coordinator_export_status and referral_other: built now and proven in the sandbox first, and in production once each property exists in production and its change is deployed. The production Case sync workflow triggers on those properties, not on the Case owner.\n11/23 — Zeke: existing records are a separate phase. HubSpot records that are already in CentralReach stay out of both segments at cutover (both checkboxes blank): no create and no update. Before any existing record goes into either segment, the team reviews HubSpot against CentralReach on the required properties and lists the mismatches for United Care to confirm. This review happens after sandbox testing is complete. Only then are the reviewed records ticked into \"CentralReach updates only\", batch by batch. Records linked to CentralReach by email or name only need their employee_id / Client ID written first; ticking centralreach_creates_only on them makes a duplicate.\n11/24 — Zeke: production is pushed in two phases. Phase I creates records only: the integration creates in CentralReach only HubSpot records that are new in CentralReach. Phase II reviews the existing HubSpot records against the existing CentralReach records, so that the existing CentralReach records reflect HubSpot; any discrepancy found between HubSpot and CentralReach is a Phase II production build. Every property, workflow, list and report that exists in the sandbox but not in production is deployed from the sandbox to production. A record the integration creates in Phase I still receives later updates through the second workflow above; only records that already existed in CentralReach wait for Phase II.\n11/24 — Decided (Zeke approved the recommendation): the creates workflow triggers on Entered = Yes, with \"created after the cutover date\" as a filter, so a new record whose Entered becomes Yes later is still picked up. New records created after the cutover need no further hold."
+        "text": "\n11/23 — Zeke: production gating. The sandbox does not change: everything is gated with the sandbox test property sandbox_test_field (app setting SYNC_RECORD_GATE_PROPERTY = sandbox_test_field), with segments 1463, 1464 and 1465 as above. In production, each workflow that sends a webhook to Azure is gated by two segments per object (Case, BCBA and BT/RBT): \"CentralReach creates only\" for creates and \"CentralReach updates only\" for updates. A record that is in neither segment is not created or updated in CR until United Care confirms the outstanding items.\n11/23 — Zeke: the production gate is two checkboxes with the same internal names on the Case, the BCBA and the BT/RBT: centralreach_creates_only (\"CentralReach creates only\") and centralreach_updates_only (\"CentralReach updates only\"). Each segment is only \"its checkbox is true\". The integration reads the two checkboxes itself on every path (webhook, Contact changes, the hourly poller, the daily sweep and retries): a record with no CR ID in HubSpot is created only when centralreach_creates_only is true, and a record with a CR ID in HubSpot is updated only when centralreach_updates_only is true. A record with both blank gets no CR call on any path. App settings at cutover: SYNC_CREATE_GATE_PROPERTY = centralreach_creates_only and SYNC_UPDATE_GATE_PROPERTY = centralreach_updates_only; in production the integration requires these exact two names, and with any other value every run fails and alerts. No workflow copies a segment into another property, and sync_to_centralreach is not used. The two checkboxes also exist in the sandbox (created 11/23) for testing; the sandbox gate stays sandbox_test_field.\n11/24 — Zeke: how a record enters a segment. A HubSpot workflow ticks centralreach_creates_only only on records created after the cutover date with Entered = Yes and no CR ID. It is never ticked on a person who is already in CR: with a blank CR ID in HubSpot that makes a duplicate, and a Case has no name check at all. After the integration creates the record and writes its CR ID to HubSpot, a second HubSpot workflow ticks centralreach_updates_only, so the new record receives later updates. It fires only when the integration wrote the CR ID (the CR ID changes to known, centralreach_creates_only is true and the CentralReach link property is known). It does not fire when staff type a CR ID by hand; those records go to the existing-records review. Nothing unticks a checkbox automatically; a person unticks it to stop a record.\n11/23 — Zeke: new production properties. Zeke creates these in production before the deploy that reads them: the two gate checkboxes above on the Case, the BCBA and the BT/RBT; the Care Coordinator properties care_coordinator_first_name, care_coordinator_last_name, care_coordinator_email and coordinator_export_status on the Case and the BCBA; and referral_other (\"Referral - Other\") on the Case, with the same internal names as the sandbox. Before each deploy, a read-only check confirms each property by internal name; if a mapped property is missing, the production deploy waits until it exists, and if a gate checkbox is missing, every run fails and alerts. The integration reads the four Care Coordinator properties on the Case and (from 11/25) on the BCBA, and the Case's referral_other: built now and proven in the sandbox first, and in production once each property exists in production and its change is deployed. The production Case and BCBA sync workflows trigger on those properties, not on the record owner.\n11/23 — Zeke: existing records are a separate phase. HubSpot records that are already in CentralReach stay out of both segments at cutover (both checkboxes blank): no create and no update. Before any existing record goes into either segment, the team reviews HubSpot against CentralReach on the required properties and lists the mismatches for United Care to confirm. This review happens after sandbox testing is complete. Only then are the reviewed records ticked into \"CentralReach updates only\", batch by batch. Records linked to CentralReach by email or name only need their employee_id / Client ID written first; ticking centralreach_creates_only on them makes a duplicate.\n11/24 — Zeke: production is pushed in two phases. Phase I creates records only: the integration creates in CentralReach only HubSpot records that are new in CentralReach. Phase II reviews the existing HubSpot records against the existing CentralReach records, so that the existing CentralReach records reflect HubSpot; any discrepancy found between HubSpot and CentralReach is a Phase II production build. Every property, workflow, list and report that exists in the sandbox but not in production is deployed from the sandbox to production. A record the integration creates in Phase I still receives later updates through the second workflow above; only records that already existed in CentralReach wait for Phase II.\n11/24 — Decided (Zeke approved the recommendation): the creates workflow triggers on Entered = Yes, with \"created after the cutover date\" as a filter, so a new record whose Entered becomes Yes later is still picked up. New records created after the cutover need no further hold."
       }
     },
     {
@@ -819,7 +819,7 @@ Send order: CALLOUT-1 (306), X-21b (120542), X-41a (106493), X-25a (96852), X-19
           "index": 677,
           "tabId": "t.0"
         },
-        "text": " 11/24 — Note: decisions made on Monday 11/23 and Tuesday 11/24 are added to this document as dated notes. \"11/23 — Zeke\" or \"11/24 — Zeke\" marks a rule in his recorded words; \"Decided (Zeke approved the recommendation)\" marks a rule he approved as recommended, and \"Decided (applied from Zeke's 11/24 rulings)\" one that follows from his rulings, both in the team's wording; \"Finding (read 11/23)\" or \"Finding (read 11/24)\" marks what a read-only check of HubSpot, CentralReach or the code found that day; \"Proposed, for Zeke to confirm\" marks a proposal he has not confirmed. Unless a note says it is already in place, a rule dated 11/23 or 11/24 that changes what the integration sends ships with the next deploy: the sandbox first, then production once its HubSpot properties exist. The full record, with his words quoted, is in the repository: docs/workstreams/architecture-update/BUILD-PACKAGE-DRAFT-2026-11-23.md and BUILD-PLAN.md section 4 (decision 39 onward). Where this document and those files differ, the repository files win until this document is updated."
+        "text": " 11/24 — Note: decisions made on Monday 11/23, Tuesday 11/24 and Wednesday 11/25 are added to this document as dated notes. \"11/23 — Zeke\", \"11/24 — Zeke\" or \"11/25 — Zeke\" marks a rule in his recorded words; \"Decided (Zeke approved the recommendation)\" marks a rule he approved as recommended, and \"Decided (applied from Zeke's 11/24 rulings)\" one that follows from his rulings, both in the team's wording; \"Finding (read 11/23)\" or \"Finding (read 11/24)\" marks what a read-only check of HubSpot, CentralReach or the code found that day; \"Proposed, for Zeke to confirm\" marks a proposal he has not confirmed. Unless a note says it is already in place, a rule dated 11/23 to 11/25 that changes what the integration sends ships with the next deploy: the sandbox first, then production once its HubSpot properties exist. The full record, with his words quoted, is in the repository: docs/workstreams/architecture-update/BUILD-PACKAGE-DRAFT-2026-11-23.md and BUILD-PLAN.md section 4 (decision 39 onward). Where this document and those files differ, the repository files win until this document is updated."
       }
     },
     {
@@ -1000,7 +1000,7 @@ Reviewer change: re-labelled (master question 34, closing sentence only); "repla
  11/23 — Zeke: the re-enrollment triggers are set up in each sandbox workflow and maintained in HubSpot; the integration no longer checks them. A mapped property that is not a trigger is still caught by the poller and the daily sweep. 11/24 — Finding (read 11/24): because a Guardian edit reaches the integration through the Case, the production Case workflow's trigger list must hold guardian_first_name, guardian_last_name, email, phone and location; Zeke keeps the trigger lists in HubSpot.
 ```
 
-Audit correction (2026-11-24 recency audit, section D, guide lines L392/L1040 to L1194): the Case row now also says the production Case trigger list must hold the four Guardian sync properties and location. Notes: [needs Zeke: Contact workflow confirmation]. X-36b and X-36c unchanged.
+Audit correction (2026-11-24 recency audit, section D, guide lines L392/L1040 to L1194): the Case row now also says the production Case trigger list must hold the four Guardian sync properties and location. Notes: Contact workflow confirmed by Zeke 2026-11-25 ("1 yes"; no separate Contact workflow). X-36b and X-36c unchanged.
 
 **N-8** (starts with a space; 598 characters) (corrected 2026-11-24 recency audit)
 
@@ -1008,7 +1008,7 @@ Audit correction (2026-11-24 recency audit, section D, guide lines L392/L1040 to
  11/24 — Decided (Zeke approved the recommendation): accepted as built: a Contact change queues every Case associated with the Contact, whatever the association type or contact_category; each Case is gated and reads its own Guardian sync properties. Finding (read 11/24): no Contact value is sent to CentralReach, and a Guardian edit reaches it through the Case: the Guardian first name, last name, email and phone are Case property-sync fields (11/09), and the Case workflow, the hourly poller or the daily sweep sends the change. A separate Contact workflow is not needed for the Guardian fields.
 ```
 
-Audit correction (2026-11-24 recency audit, table 2 row R02 "N-8" and section C): the Guardian path is the Case property sync, not the fan-out; added as a finding after the accepted-as-built sentence. Notes: [needs Zeke: Contact workflow confirmation].
+Audit correction (2026-11-24 recency audit, table 2 row R02 "N-8" and section C): the Guardian path is the Case property sync, not the fan-out; added as a finding after the accepted-as-built sentence. Notes: Contact workflow confirmed by Zeke 2026-11-25 ("1 yes"; no separate Contact workflow).
 
 Reviewer change: re-labelled (master question 35, closing sentence only).
 
@@ -1063,7 +1063,7 @@ Reviewer change: "means" overstated; a 404 also answers a contact that does not 
 **N-G02** (starts with a space; 334 characters)
 
 ```text
- 11/23 — Zeke: replaced for the Case Care Coordinator (138851): the integration reads care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows, and no longer reads hubspot_owner_id or the owners API for it. See the Care Coordinator rows in the Case requirements and in section 3.
+ 11/23 — Zeke: replaced for the Case Care Coordinator (138851): the integration reads care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status (and, from 11/25, care_coordinator_email), set by HubSpot workflows, and no longer reads hubspot_owner_id or the owners API for it. See the Care Coordinator rows in the Case requirements and in section 3.
 ```
 
 New (third pass): the pointer the review asked for (section 3: the G02 bullet contradicted X-15). Same source and wording as X-15's 11/23 sentence. The bullet ends "…{id}", two soft line breaks, then a lone "."; the text goes after that ".", before the paragraph end, so it takes the plain 9.5 pt Calibri of the "." (inserted right after "{id}" it would take the bullet's Consolas code style).
@@ -1187,7 +1187,7 @@ Send order (expected indexes): IDX-SCURRENT (9514), IDX-GER (5633), IDX-L58 (535
           "index": 78743,
           "tabId": "t.0"
         },
-        "text": " 11/23 — Zeke: replaced for the Case Care Coordinator (138851): the integration reads care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, set by HubSpot workflows, and no longer reads hubspot_owner_id or the owners API for it. See the Care Coordinator rows in the Case requirements and in section 3."
+        "text": " 11/23 — Zeke: replaced for the Case Care Coordinator (138851): the integration reads care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status (and, from 11/25, care_coordinator_email), set by HubSpot workflows, and no longer reads hubspot_owner_id or the owners API for it. See the Care Coordinator rows in the Case requirements and in section 3."
       }
     },
     {
@@ -1460,9 +1460,9 @@ Insert-only dated notes for guide lines that a later source has made stale (`req
 | B3-39 | L686 | 3rd cell | "…New Mexico / Virginia — skip for now." | B3-R | none | D27 |
 | B3-40 | L700 | 3rd cell | "…New Mexico / Virginia — skip for now." | B3-R | none | D27 |
 | B3-41 | L741 | bullet | "…per the feedback continuation under “10/29 — TO CONFIRM IN PROD TESTING”." | B3-R | none | D27 |
-| B3-42 | L416 | 3rd cell | "…the NJ values MCD-NJ and Horizon-NJ." | B3-S | none | D28 |
-| B3-43 | L417 | 3rd cell | "…MCD-NJ and Horizon-NJ have no documented CR target." | B3-S | none | D28 |
-| B3-44 | L692 | 3rd cell | "…No NJ or state-specific labels." | B3-S | none | D28 |
+| B3-42 | L416 | 3rd cell | "…the NJ values MCD-NJ and Horizon-NJ." | B3-S (DROPPED 2026-11-25; B4-CRED goes here) | none | D28 |
+| B3-43 | L417 | 3rd cell | "…MCD-NJ and Horizon-NJ have no documented CR target." | B3-S (DROPPED 2026-11-25; B4-CRED goes here) | none | D28 |
+| B3-44 | L692 | 3rd cell | "…No NJ or state-specific labels." | B3-S (DROPPED 2026-11-25; B4-CRED goes here) | none | D28 |
 | B3-45 | L440 | 3rd cell | "…bt_to_rbt_path has no effect." | B3-T | none | D29 |
 | B3-46 | L1046 | paragraph | "…13 properties; 26 event groups." | B3-U | none | D30 (W1-W6) |
 | B3-47 | L599 | 4th cell | "…the integration will fill it from active_cases_count (display only)." | B3-V | insert right after this sentence, before the line breaks and the link | D32 |
@@ -1478,10 +1478,10 @@ Each block is the exact `text`. A leading space is part of the text. Notes after
 **B3-A** (B3-01, B3-02, B3-03, B3-04; starts with a space; 463 characters)
 
 ```text
- 11/24 — Finding (read 11/24): no separate Contact workflow is needed. The Guardian first name, last name, email and phone are Case property-sync fields (created in production 11/09) and the integration reads them from the Case; a Guardian edit reaches CentralReach through the Case workflow, the hourly poller or the daily sweep. The BCBA personal email is the BCBA's own personal_email (11/23). This replaces the fourth Contact workflow requested in this guide.
+ 11/25 — Zeke: no separate Contact workflow is built for the Guardian fields. Finding (read 11/24): the Guardian first name, last name, email and phone are Case property-sync fields (created in production 11/09) and the integration reads them from the Case; a Guardian edit reaches CentralReach through the Case workflow, the hourly poller or the daily sweep. The BCBA personal email is the BCBA's own personal_email (11/23). This replaces the fourth Contact workflow requested in this guide.
 ```
 
-Notes: [needs Zeke: Contact workflow confirmation]
+Notes: Contact workflow confirmed by Zeke 2026-11-25 ("1 yes"; no separate Contact workflow).
 
 **B3-B** (B3-05; starts with a space; 375 characters)
 
@@ -1489,7 +1489,7 @@ Notes: [needs Zeke: Contact workflow confirmation]
  11/24 — Finding (read 11/24): met through the Case property-sync fields. A change to the Guardian Contact changes the Case's guardian_first_name, guardian_last_name, email or phone, and the Case workflow, the hourly poller or the daily sweep sends it to CentralReach. The Case workflow's trigger list must hold all four and location; Zeke keeps the trigger lists in HubSpot.
 ```
 
-Notes: [needs Zeke: Contact workflow confirmation]
+Notes: Contact workflow confirmed by Zeke 2026-11-25 ("1 yes"; no separate Contact workflow).
 
 **B3-C** (B3-06; starts with a space; 338 characters)
 
@@ -1497,7 +1497,7 @@ Notes: [needs Zeke: Contact workflow confirmation]
  11/24 — Finding (read 11/24): test a Guardian change by editing the Guardian Contact and checking the Case: the Case's synced Guardian property changes, and the Case workflow, the poller or the sweep sends it (record which one did). A BCBA's personal email is the BCBA's own personal_email, so no Contact email change is read for a BCBA.
 ```
 
-Notes: [needs Zeke: Contact workflow confirmation]
+Notes: Contact workflow confirmed by Zeke 2026-11-25 ("1 yes"; no separate Contact workflow).
 
 **B3-D** (B3-07, B3-08, B3-09, B3-10, B3-11; starts with a space; 290 characters)
 
@@ -1532,7 +1532,7 @@ Notes: [needs Zeke: Contact workflow confirmation]
 **B3-I** (B3-18; starts with a space; 204 characters)
 
 ```text
- 11/23 — Zeke: the Case Care Coordinator (138851) is read from care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status, so crm.objects.owners.read is not needed for the Case.
+ 11/23 — Zeke: the Case Care Coordinator (138851) is read from care_coordinator_first_name, care_coordinator_last_name and coordinator_export_status (and, from 11/25, care_coordinator_email), so crm.objects.owners.read is not needed for the Case.
 ```
 
 **B3-J** (B3-19, B3-20; starts with a space; 443 characters)
@@ -1580,7 +1580,7 @@ Notes: [needs Zeke: Contact workflow confirmation]
 **B3-Q** (B3-34, B3-35, B3-36; starts with a space; 161 characters)
 
 ```text
- Finding (read 11/24): the client funding-source labels are not sent: there are no payor tags in CentralReach for now (see [G19]; BUILD-PLAN decision 15, 11/20).
+ Finding (read 11/24): the client funding-source labels in this row are not sent. [G19] (11/20) records "No payor tags in CentralReach for now", which suspends [G07C], and the integration sends none. The BCBA credential labels are a different CentralReach label group; see "Label targets · Credentialing" in the BCBA requirements.
 ```
 
 **B3-R** (B3-37, B3-38, B3-39, B3-40, B3-41; starts with a space; 254 characters)
@@ -1589,7 +1589,7 @@ Notes: [needs Zeke: Contact workflow confirmation]
  11/23 — Zeke: NM Employee and VA Employee exist in CentralReach but are not sent yet; they are added to the label code when the client begins work in those states. Until then a New Mexico or Virginia Work State gets no state label (logged as a warning).
 ```
 
-**B3-S** (B3-42, B3-43, B3-44; starts with a space; 193 characters)
+**B3-S** (B3-42, B3-43, B3-44; starts with a space; 193 characters) **DROPPED 2026-11-25:** wrong after Zeke confirmed the credential-label mapping ("B. Confirmed", "map to the Aetna and Cigna labels"); B4-CRED replaces it at the same three anchors.
 
 ```text
  11/24 — Decided (Zeke approved the recommendation): only the NY Medicaid label (1107647) is sent from the credential labels; the other credential labels are not built and do not block go-live.
@@ -1607,7 +1607,7 @@ Notes: [needs Zeke: Contact workflow confirmation]
  Finding (read 11/24): W1 is a historical snapshot of 50850427. The production Case workflow's trigger list is kept by Zeke in HubSpot (11/23) and must hold the four Guardian properties, guardian_first_name, guardian_last_name, email and phone, and location, which W1 does not. See the Case requirements row "Production workflows · To create".
 ```
 
-Notes: [needs Zeke: Contact workflow confirmation]
+Notes: Contact workflow confirmed by Zeke 2026-11-25 ("1 yes"; no separate Contact workflow).
 
 **B3-V** (B3-47, B3-48; starts with a space; 178 characters)
 
@@ -1660,8 +1660,8 @@ Notes: [needs Zeke: Contact workflow confirmation]
 1. Send batch 1 as shown, then batch 2 after a fresh read?
 2. X-15: the Care Coordinator status rules (ready sends "First Last"; no_owner sends no name and clears a name the integration wrote; any other status leaves CentralReach unchanged with a warning) are the package's rules (CF §1.2), not your words, so they read "Proposed". The working-tree code does exactly this (`careCoordinatorValue`). Date them "11/24 — Zeke" instead?
 3. X-05/07/06 (from the review; resolved by the recency audit: table 1 P18 settles option (a), an absent date key is a failed read with no PUT, and the working tree matches, so the text now says so): the text says an employee update whose CentralReach answer has no date-of-birth field stops with no change (the package rule); the working tree instead leaves the date out of the PUT (`keepUnwrittenCoreFields`). Recommendation: the build chat implements the package rule before deploy; the text stays.
-4. N-12: you approved "RBT CO" for a Colorado-only BT/RBT; the code (deployed) gives "RBT CO" to any BT/RBT whose Work States hold Colorado and not New York, so Colorado + New Jersey also gets it. The text states the code. Keep the code's rule, or narrow it to Colorado only?
-5. Contact workflow (new, from the recency audit): the texts X-33a/b, N-8, X-36a and Batch 3 B3-01 to B3-06 and B3-46 say the Guardian values are Case property-sync fields and no separate Contact workflow is needed. Is the fourth Contact workflow (O-21) no longer required for the Guardian fields? They are worded as the current design until you confirm.
+4. *(Answered 2026-11-25: "Just leave the code for the form in its current state for now." N-12 stays as drafted.)* N-12: you approved "RBT CO" for a Colorado-only BT/RBT; the code (deployed) gives "RBT CO" to any BT/RBT whose Work States hold Colorado and not New York, so Colorado + New Jersey also gets it. The text states the code. Keep the code's rule, or narrow it to Colorado only?
+5. *(Answered 2026-11-25: "1 yes". B3-A now opens "11/25 — Zeke".)* Contact workflow (new, from the recency audit): the texts X-33a/b, N-8, X-36a and Batch 3 B3-01 to B3-06 and B3-46 say the Guardian values are Case property-sync fields and no separate Contact workflow is needed. Is the fourth Contact workflow (O-21) no longer required for the Guardian fields? They are worded as the current design until you confirm.
 
 ## Independent review (2026-11-24)
 
@@ -1751,3 +1751,103 @@ Applies `requirements-recency-audit-2026-11-24.md` (sections C, C4, D, table 1 o
 - **Batch 3:** 51 new inserts in 23 texts.
 - **Request lists:** the JSON text of every corrected insert was changed in step with its block. Indexes were not recomputed (done at write time), so the Batch 2 "expected index" column is out of date by the extra characters and is a cross-check only.
 - **Checked and left unchanged (no stale requirement found):** B, C, C2, D, E, E2, X-19a/b (rule 7), X-09a/b and X-18a/b (Allergies and Severity un-held), X-14 and C (junk Address 2 sends null, whole-address split only with a state before the ZIP), X-15+45 and X-15b (138851 not omitted), X-20, X-21a, X-43, X-26, X-30, X-32, X-17, X-10, X-08, X-25, X-41, X-12, and Batch 2 other than N-8, IDX-GER and X-36a.
+
+## 2026-11-25 pass: re-validation against the 11/25 decisions, and Batch 4
+
+Live read 2026-11-25: revision `AHj4eMRPezFu…qZqM`, the same as the 11/24 18:34 UTC read; Drive modified 2026-11-24T15:58:28Z. Nothing in the doc is dated 11/23 to 11/25; no drafted text is already in the doc. Every position, the merged requests and the request body are in `GUIDE-UPDATE-PREVIEW-2026-11-25.md`; the indexes in the older tables above remain correct for Batches 1 and 2 against this revision. Nothing was written to the doc.
+
+- **Corrected (texts changed in place above, blocks and JSON):** CALLOUT-1/2 (11/25 named), A bullet 4 (four coordinator properties incl. care_coordinator_email on the Case and the BCBA; Case and BCBA workflows trigger on them), X-15+45 and X-15b (138851 three lines, ready only; "no email is sent" finding removed; status rule kept Proposed for no_owner and other statuses), X-43+16 (now ends with B4-CC), N-G02 and B3-I (care_coordinator_email from 11/25), B3-A (opens "11/25 — Zeke: no separate Contact workflow is built for the Guardian fields"), B3-Q (the [G19] pointer suspending [G07C]).
+- **Dropped:** B3-S (B3-42 to B3-44).
+- **Merged requests (one `insertText` each, in this order):** A + B4-PROD; X-03a + B4-LINK; C + B4-SVC; C2 + B4-SVC; X-09a + B4-ALG; X-09b + B4-ALG; X-10 + B4-PHYS; B3-24 + B4-PHYS; X-24 + B4-LBLREAD + B4-X7; X-35a + X-39f; X-36b + B3-14; X-36c + B3-15; X-39c + B3-49.
+- **Counts:** Batch 1 46 (40 kept, 6 corrected); Batch 2 34 (33 kept, 1 corrected); Batch 3 51 (40 kept, 8 corrected, 3 dropped); Batch 4 18 new inserts in 12 texts. 146 inserts, 132 requests.
+- **Excluded:** see the preview file ("Excluded").
+
+### Batch 4 texts, verbatim
+
+| Text | Insert ids | Where |
+|---|---|---|
+| B4-PROD | B4-PROD-1 | [G17] bullet "Sandbox testing (Zeke, set up 11/17)", right after A (same request) |
+| B4-CC | B4-CC-1 | Section 5 row "Care Coordinator", notes cell; the same text also ends corrected X-43+16 |
+| B4-LINK | B4-LINK-1 | [GER-CASE] row "Client ID and link · CR → HS", after X-03a |
+| B4-HOMEAPT | B4-HOMEAPT-1, -2 | [GER-BT] row "Mailing Address and Phone"; section 6 row "Mailing Address" |
+| B4-ALG | B4-ALG-1, -2 | After X-09a ([GER-CASE] "Known Allergies") and X-09b (section 3 "Known Allergies") |
+| B4-SVC | B4-SVC-1, -2 | After C and C2 |
+| B4-PHYS | B4-PHYS-1, -2 | After X-10 ([GER-CASE]) and B3-24 (section 3) |
+| B4-CRED | B4-CRED-1, -2, -3 | At the B3-42, B3-43, B3-44 anchors ([GER-BCBA] two label rows; section 8 "(no CR label)") |
+| B4-PAYOR | B4-PAYOR-1 | Section 5 row "Credentialed with NY Medicaid / Aetna / CO Medicaid / Cigna" |
+| B4-FAIL | B4-FAIL-1 | Architecture tab bullet "11/17 — Failures" |
+| B4-LBLREAD | B4-LBLREAD-1 | Architecture tab bullet "11/17 — Checks that come before any start", after X-24 |
+| B4-X7 | B4-X7-1 | Same bullet, after B4-LBLREAD |
+
+**B4-PROD** (starts with a line break; 683 characters)
+
+```text
+
+11/25 — Zeke: "Anything that needs to be moved over into production will be deployed from the HubSpot sandbox. Pause here. We don't need to build or test anything in the HubSpot production until the full end-to-end test in the sandbox is completed." State in the sandbox on 11/25: the three workflows that tick centralreach_updates_only after a create ("CR promote after create - Case / BCBA / BT/RBT") are on and event-triggered, by Zeke's choice; the three creates workflows (one each for the Case, the BCBA and the BT/RBT: Entered = Yes, no CentralReach ID, filtered on the cutover date; each ticks centralreach_creates_only) are being built in the sandbox by a script Zeke runs.
+```
+
+**B4-CC** (starts with a space; 501 characters)
+
+```text
+ 11/25 — Zeke: the BCBA Care Coordinator is sent to the CentralReach Employee metadata field Care Coordinator (140495) as three lines: the BCBA record's care_coordinator_first_name, care_coordinator_last_name and care_coordinator_email, each on its own line; a blank part is skipped, with no empty line. It is written only when the BCBA's coordinator_export_status is ready, as on the Case. hubspot_owner_id, the owners API and crm.objects.owners.read are not used. This replaces the owner note above.
+```
+
+**B4-LINK** (starts with a space; 226 characters)
+
+```text
+ 11/25 — Zeke: keep sending the HubSpot Case link: the URL of the HubSpot Case record goes to the CentralReach Client metadata field HubSpot Link to Case Record (138702), as an employee's link goes to 138703. Already in place.
+```
+
+**B4-HOMEAPT** (starts with a space; 186 characters)
+
+```text
+ 11/25 — Zeke: keep sending home_apt as the CentralReach address line 2, as built (Zeke's reference: the spreadsheet "United Care ABA - Client Metadata Flow - HubSpot to Central Reach").
+```
+
+**B4-ALG** (starts with a space; 135 characters)
+
+```text
+ 11/25 — Zeke: an explanation such as "Not sure", "unknown" or "NKA" is sent as typed; any clean-up is decided in the phase two review.
+```
+
+**B4-SVC** (starts with a space; 142 characters)
+
+```text
+ 11/25 — Zeke: for phase one, line 1 is sent as built; clean-up rules for the street text of existing records are set in the phase two review.
+```
+
+**B4-PHYS** (starts with a space; 149 characters)
+
+```text
+ 11/25 — Zeke: for phase one the physician name is sent as stored, so a suffix such as ", MD" stays; any clean-up is decided in the phase two review.
+```
+
+**B4-CRED** (starts with a space; 727 characters)
+
+```text
+ 11/25 — Zeke: the BCBA credential labels are the stateless labels in the CentralReach label group "New Employee On-boarding", not the client "Funding Source" labels. They come from ny_insurance_labels, nj_insurance_labels and co_insurance_labels; credentialed_insurances__ny is not used. Aetna-NY, Aetna-CO and the New Jersey option Aetna send Aetna (1107649). Cigna-NY, Cigna-CO and the New Jersey option Cigna send Cigna (1107650). Carelon-NY and Carelon-CO send Carelon (1132654). MCD FFS-NY sends NY Medicaid (1107647, already in place). MCD-CO sends CO Medicaid (1107651). MCD-NJ and Horizon-NJ send no label. The New Jersey options Aetna and Cigna exist in production only. This answers the open mapping questions above.
+```
+
+**B4-PAYOR** (starts with a space; 231 characters)
+
+```text
+ 11/25 — Zeke: the workflow "BCBA Credentialing - Payor Credentialed -> Insurance Labels (NY/NJ/CO)" is turned on in the sandbox to test. The label each option sends is in the BCBA requirements, row "Label targets · Credentialing".
+```
+
+**B4-FAIL** (starts with a space; 180 characters)
+
+```text
+ 11/25 — Zeke: the daily sweep does not skip records in error; a record in error stays in the sweep. The dead-letter and poller-failure alert emails go to Zeke's Optidge address for now.
+```
+
+**B4-LBLREAD** (starts with a space; 182 characters)
+
+```text
+ 11/25 — Zeke: "Do a fresh read of the labels." The integration reads the contact's labels immediately before every label write, so labels staff add by hand in CentralReach are kept.
+```
+
+**B4-X7** (starts with a space; 390 characters)
+
+```text
+ 11/24 — Decided (Zeke approved the recommendation): before every client and employee update, the integration reads the CentralReach record and sends it back whole with only the mapped fields changed, so CentralReach does not blank the fields the integration does not send. 11/25 — Zeke: accepted: a CentralReach edit made in the few seconds between that read and the update is overwritten.
+```

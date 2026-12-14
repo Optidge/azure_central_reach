@@ -98,19 +98,22 @@ export const CENTRAL_REACH_CLIENT_STAGE_LABELS = {
 export const CENTRAL_REACH_STAFFING_STATUS_PARENT_LABEL_ID = 1156741;
 
 // Client staffing labels, keyed by the HubSpot Case staffing_status stored value (the stored value
-// equals the Central Reach label name). Guide [G19]: only these three are sent. Any other
+// equals the Central Reach label name). Zeke 12/11 (Z4): only these four are sent. Any other
 // staffing_status value, or a blank one, gets no staffing label (BUILD-PLAN section 9, CL4).
 // Ids from a live GET /contacts/labels (Zeke, 2026-11-18).
+// 12/11 Zeke (Z4, "b and there is no Starting 97153 Services labels now"): Pending 97151 Services
+// is sent again (so Intake Complete can hold it); Starting 97153 Services no longer exists.
 export const CENTRAL_REACH_CLIENT_STAFFING_LABELS = {
+  "Pending 97151 Services": 1156742,
   "97151 Services": 1156743,
   "Staffed 97153": 1156746,
   "X 97153": 1156747
 };
 
-// Remove only: the three retired staffing labels. They are never sent. They are in the Case's
-// managed list (row 4.21), so the label sender takes them off a client that still holds one.
+// Remove only: the two retired staffing labels (Pending 97151 Services is sent again since 12/11).
+// They are never sent. They are in the Case's managed list (row 4.21), so the label sender takes
+// them off a client that still holds one.
 export const CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS = Object.freeze([
-  1156742, // Pending 97151 Services
   1156744, // Pending 97153 Services
   1156745 // Starting 97153 Services
 ]);
@@ -132,6 +135,7 @@ export const CENTRAL_REACH_SENDABLE_LABEL_IDS = Object.freeze([
   CENTRAL_REACH_CLIENT_LABELS.HOME,
   CENTRAL_REACH_CLIENT_LABELS.ACTIVE_CLIENT,
   CENTRAL_REACH_CLIENT_LABELS.IN_ACTIVE_CLIENT,
+  CENTRAL_REACH_CLIENT_STAFFING_LABELS["Pending 97151 Services"],
   CENTRAL_REACH_CLIENT_STAFFING_LABELS["97151 Services"],
   CENTRAL_REACH_CLIENT_STAFFING_LABELS["Staffed 97153"],
   CENTRAL_REACH_CLIENT_STAFFING_LABELS["X 97153"],

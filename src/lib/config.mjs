@@ -381,11 +381,12 @@ export function caseBackupCreateOf(sync) {
 
 // The backup create of a BT/RBT or BCBA (Zeke 12/04: "The workflow in hubspot that contains a
 // webhook sending the event is what handles the creates. The pollers are for back ups only."). The
-// poller and the daily sweep may create an unlinked employee with Send to Credentialing = Yes only
-// once its clock is at least the waiting time old. There is no stamp property for "Send to
-// Credentialing became Yes", so the clock is hs_lastmodifieddate: setting the property moves it,
-// so it is never earlier than that moment, and a record is never created early (an edit after it
-// only makes the wait longer).
+// poller and the daily sweep may create an unlinked employee whose create gate box
+// (SYNC_CREATE_GATE_PROPERTY, ticked by the HubSpot "creates" workflow; Zeke 12/11: no trigger
+// property in the code) is true only once its clock is at least the waiting time old. There is no
+// stamp property for "the box was ticked", so the clock is hs_lastmodifieddate: ticking the box
+// moves it, so it is never earlier than that moment, and a record is never created early (an edit
+// after it only makes the wait longer).
 // Optional app setting:
 //   EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES  a whole number of minutes above 0; 60 when not set.
 export const DEFAULT_EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES = 60;

@@ -117,6 +117,50 @@ No other setting name was added or removed in `src/lib/config.mjs` since `655b38
 - **Sandbox deploy:** deploy the tree that includes the decision 77 guard (`src/lib/config.mjs`, uncommitted at the time of writing). With the guard, a sandbox app missing `SYNC_RECORD_GATE_PROPERTY` refuses to run.
 - Still unproven and to be settled at the retest, not blockers for the sandbox deploy: CC-1 (line breaks), the R-6 screen-edit case and the combined fresh-read form.
 
+### Item 8. Sandbox end-to-end test scripts (`scripts/sandbox/`), uncommitted
+
+Asked for by the testing chat on Zeke's word. Spec `E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md` (Revision 3; section 10 wins; last section "Required fields check"), `REQUIRED-FIELDS-CREATE-UPDATE-2026-11-25.md`, run sheet `E2E-RUN-SHEET-2026-11-25.md`. No script was run against the network by this chat.
+
+**Zeke's rulings built in (2026-11-25, verbatim):**
+- "You must create a contact for the bcba and bt/rbt first - this was supposed to be noted - the contact in hubspot will trigger the workflow." Contact first, then the record associated to it; Contact-fed fields are never script-written; they are read back and the script stops before Entered = Yes if a required one is blank.
+- "Do not create any employees with the Workday IDs. That is not how it will work in production." / "the hubspot record id for employees will populated the External System ID CentralReach. We include testing updating the workday id and replacing the hubspto record id in central reach as part of the sandbox end to end test." No `workday_id` at create; every employee create is expected in CentralReach under its HubSpot record ID with HubSpot status `waiting` / `WAITING_FOR_WORKDAY_ID` (`src/workflows/employeeSyncWorkflow.mjs:1221-1226`). Workday IDs are added by update pushes (E4-WD).
+- "fresh records only for today. Any records, any test records created before our test today, disregard."
+- "The only crate should come from the webhook. The Poller is there for a backup check." / "Not webhook workflows should not ever be off because they will not ever be off in production."
+- "Just write them and return the links to each so I can click and review them after they're created"
+- "Please be sure to our sripts have these when building the test records for creates and the updates" (required fields checked before any write; refusal names the field).
+
+**Files:** new `e2e-plan.mjs` (four sets NYW, COW, NJW, NJB; 51 pushes; checks; required-field lists; gate block), `e2e-plan.test.mjs` (offline, runs under `npm test`), `e2e-check.sh`, `su1-hash.sh`, `kql/e2e-runs.kql`, `hubspot-429-burst.mjs`; rewritten `create-test-records.mjs` and `check-cr-record.mjs`; `test-cr-label-read-lag.mjs` gained `--cr-id`. The old `--round N --write` writer is plan-only.
+
+**Reviews (reports in this folder):**
+- Review 1 (first build, old plan): `--write` not safe; five must-fixes, all fixed in the rebuild (confirmed by review 2b).
+- Review 2a, NY-W first-create path (`build-chat-3-e2e-review-2a-create-path-2026-11-25.md`): **safe to run** (dry run, write, push E3-ENTER-W, check E3-W). One must-fix (set G0-15 to `true` until fixed) and three should-fixes: being applied at the time of writing (see "State of the fixes" below).
+- Review 2b, everything else (`build-chat-3-e2e-review-2b-full-2026-11-25.md`): read-only and dry-run modes safe; `--write` for COW, NJW, NJB and hand-made records safe once the gate values are filled; no push can write a non-test HubSpot record. **One must-fix: do not run E12-UNLINK part 7** (it would create a new CentralReach employee; a hold is being added). Should-fixes F2 to F9 are NOT applied yet (list below).
+
+**Safety facts confirmed by the reviews:** sandbox portal check before every HubSpot call and production refused; every write behind `--write`, through one door with a path allow-list and a read of the target first (test marker, created in this run, record gate); no gate checkbox ever written; `sandbox_test_field` set true only at create, one spec-listed untick, no re-tick; no CentralReach write in the create or check scripts; no SSN value read out; coordinator email only as a hash; `az` commands read-only.
+
+**First create, NY-W (commands from the repo root; the testing chat or Zeke runs them):** `build-chat-3-e2e-first-create-2026-11-25.md`. Before the write the script refuses until G0-12 (`GATE.payorStatusPlan.NYW.create` in `e2e-plan.mjs`), G0-15 (`GATE.caseStatusSetByWorkflow`) and G0-5 (creates workflows on and accepting today's records) are satisfied. Wait at least 15 minutes after the last Entered edit before `e2e-check.sh E3-W`. The sandbox app needs `ALLOW_EMPLOYEE_CREATE` true and `PUT_ONLY_MODE` false, or employee creates end `waiting` "Employee create is turned off".
+
+**Do not run:**
+- E12-UNLINK part 7 (until the hold or a re-link is in).
+- `test-cr-label-read-lag.mjs` (it posts labels; Zeke paused label testing).
+- E4-WD, E11 and E12 pushes until F3 and F5 below are fixed and reviewed.
+- Any push the script reports as held: E4-U1W, E5-BACKUP, E7-RULES-c, E7-STAGE, E7-RELABEL, E11-ERR-A, E11-RESTORE-A, E11-FORCED-LV18, -LV19, -LV25 (gate values unfilled or the spec contradicts itself; details in review 2b).
+
+**Open should-fixes from review 2b (for the next build chat):**
+- F2: refuse `--e2e-sets --write` when an old `e2e-run.json` or `handmade-e2e.json` exists; require the create date to be today.
+- F3: `--e2e-workday-check` only prints; save its result and refuse a `workday_id` write for a value found in use; two test gaps.
+- F4: E11-ERR-A is always refused (two rows on one record in one part); needs a spec ruling.
+- F5: several expectations still assume Workday External System IDs at create (U-24, U-30, LV-11, LV-10 b, U-37, E6-LV26).
+- F6: E3-ENTER-HM part 2 is refused for eight hand-made records (the allowed-missing list is not merged).
+- F7: LV-45R is copied too early; create it just before E15-P2.
+- F8: the workflow-value allowance covers a whole edit, not named properties.
+- F9: the older `--unmapped save` keeps a short hash of `contact.ssn`; leave the key out.
+- Notes: no preflight line for the BT/RBT Contact-to-record email workflow; push order is not enforced.
+
+**Unreviewed edits by someone else:** `e2e-plan.mjs` and `check-cr-record.mjs` changed in the checkout after the reviewed snapshot (15:30), not by this chat's reviewed build (names seen: `ESID_SWAP`, `E4-WD-ESID`, `NEVER_TOUCH_CR_IDS`, `E5-BACKUP-WD`, `E11-ERR-A-U32`). They need a review before the pushes they touch are run with `--write`.
+
+**State of the fixes (updated at the end of this chat):** see the last section of this file.
+
 ## 3. Docs
 
 `BUILD-PLAN.md`: status rows at lines 301 and 704 (BL6 built), 634 (C10 three lines), 691 (B11 built), 913 (row 5.6 serves BL5 and BL6); `checkRequirements.test.mjs` BL6 assertion to match. **Decisions 70 to 77 are written** (section 4 table, after decision 69), with Zeke's words quoted from the "Eighth set" sections of the build package: 70 item 20 and its three exemptions; 71 SG-1 / SG-2 and the README command; 72 Care Coordinator (format, two fields, not-ready omit, `no_owner` clear); 73 BL6 mapping and the unknown-option warning; 74 the fresh label read (unproven for a screen edit until the retest); 75 the hashed test coordinator email; 76 the combined gate. Nothing in the testing chat's files was edited apart from the two scripts above.
@@ -189,6 +233,29 @@ Testing-side scripts edited by this chat at the testing chat's request (commit w
 - `scripts/sandbox/check-cr-record.mjs`
 - `scripts/sandbox/create-test-records.mjs`
 
+## E2E scripts
+
+The sandbox E2E test scripts (`scripts/sandbox/e2e-plan.mjs`, `create-test-records.mjs`, `check-cr-record.mjs`, `test-cr-label-read-lag.mjs`, `e2e-plan.test.mjs`) were finished to run sheet Revision 3 and Zeke's 2026-11-25 rulings (Contact first, no Workday ID at create, no gate box or record-gate re-tick, fresh records of this run only), with the second plan check's N2, N3, N5, N7, N8, N10 and SF4 folded in. Offline only; nothing under `src/` changed; not committed. Record, M1-M5 status, holds, the STOP on E11-ERR-A and the final command table (NY-W smoke first): `build-chat-3-e2e-scripts-stops-2026-11-25.md`, section "E2E scripts: second build (Revision 3 + rulings), 2026-11-25". No `--write` until the second safety review (G0-2) passes and the gate reads are filled.
+
 ## 6. Next
 
 Zeke's word for the commit, then the one deploy (poller off), each on his word. Not built and still open from the earlier hand-over: items 13, 19, 21, 22 of the build package; item 11 (New Mexico, Virginia); T9 BT/RBT personal email; SG-3, SG-5.
+
+## State of the test-script fixes at the end of build chat 3 (2026-11-25)
+
+Applied after reviews 2a and 2b (builder's report; these fixes have NOT had their own independent review):
+- G0-15 either value is now safe: the Case create carries `case_status` only when `GATE.caseStatusSetByWorkflow` is `false`. Every planned create is run through the write-door rules before the first create, with no network, so a refusal stops the run with nothing written.
+- A CentralReach record is compared only when the External System ID lookup hits it AND it carries the "Azure Test" marker; otherwise the row fails with no name or value printed.
+- Check E3-W is exact: Case `success`; employees `waiting` with `last_sync_error` "Waiting for the Workday ID".
+- A required-for-create field that HubSpot reports read-only stops the run, named.
+- The decoy edits are off by default, behind `--decoys` (neither the spec nor the run sheet lists them). Decision for the testing chat: keep them off, or add them to the spec.
+- A "STOP before E3" line prints when the C10 or BL6 read-back fails.
+- **E12-UNLINK is on hold as a whole push** (review 2b F1; part 7 would create a new CentralReach employee). It stays refused until the record is re-linked first in the plan or the spec rules.
+
+Offline state: `npm test` 1560 pass, 0 fail; `check:requirements` passes; `node --check` passes on every script; both shell files pass `bash -n`.
+
+Still open: review 2b should-fixes F2 to F9 (Item 8); a review of the edits another worker made to the four script files between 15:30 and 15:39 (`targetRefusals`, `NEVER_TOUCH_CR_IDS`, `ESID_SWAP`, `N2_HOLD`, `externalIdOf(..., step)`, the `byObject` status judge, `--e2e-readback`); a short review of the fixes above.
+
+Git: HEAD `ab9fddf` (the build including decisions 76 and 77, committed and deployed to the sandbox by the testing chat on Zeke's word). Uncommitted: everything under `scripts/sandbox/` listed in Item 8, this handover, and the `build-chat-3-e2e-*.md` notes.
+
+**This chat stops here (context limit).** A fresh build chat picks up from this section: F2 to F9, the two reviews above, then the remaining holds as the spec settles them.

@@ -1,0 +1,57 @@
+{
+  "round": 13,
+  "set": "NYW",
+  "state": "New York",
+  "createdBy": "webhook",
+  "pattern": "A",
+  "btType": "BT",
+  "bt2Pushed": true,
+  "createdAt": "2026-11-25T23:32:14.184Z",
+  "workdayLater": {
+    "bt1": "6029417",
+    "bcba": "7741953"
+  },
+  "ids": {
+    "guardianContact": "265605322656",
+    "bcba": "67394027576",
+    "bcba2": "67384352412",
+    "bt1": "67385135681",
+    "bt2": "67391717224",
+    "deal": "68722613564"
+  },
+  "credentialOptions": {
+    "ny_insurance_labels": [
+      "Carelon-NY",
+      "Cigna-NY",
+      "MCD FFS-NY"
+    ],
+    "co_insurance_labels": [],
+    "nj_insurance_labels": [
+      "Horizon-NJ",
+      "MCD-NJ"
+    ]
+  },
+  "report": {
+    "bcba": {
+      "coordinator": {
+        "status": "blank",
+        "testNames": false,
+        "emailHash": null
+      }
+    },
+    "bt1": {
+      "activeCasesCount": null
+    },
+    "bt2": {
+      "activeCasesCount": null
+    },
+    "deal": {
+      "coordinator": {
+        "status": "ready",
+        "testNames": true,
+        "emailHash": "8c51b69d9229f2fcd81055aba3ac28399fb934bf5fadf56e5ba5bd9adfb192c7"
+      }
+    }
+  },
+  "readBackAt": "2026-11-26T00:10:04.846Z"
+}

@@ -11,8 +11,12 @@ import { updateClientMetadata } from "../../lib/centralReachClient.mjs";
 import { buildClientMetadata } from "../../mappings/client/buildClientMetadata.mjs";
 import {
   CASE_STAGE_LABEL_GROUP_IDS,
+  CASE_STAGE_LABELS,
   CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED,
   CASE_STATUS_STAGE_MISMATCH,
+  INACTIVE_ONLY_STAGE_IDS,
+  INACTIVE_ONLY_STAGES_FORCE_MAIN_LABEL,
+  NO_STAFFING_LABEL_STAGE_IDS,
   stageLabelsFor
 } from "../../mappings/client/caseStageLabels.mjs";
 import { CENTRAL_REACH_SENDABLE_LABEL_IDS } from "../../constants/centralReach.mjs";
@@ -86,9 +90,9 @@ const PIPELINE = [
   ["1438735107", "Restaffing-New BCBA Service Ready", null, []],
   ["1438735106", "Restaffing- First Three Days", null, []],
   ["1344955718", "Paused", "Cold", [PAUSED]],
-  ["1136629070", "Disqualified", null, []],
+  ["1136629070", "Disqualified", "Cold", []],
   ["1315313037", "Discharged", "Cold", [DISCHARGED]],
-  ["closedlost", "Closed Lost", null, []],
+  ["closedlost", "Closed Lost", "Cold", []],
   // The four Cleanup stages are skipped before mapping (CASE_EXCLUDED_STAGE_IDS); mapped anyway,
   // they hold no stage label.
   ["1332962645", "Lost in the Shuffle", null, []],
@@ -99,8 +103,9 @@ const PIPELINE = [
 const STAGE = Object.fromEntries(PIPELINE.map(([id, name]) => [name, id]));
 const MAIN = { Warm: ACTIVE_CLIENT, Cold: IN_ACTIVE_CLIENT };
 // 12/04 Zeke (rule 7, "do what Sara asked in the the meta data sheet"): on these two stages the main
-// label is In-Active Client whatever case_status says.
-const FORCED_IN_ACTIVE = new Set(["1344955718", "1315313037"]);
+// label is In-Active Client whatever case_status says. 12/11 Zeke (rule 8): Disqualified and Closed
+// Lost too ("add the inactive label only"; INACTIVE_ONLY_STAGES_FORCE_MAIN_LABEL, to confirm).
+const FORCED_IN_ACTIVE = new Set(["1344955718", "1315313037", "1136629070", "closedlost"]);
 const mainFor = (stageId, caseStatus) => (FORCED_IN_ACTIVE.has(stageId) ? IN_ACTIVE_CLIENT : MAIN[caseStatus]);
 
 const sorted = (ids) => [...ids].sort((left, right) => left - right);
@@ -120,7 +125,7 @@ const stageWarnings = (mapped) =>
 
 for (const [stageId, name, expectedStatus, stageLabels] of PIPELINE) {
   for (const caseStatus of ["Warm", "Cold"]) {
-    const mainSource = FORCED_IN_ACTIVE.has(stageId) ? "In-Active Client (rule 7)" : "main label from case_status";
+    const mainSource = FORCED_IN_ACTIVE.has(stageId) ? "In-Active Client (rule 7 / 8)" : "main label from case_status";
     test(`[12/04 stage labels] ${name} (${stageId}) with case_status ${caseStatus}: ${mainSource} plus exactly [${stageLabels.join(", ")}]`, () => {
       const mapped = mapCase({ dealstage: stageId, case_status: caseStatus });
       assert.deepEqual(mapped.requiredLabelIds, [ALL_CLIENTS, mainFor(stageId, caseStatus), ...stageLabels]);
@@ -578,4 +583,205 @@ test("[12/04 stage labels][BR21] a case_status / stage mismatch is logged as a w
   }
   // 12/04 Zeke (rule 7): Paused takes In-Active Client even with case_status Warm.
   assert.deepEqual(heldStageLabels(cr), sorted([IN_ACTIVE_CLIENT, PAUSED]));
+});
+
+// --- 12/11 Zeke: the ten stages with no workbook label ---
+// Eight stages (rule 4, by decision): the main label from case_status plus the staffing label from
+// staffing_status, no stage label. Disqualified and Closed Lost (rule 8): In-Active Client only.
+// A blank case_status: rule 6 on all ten (no main or stage label managed). Staffing: as always on
+// the eight; never on Disqualified and Closed Lost (rule 9, 12/11 QM), blank case_status included.
+
+const X_97153 = 1156747;
+const SERVICES_97151 = 1156743;
+const RETIRED_STAFFING = [1156744, 1156745];
+const STAFFING_SENT = { "Pending 97151 Services": 1156742, "97151 Services": SERVICES_97151, "Staffed 97153": STAFFED_97153, "X 97153": X_97153 };
+const STAFFING_VALUES = [
+  ...Object.keys(STAFFING_SENT),
+  "Pending 97153 Services", "Starting 97153 Services", // retired: never sent
+  ""
+];
+const EIGHT_STAGES = [
+  "Intake Complete", "Service Ready w/Start Date", "Restaffing-BT to be Replaced", "Restaffing-BCBA AND BT Needed",
+  "Restaffing-Service Ready", "Restaffing- Service Ready w/Start Date", "Restaffing-New BCBA Service Ready",
+  "Restaffing- First Three Days"
+];
+const INACTIVE_ONLY = ["Disqualified", "Closed Lost"];
+
+test("[12/11 ten stages] the constants: Disqualified and Closed Lost are the rule-8 stages, the main label is forced (to confirm), and none of the ten is in the stage-label table", () => {
+  assert.deepEqual([...INACTIVE_ONLY_STAGE_IDS], ["1136629070", "closedlost"]);
+  assert.equal(INACTIVE_ONLY_STAGES_FORCE_MAIN_LABEL, true);
+  for (const name of [...EIGHT_STAGES, ...INACTIVE_ONLY]) {
+    assert.equal(Object.hasOwn(CASE_STAGE_LABELS, STAGE[name]), false, name);
+  }
+  assert.equal(CASE_STAGE_LABEL_GROUP_IDS.length, 15, "the group is unchanged");
+});
+
+for (const name of [...EIGHT_STAGES, ...INACTIVE_ONLY]) {
+  const inactiveOnly = INACTIVE_ONLY.includes(name);
+  for (const caseStatus of ["Warm", "Cold", ""]) {
+    test(`[12/11 ten stages][CL3][CL4][BR19] ${name} with case_status ${caseStatus || "blank"}, every staffing_status: ${
+      caseStatus === "" ? (inactiveOnly ? "no main or stage label managed, no staffing label (rule 9)" : "no main or stage label managed, staffing label as staffing_status")
+        : inactiveOnly ? "In-Active Client only" : "main label from case_status + staffing label, no stage label"}`, () => {
+      for (const staffingStatus of STAFFING_VALUES) {
+        const mapped = mapCase({ dealstage: STAGE[name], case_status: caseStatus, staffing_status: staffingStatus });
+        const staffing = STAFFING_SENT[staffingStatus];
+        const main = caseStatus === "" ? null : inactiveOnly ? IN_ACTIVE_CLIENT : MAIN[caseStatus];
+        const sendsStaffing = !inactiveOnly;
+        const expected = [ALL_CLIENTS, main, sendsStaffing ? staffing : null].filter(Boolean);
+        assert.deepEqual(mapped.requiredLabelIds, expected, `${name} / ${caseStatus} / ${staffingStatus}`);
+        for (const id of [...STAGE_GROUP, ...RETIRED_STAFFING]) {
+          assert.equal(mapped.requiredLabelIds.includes(id), false, `${id} never sent`);
+        }
+        // Staffing labels (sent and retired) stay managed in every case, so a held one not required is removed.
+        for (const id of [...Object.values(STAFFING_SENT), ...RETIRED_STAFFING]) {
+          assert.equal(mapped.managedLabelIds.includes(id), true, `${id} managed`);
+        }
+        // Rule 6 (blank) is unchanged: main labels and the stage group are left out of the managed list.
+        for (const id of [ACTIVE_CLIENT, IN_ACTIVE_CLIENT, ...STAGE_GROUP]) {
+          assert.equal(mapped.managedLabelIds.includes(id), caseStatus !== "", `${id} managed only with case_status set`);
+        }
+        const codes = mapped.warnings.map((warning) => warning.code)
+          .filter((code) => code === CASE_STATUS_STAGE_MISMATCH || code === CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED);
+        assert.deepEqual(codes,
+          caseStatus === "" ? [CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED]
+            : inactiveOnly && caseStatus === "Warm" ? [CASE_STATUS_STAGE_MISMATCH] : []);
+      }
+    });
+  }
+}
+
+test("[12/11 ten stages][BR21] Disqualified / Closed Lost with case_status Warm: the mismatch warning says the main label follows the stage and carries no value", () => {
+  for (const name of INACTIVE_ONLY) {
+    assert.deepEqual(stageWarnings(mapCase({ dealstage: STAGE[name], case_status: "Warm" })), [{
+      code: CASE_STATUS_STAGE_MISMATCH,
+      property: "case_status",
+      status: "expected_Cold",
+      message: "case_status does not match the Case stage; the main label follows the stage."
+    }]);
+  }
+});
+
+// Removal on entry: a client holding the labels of the stage it came from, plus unmapped labels.
+for (const name of EIGHT_STAGES) {
+  test(`[12/11 ten stages][BR19] into ${name} (Warm, Staffed 97153) from Ongoing-2nd BT Needed: Ongoing and its child go, Active Client and Staffed 97153 stay, unmapped labels stay`, async () => {
+    const cr = fakeCentralReach();
+    cr.labels.set("2001", [...UNMAPPED, ACTIVE_CLIENT, ONGOING, ONGOING_2ND_BT, X_97153, RETIRED_STAFFING[1]]);
+    const mapped = mapCase({ dealstage: STAGE[name], case_status: "Warm", staffing_status: "Staffed 97153" });
+    await updateClientMetadata("2001", {}, {
+      requiredLabelIds: mapped.requiredLabelIds,
+      managedLabelIds: mapped.managedLabelIds,
+      labelReadBackDelayMs: 0
+    });
+    assert.deepEqual(sorted(cr.labels.get("2001")), sorted([...UNMAPPED, ACTIVE_CLIENT, STAFFED_97153]));
+  });
+}
+
+for (const name of INACTIVE_ONLY) {
+  for (const caseStatus of ["Warm", "Cold"]) {
+    test(`[12/11 ten stages][BR19] into ${name} (case_status ${caseStatus}, staffing_status X 97153) from Ongoing: Active Client, Ongoing and every staffing label go; In-Active Client added; unmapped labels stay`, async () => {
+      const cr = fakeCentralReach();
+      cr.labels.set("2001", [...UNMAPPED, ACTIVE_CLIENT, ONGOING, FIRST_THREE_DAYS, X_97153, RETIRED_STAFFING[0]]);
+      const mapped = mapCase({ dealstage: STAGE[name], case_status: caseStatus, staffing_status: "X 97153" });
+      await updateClientMetadata("2001", {}, {
+        requiredLabelIds: mapped.requiredLabelIds,
+        managedLabelIds: mapped.managedLabelIds,
+        labelReadBackDelayMs: 0
+      });
+      assert.deepEqual(sorted(cr.labels.get("2001")), sorted([...UNMAPPED, IN_ACTIVE_CLIENT]));
+    });
+  }
+
+  test(`[12/11 ten stages][BR19] ${name} with a blank case_status: rule 6 unchanged, a held Active Client and Ongoing stay; rule 9: Staffed 97153 is not added and the held X 97153 is removed`, async () => {
+    const cr = fakeCentralReach();
+    cr.labels.set("2001", [...UNMAPPED, ACTIVE_CLIENT, ONGOING, X_97153]);
+    const mapped = mapCase({ dealstage: STAGE[name], case_status: "", staffing_status: "Staffed 97153" });
+    await updateClientMetadata("2001", {}, {
+      requiredLabelIds: mapped.requiredLabelIds,
+      managedLabelIds: mapped.managedLabelIds,
+      labelReadBackDelayMs: 0
+    });
+    assert.deepEqual(sorted(cr.labels.get("2001")), sorted([...UNMAPPED, ACTIVE_CLIENT, ONGOING]));
+  });
+}
+
+test("[12/11 ten stages][BR19] through the worker: Ongoing (Warm) to Disqualified (Warm) to Closed Lost (Cold) to Intake Complete (Warm): In-Active Client only on the two, Active Client back on Intake Complete with no stage label", async () => {
+  const context = linkedContext("Ongoing", "Warm");
+  await moveTo(context, "Ongoing", "Warm");
+  assert.deepEqual(heldStageLabels(context.cr), sorted([ACTIVE_CLIENT, ONGOING]));
+  await moveTo(context, "Disqualified", "Warm");
+  assert.deepEqual(heldStageLabels(context.cr), [IN_ACTIVE_CLIENT]);
+  await moveTo(context, "Closed Lost", "Cold");
+  assert.deepEqual(heldStageLabels(context.cr), [IN_ACTIVE_CLIENT]);
+  await moveTo(context, "Intake Complete", "Warm");
+  assert.deepEqual(heldStageLabels(context.cr), [ACTIVE_CLIENT]);
+  assert.equal(context.cr.labels.get("2001").includes(STAFF_LABEL), true, "unmapped kept");
+});
+
+// --- 12/11 Zeke (QM, rule 9): no staffing label on Paused, Discharged, Disqualified, Closed Lost ---
+// "staffing_status is blank on Paused, Disqualified, Discharged, Closed Lost and the Cleanup stages;
+// send no staffing label for those." A sync can run before the Stage Detail workflow blanks
+// staffing_status, so the code sends none on these four whatever staffing_status and case_status
+// hold. The main and stage labels are as before; the staffing labels stay managed (a held one goes).
+
+const NO_STAFFING_STAGES = [
+  // [name, stage labels with a filled case_status]
+  ["Paused", [PAUSED]],
+  ["Discharged", [DISCHARGED]],
+  ["Disqualified", []],
+  ["Closed Lost", []]
+];
+const ALL_STAFFING_IDS = [...Object.values(STAFFING_SENT), ...RETIRED_STAFFING];
+
+test("[12/11 QM rule 9] the constant: exactly Paused, Discharged, Disqualified and Closed Lost; no Cleanup stage (skipped before mapping)", () => {
+  assert.deepEqual([...NO_STAFFING_LABEL_STAGE_IDS].sort(), NO_STAFFING_STAGES.map(([name]) => STAGE[name]).sort());
+  for (const id of CASE_EXCLUDED_STAGE_IDS) {
+    assert.equal(NO_STAFFING_LABEL_STAGE_IDS.includes(id), false, id);
+  }
+});
+
+for (const [name, stageLabels] of NO_STAFFING_STAGES) {
+  for (const caseStatus of ["Warm", "Cold", "", " "]) {
+    test(`[12/11 QM rule 9][CL4] ${name} with case_status ${JSON.stringify(caseStatus)}, every staffing_status: no staffing label is required; the main and stage labels are unchanged; the staffing labels stay managed`, () => {
+      const blank = caseStatus.trim() === "";
+      for (const staffingStatus of STAFFING_VALUES) {
+        const mapped = mapCase({ dealstage: STAGE[name], case_status: caseStatus, staffing_status: staffingStatus });
+        const where = `${name} / ${JSON.stringify(caseStatus)} / ${staffingStatus}`;
+        assert.deepEqual(mapped.requiredLabelIds, blank ? [ALL_CLIENTS] : [ALL_CLIENTS, IN_ACTIVE_CLIENT, ...stageLabels], where);
+        for (const id of ALL_STAFFING_IDS) {
+          assert.equal(mapped.requiredLabelIds.includes(id), false, `${where}: ${id} not sent`);
+          assert.equal(mapped.managedLabelIds.includes(id), true, `${where}: ${id} managed`);
+        }
+        assert.equal(stageLabelsFor(STAGE[name], caseStatus).sendsStaffingLabel, false, where);
+      }
+    });
+  }
+
+  test(`[12/11 QM rule 9][BR19] ${name} (case_status Cold, staffing_status Staffed 97153) on a client holding X 97153 and Pending 97151 Services: both are removed, none is added; main and stage labels as before`, async () => {
+    const cr = fakeCentralReach();
+    cr.labels.set("2001", [...UNMAPPED, IN_ACTIVE_CLIENT, ...stageLabels, X_97153, STAFFING_SENT["Pending 97151 Services"]]);
+    const mapped = mapCase({ dealstage: STAGE[name], case_status: "Cold", staffing_status: "Staffed 97153" });
+    await updateClientMetadata("2001", {}, {
+      requiredLabelIds: mapped.requiredLabelIds,
+      managedLabelIds: mapped.managedLabelIds,
+      labelReadBackDelayMs: 0
+    });
+    assert.deepEqual(sorted(cr.labels.get("2001")), sorted([...UNMAPPED, IN_ACTIVE_CLIENT, ...stageLabels]));
+  });
+}
+
+test("[12/11 QM rule 9] every other mapped stage still sends the staffing label from staffing_status, and stageLabelsFor sets no sendsStaffingLabel there", () => {
+  const guarded = new Set(NO_STAFFING_STAGES.map(([name]) => STAGE[name]));
+  let checked = 0;
+  for (const [stageId, name] of PIPELINE) {
+    if (guarded.has(stageId)) continue;
+    for (const caseStatus of ["Warm", "Cold", ""]) {
+      for (const [staffingStatus, id] of Object.entries(STAFFING_SENT)) {
+        const mapped = mapCase({ dealstage: stageId, case_status: caseStatus, staffing_status: staffingStatus });
+        assert.equal(mapped.requiredLabelIds.includes(id), true, `${name} / ${caseStatus} / ${staffingStatus}`);
+        assert.equal(Object.hasOwn(stageLabelsFor(stageId, caseStatus), "sendsStaffingLabel"), false, name);
+        checked += 1;
+      }
+    }
+  }
+  assert.equal(checked, 28 * 3 * 4);
 });

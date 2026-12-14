@@ -4,6 +4,7 @@
 // stay true while the mappings change.
 import { getState, useStateContainer } from "../../lib/cosmosState.mjs";
 import {
+  CREATES_BOX,
   FAKE_OWNER_ID,
   SANDBOX_PORTAL,
   clientWorkflowDeps,
@@ -51,11 +52,11 @@ export function stage3Case(properties = {}) {
   });
 }
 
-// 12/04 Zeke (Q-068): the employee create signal send_to_credentialing stores Yes or No.
+// 12/11 Zeke: the employee create signal is the workflow-ticked create gate box (CREATES_BOX).
 export function stage3Bt(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS1",
-    send_to_credentialing: "Yes",
+    [CREATES_BOX]: "true",
     employee_id: "",
     first_name: "Alex",
     last_name: "Rivera",
@@ -74,7 +75,7 @@ export function stage3Bt(properties = {}) {
 export function stage3Bcba(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS2",
-    send_to_credentialing: "Yes",
+    [CREATES_BOX]: "true",
     employee_id: "5002",
     first_name: "Pat",
     last_name: "Morgan",

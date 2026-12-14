@@ -62,14 +62,43 @@ export const BCBA_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
 
 // B4, 12/02 Zeke (Q-058, replaces decision 49): the BCBA CentralReach primaryEmail is the BCBA
 // record's `ucaba_email_address`, not `email` ("fill in both ucaba_email_address and email; the
-// integration reads ucaba_email_address"). Blank and malformed values follow the same rules as
-// before; there is no fallback to `email`.
+// integration reads ucaba_email_address").
+// Zeke 12/14 (reverses Q-058's "no fallback to email"; "(b) Create early with email"; "The email
+// needs to be valid."): on a create, and on a placeholder this integration created and still holds
+// Inactive (allowEmailFallback, decided by the worker), the primary email is the record's `email`
+// while `ucaba_email_address` is not a valid email, so a BCBA can be created before it has its
+// United Care email (it is created Inactive, src/lib/placeholderActivation.mjs). A filled but
+// malformed `ucaba_email_address` is then noted as unreadable (a code, never the value) and not
+// sent. Every other BCBA (linked and not a placeholder, or already Active) reads
+// `ucaba_email_address` only, as under Q-058: a blank one keeps CentralReach's email (decision 47).
+// Both blank: the missing field named is `ucaba_email_address`, as before. Every email is sent
+// trimmed and lower-cased (readEmail).
 export const BCBA_PRIMARY_EMAIL_PROPERTY = "ucaba_email_address";
+export const BCBA_FALLBACK_EMAIL_PROPERTY = "email";
+
+// The HubSpot property the BCBA primary email is read from on this run (Zeke 12/14).
+export function bcbaPrimaryEmailProperty(properties, { allowEmailFallback = false } = {}) {
+  if (!allowEmailFallback || readEmail(properties?.[BCBA_PRIMARY_EMAIL_PROPERTY]).status === "value") {
+    return BCBA_PRIMARY_EMAIL_PROPERTY;
+  }
+  const fallbackFilled = String(properties?.[BCBA_FALLBACK_EMAIL_PROPERTY] ?? "").trim() !== "";
+  return fallbackFilled ? BCBA_FALLBACK_EMAIL_PROPERTY : BCBA_PRIMARY_EMAIL_PROPERTY;
+}
 
 // B9 and T9 (decision 50, 2026-11-23): CentralReach Meta 138069 Personal Email reads
 // `personal_email` (label "Personal Email (backup only, never emailed)") on the BCBA and on the
 // BT/RBT. The primary email stays on `email`.
 export const EMPLOYEE_PERSONAL_EMAIL_PROPERTY = "personal_email";
+
+// Q8 (D-2026-12-09-18): the core payload keys whose HubSpot value could not be read, so the
+// worker keeps CentralReach's value for them on an update (keepUnwrittenCoreFields) and keeps
+// their saved hashes. coreFieldByProperty: HubSpot property -> core key, per employee type.
+function unreadableCoreFieldsOf(coreFieldByProperty, unreadableValueProperties, dateOfBirthStatus) {
+  const fields = Object.entries(coreFieldByProperty)
+    .filter(([property]) => unreadableValueProperties.includes(property))
+    .map(([, field]) => field);
+  return dateOfBirthStatus === "unreadable" ? [...fields, "dateOfBirth"] : fields;
+}
 
 function employeeDateFields(properties, property) {
   if (!Object.prototype.hasOwnProperty.call(properties || {}, property)) {
@@ -163,6 +192,10 @@ function managedBtRbtLabels(btRbtType) {
 // `null`: a known option with no CentralReach label (MCD-NJ, Horizon-NJ); it sends nothing and raises
 // no warning. An option not listed here (a renamed option, say) also sends nothing, so its label is
 // removed, and raises `unmapped_credential_option`. `credentialed_insurances__ny` is never read.
+// Zeke 12/09 (C4, workbook BCBA column D in order): Aetna, Cigna and Carelon come from the NY
+// credential only; the CO and NJ Aetna / Cigna / Carelon options are known but send nothing (this
+// reverses the 11/25 rule). The three labels stay managed (the NY rows keep them in the list), so a
+// BCBA credentialed for them in CO or NJ only has a held one removed on the next sync.
 // The NJ options `Aetna` and `Cigna` exist in production only (2026-11-25 option read).
 // Zeke 2026-11-25: production's NJ options are "Aetna-NJ" and "Cigna-NJ"; both spellings are mapped
 // until he confirms whether those are the stored values or the display labels. May need to change.
@@ -175,15 +208,15 @@ export const BCBA_CREDENTIAL_LABELS_BY_PROPERTY = Object.freeze({
   }),
   co_insurance_labels: Object.freeze({
     "MCD-CO": CENTRAL_REACH_EMPLOYEE_LABELS.CO_MEDICAID,
-    "Aetna-CO": CENTRAL_REACH_EMPLOYEE_LABELS.AETNA,
-    "Cigna-CO": CENTRAL_REACH_EMPLOYEE_LABELS.CIGNA,
-    "Carelon-CO": CENTRAL_REACH_EMPLOYEE_LABELS.CARELON
+    "Aetna-CO": null,
+    "Cigna-CO": null,
+    "Carelon-CO": null
   }),
   nj_insurance_labels: Object.freeze({
-    Aetna: CENTRAL_REACH_EMPLOYEE_LABELS.AETNA,
-    "Aetna-NJ": CENTRAL_REACH_EMPLOYEE_LABELS.AETNA,
-    Cigna: CENTRAL_REACH_EMPLOYEE_LABELS.CIGNA,
-    "Cigna-NJ": CENTRAL_REACH_EMPLOYEE_LABELS.CIGNA,
+    Aetna: null,
+    "Aetna-NJ": null,
+    Cigna: null,
+    "Cigna-NJ": null,
     "MCD-NJ": null,
     "Horizon-NJ": null
   })
@@ -289,7 +322,8 @@ function buildBtRbtPayload({ record, config }) {
   const recordId = properties.hs_object_id || record?.id;
   const dateFields = employeeDateFields(properties, BT_RBT_DATE_OF_BIRTH_PROPERTY);
   // F-1: a filled phone, email, state or gender that cannot be converted is named in
-  // unreadableValueProperties and sent as nothing; the worker ends the run as `error`.
+  // unreadableValueProperties and sent as nothing. Q8: the worker skips it with a warning (a bad
+  // email on a create still ends the run as `error`).
   const { valueOf, unreadableValueProperties } = createValueReader(properties);
   // T4, row 5.9: the mailing state is state_home. The Work States (`location`) drive the labels.
   const stateCode = valueOf(readStateCode, "state_home");
@@ -372,11 +406,16 @@ function buildBtRbtPayload({ record, config }) {
     emailField: "email",
     dateOfBirthField: BT_RBT_DATE_OF_BIRTH_PROPERTY,
     dateOfBirthStatus: dateFields.dateOfBirthStatus,
-    unreadableValueProperties
+    unreadableValueProperties,
+    unreadableCoreFields: unreadableCoreFieldsOf(
+      { gender: "gender", email: "primaryEmail", state_home: "stateProvince", employee_phone: "phoneCell" },
+      unreadableValueProperties,
+      dateFields.dateOfBirthStatus
+    )
   };
 }
 
-function buildBcbaPayload({ record, config, careCoordinator }) {
+function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback = false }) {
   const properties = record?.properties || {};
   const recordId = properties.hs_object_id || record?.id;
   const dateFields = employeeDateFields(properties, BCBA_DATE_OF_BIRTH_PROPERTY);
@@ -386,6 +425,11 @@ function buildBcbaPayload({ record, config, careCoordinator }) {
   const stateCode = valueOf(readStateCode, "state_home");
   const { workStates, warnings } = readWorkStates(properties);
   warnings.push(...unmappedCredentialOptionWarnings(properties));
+  const emailProperty = bcbaPrimaryEmailProperty(properties, { allowEmailFallback });
+  if (emailProperty !== BCBA_PRIMARY_EMAIL_PROPERTY) {
+    // Notes a filled but malformed ucaba_email_address as unreadable (name only); not sent.
+    valueOf(readEmail, BCBA_PRIMARY_EMAIL_PROPERTY);
+  }
 
   const employeePayload = {
     externalSystemId: externalSystemIdForCreate(recordId),
@@ -394,7 +438,7 @@ function buildBcbaPayload({ record, config, careCoordinator }) {
     // B6, row 5.1: gender_new, never the archived gender.
     gender: valueOf(readGender, "gender_new", GENDER_OPTIONS),
     dateOfBirth: dateFields.dateOfBirth,
-    primaryEmail: valueOf(readEmail, BCBA_PRIMARY_EMAIL_PROPERTY),
+    primaryEmail: valueOf(readEmail, emailProperty),
     addressLine1: trimOrNull(properties.address),
     addressLine2: trimOrNull(properties.apartment__home),
     city: trimOrNull(properties.city_home),
@@ -425,16 +469,15 @@ function buildBcbaPayload({ record, config, careCoordinator }) {
   // not the primary email source. A filled email that fails the format check is unreadable
   // (F-1). 11/26 Zeke: a blank never clears CentralReach's Personal Email: the key is left out
   // and 138069 is named in keepFieldIds, so the worker omits it (not sent, not cleared, saved
-  // hash kept).
+  // hash kept). Q8 (D-2026-12-09-18): an unreadable one is kept the same way (a null value would
+  // clear a Personal Email the integration wrote) and stays named in unreadableValueProperties.
   const keepFieldIds = [];
   addWorkdayIdField({ properties, metadataValues, keepFieldIds, warnings });
-  if (trimOrNull(properties[EMPLOYEE_PERSONAL_EMAIL_PROPERTY]) === null) {
+  const personalEmail = valueOf(readEmail, EMPLOYEE_PERSONAL_EMAIL_PROPERTY);
+  if (personalEmail === null) {
     keepFieldIds.push(CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.PERSONAL_EMAIL);
   } else {
-    metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.PERSONAL_EMAIL] = valueOf(
-      readEmail,
-      EMPLOYEE_PERSONAL_EMAIL_PROPERTY
-    );
+    metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.PERSONAL_EMAIL] = personalEmail;
   }
 
   if (hubspotRecordUrl) {
@@ -467,10 +510,20 @@ function buildBcbaPayload({ record, config, careCoordinator }) {
     workStates,
     stateCode,
     employeeFamily: HUBSPOT_EMPLOYEE_TYPES.BCBA,
-    emailField: BCBA_PRIMARY_EMAIL_PROPERTY,
+    emailField: emailProperty,
     dateOfBirthField: BCBA_DATE_OF_BIRTH_PROPERTY,
     dateOfBirthStatus: dateFields.dateOfBirthStatus,
-    unreadableValueProperties
+    unreadableValueProperties,
+    unreadableCoreFields: unreadableCoreFieldsOf(
+      {
+        gender_new: "gender",
+        [emailProperty]: "primaryEmail",
+        state_home: "stateProvince",
+        employee_phone: "phoneCell"
+      },
+      unreadableValueProperties,
+      dateFields.dateOfBirthStatus
+    )
   };
 }
 
@@ -509,12 +562,14 @@ function buildBcbaPayload({ record, config, careCoordinator }) {
 // API, { firstName, lastName, email } (active or archived owner), null (blank owner ID: 140495 is
 // cleared) or { notFound: true } (no owner returned for the ID: 140495 is left out with a warning).
 // The mapper calls no API. A BT/RBT has no Care Coordinator field.
-export function buildEmployeePayload({ record, employeeType, config, careCoordinator }) {
+// allowEmailFallback (BCBA only, Zeke 12/14): the worker sets it on a create and on a placeholder
+// it created and still holds Inactive. Default false: ucaba_email_address only.
+export function buildEmployeePayload({ record, employeeType, config, careCoordinator, allowEmailFallback = false }) {
   if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BT_RBT) {
     return buildBtRbtPayload({ record, config });
   }
   if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA) {
-    return buildBcbaPayload({ record, config, careCoordinator });
+    return buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback });
   }
   throw new Error("Unsupported employeeType");
 }

@@ -28,6 +28,7 @@ const SECTION_9_SENDABLE = {
   "Home (CL2)": 1052656,
   "Active Client (CL3)": 1125427,
   "In-Active Client (CL3)": 1121488,
+  "Pending 97151 Services (CL4, 12/11)": 1156742,
   "97151 Services (CL4)": 1156743,
   "Staffed 97153 (CL4)": 1156746,
   "X 97153 (CL4)": 1156747,
@@ -76,7 +77,8 @@ const SECTION_9_SENDABLE = {
   "RBT CO (TL3)": 1107692
 };
 const PARENT_STAFFING_STATUS = 1156741;
-const RETIRED_STAFFING = [1156742, 1156744, 1156745];
+const RETIRED_STAFFING = [1156744, 1156745];
+const PENDING_97151 = 1156742; // 12/11: sent again
 // [G07C] Case funding-source labels (group "Funding Source"): suspended, never sent (CL5).
 const FUNDING_SOURCE = [1082497, 1082498, 1124249, 1107648, 1052532, 1124247, 1124248];
 
@@ -109,7 +111,7 @@ test("[P.3] the sendable list holds the New Mexico and Virginia Employee constan
   assert.equal(CENTRAL_REACH_SENDABLE_LABEL_IDS.includes(1157031), true);
 });
 
-test("[P.3] the sendable list leaves out the parent label Staffing Status and the three retired staffing labels", () => {
+test("[P.3] the sendable list leaves out the parent label Staffing Status and the two retired staffing labels", () => {
   assert.equal(CENTRAL_REACH_STAFFING_STATUS_PARENT_LABEL_ID, PARENT_STAFFING_STATUS);
   for (const id of [PARENT_STAFFING_STATUS, ...RETIRED_STAFFING]) {
     assert.equal(CENTRAL_REACH_SENDABLE_LABEL_IDS.includes(id), false, `${id} is never sent`);
@@ -125,15 +127,17 @@ test("[P.3][BL6] the BCBA credential labels are the New Employee On-boarding one
   }
 });
 
-test("[P.3][CL4] CENTRAL_REACH_CLIENT_STAFFING_LABELS holds only the three staffing labels", () => {
+test("[P.3][CL4] CENTRAL_REACH_CLIENT_STAFFING_LABELS holds only the four staffing labels (12/11: Pending 97151 Services is sent again)", () => {
+  assert.equal(CENTRAL_REACH_SENDABLE_LABEL_IDS.includes(PENDING_97151), true);
   assert.deepEqual(CENTRAL_REACH_CLIENT_STAFFING_LABELS, {
+    "Pending 97151 Services": 1156742,
     "97151 Services": 1156743,
     "Staffed 97153": 1156746,
     "X 97153": 1156747
   });
 });
 
-test("[P.3][CL4] the three retired staffing IDs are in the remove-only list, and only there", () => {
+test("[P.3][CL4] the two retired staffing IDs (Pending 97153, Starting 97153) are in the remove-only list, and only there", () => {
   assert.deepEqual(byNumber(CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS), RETIRED_STAFFING);
   const namedConstants = [
     ...Object.values(CENTRAL_REACH_CLIENT_LABELS),

@@ -1,0 +1,53 @@
+{
+  "round": 10,
+  "set": "NYW",
+  "state": "New York",
+  "createdBy": "webhook",
+  "pattern": "A",
+  "btType": "BT",
+  "bt2Pushed": true,
+  "createdAt": "2026-11-25T22:13:34.651Z",
+  "workdayLater": {
+    "bt1": "6029417",
+    "bcba": "7741953"
+  },
+  "ids": {
+    "guardianContact": "265585714178",
+    "bcbaContact": "265584880767",
+    "bcba": "67384319625",
+    "bcba2": "67393738802",
+    "bt1Contact": "265587830699",
+    "bt1": "67383745458",
+    "bt2Contact": "265586984104",
+    "bt2": "67393689686",
+    "deal": "68722016142"
+  },
+  "credentialOptions": {
+    "ny_insurance_labels": [],
+    "co_insurance_labels": [],
+    "nj_insurance_labels": []
+  },
+  "report": {
+    "bcba": {
+      "coordinator": {
+        "status": "ready",
+        "testNames": false,
+        "emailHash": null
+      }
+    },
+    "bt1": {
+      "activeCasesCount": null
+    },
+    "bt2": {
+      "activeCasesCount": null
+    },
+    "deal": {
+      "coordinator": {
+        "status": "blank",
+        "testNames": false,
+        "emailHash": null
+      }
+    }
+  },
+  "readBackAt": "2026-11-25T22:20:51.163Z"
+}

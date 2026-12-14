@@ -21,12 +21,22 @@ function clientDateOfBirth(properties) {
   return { DateOfBirth: `${read}T00:00:00.000Z`, dateOfBirthStatus: "date" };
 }
 
+// Q8: the core key of each HubSpot property a reader can find unreadable.
+const CLIENT_CORE_FIELD_BY_PROPERTY = Object.freeze({
+  phi_gender: "Gender",
+  email: "PrimaryEmail",
+  phone: "PhoneCell"
+});
+
 export function buildClientPayload({ deal, config }) {
   void config;
 
   const props = deal?.properties || {};
   // F-1: a filled phone, email or gender that cannot be converted is named in
-  // unreadableValueProperties (a note for the worker, like dateOfBirthStatus) and sent as nothing.
+  // unreadableValueProperties (a note for the worker, like dateOfBirthStatus) and sent as nothing
+  // (null). Q8 (D-2026-12-09-18): the worker skips it with a warning; on an update the client PUT
+  // sends back the value CentralReach holds (keepHeldClientCoreFields). unreadableCoreFields names
+  // the core keys, so the worker keeps their saved hashes.
   const { valueOf, unreadableValueProperties } = createValueReader(props);
   // Item 5: the state is stateregion, else location. An unreadable stateregion is not an error:
   // it falls back and adds a warning (a note for the worker; code and property, never the value).
@@ -58,6 +68,12 @@ export function buildClientPayload({ deal, config }) {
     GuardianFirstName: props.guardian_first_name || null,
     GuardianLastName: props.guardian_last_name || null,
     unreadableValueProperties,
+    unreadableCoreFields: [
+      ...Object.entries(CLIENT_CORE_FIELD_BY_PROPERTY)
+        .filter(([property]) => unreadableValueProperties.includes(property))
+        .map(([, field]) => field),
+      ...(dateOfBirth.dateOfBirthStatus === "unreadable" ? ["DateOfBirth"] : [])
+    ],
     warnings: state.warning ? [{ code: state.warning, property: "stateregion" }] : []
   };
 }

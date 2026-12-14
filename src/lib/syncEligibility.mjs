@@ -1,8 +1,6 @@
 import {
   CASE_ENTRY_PROPERTY,
   CASE_EXCLUDED_STAGE_IDS,
-  EMPLOYEE_ENTRY_PROPERTY,
-  EMPLOYEE_ENTRY_YES_VALUE,
   ENTRY_YES_VALUE,
   TEST_RECORD_PROPERTY
 } from "../constants/hubspot.mjs";
@@ -23,13 +21,16 @@ export function caseEntryIsYes(value) {
     .includes(ENTRY_YES_VALUE);
 }
 
-// The employee create signal: send_to_credentialing (EMPLOYEE_ENTRY_PROPERTY) is exactly Yes.
-export function employeeEntryIsYes(value) {
-  return String(value ?? "").trim() === EMPLOYEE_ENTRY_YES_VALUE;
-}
-
 export function isTestRecord(value) {
   return value === true || String(value ?? "").trim().toLowerCase() === "true";
+}
+
+// The employee create signal (Zeke 2026-12-11): the HubSpot "creates" workflow decides who is
+// created and ticks the create gate box (SYNC_CREATE_GATE_PROPERTY, centralreach_creates_only).
+// The code reads only that box, never the workflow's trigger property. No create gate configured
+// (sandbox-only settings) means no workflow signal, so no employee is created: fail closed.
+export function employeeCreateSignalIsSet(properties, createGateProperty) {
+  return Boolean(createGateProperty) && isTestRecord(properties?.[createGateProperty]);
 }
 
 // Item 24 (D18) and Zeke 2026-11-25: the gate properties of each path; a record must have every
@@ -103,13 +104,16 @@ export function caseSyncEligibility({
   });
 }
 
-// Same rules for BCBA and BT/RBT. There is no stage exclusion for employees.
+// Same rules for BCBA and BT/RBT, except the create signal: an unlinked employee is created only
+// when the workflow-ticked create gate box is true (employeeCreateSignalIsSet); the skip reason is
+// still entry_not_yes. There is no stage exclusion for employees.
 export function employeeSyncEligibility({
   properties,
   linked,
   hubspotHasCrId = false,
   includeTestRecords = false,
-  gates = null
+  gates = null,
+  createGateProperty = null
 }) {
   return decide({
     properties,
@@ -118,6 +122,6 @@ export function employeeSyncEligibility({
     includeTestRecords,
     gates,
     excludedStage: false,
-    entryIsYes: employeeEntryIsYes(properties?.[EMPLOYEE_ENTRY_PROPERTY])
+    entryIsYes: employeeCreateSignalIsSet(properties, createGateProperty)
   });
 }

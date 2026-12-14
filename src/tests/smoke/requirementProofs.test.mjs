@@ -186,13 +186,14 @@ const BT_RBT_STAGE_IDS = Object.freeze({
   "Apploi from Link": "1466375189"
 });
 
-test("[BR5][1] every BCBA and BT/RBT pipeline stage is eligible, linked or unlinked with the entry property Yes", () => {
+test("[BR5][1] every BCBA and BT/RBT pipeline stage is eligible, linked or unlinked with the workflow-ticked create box (12/11)", () => {
   for (const stageId of [...Object.values(BCBA_STAGE_IDS), ...Object.values(BT_RBT_STAGE_IDS)]) {
     for (const linked of [true, false]) {
       const decision = employeeSyncEligibility({
-        properties: { hs_pipeline_stage: stageId, send_to_credentialing: "Yes" },
+        properties: { hs_pipeline_stage: stageId, centralreach_creates_only: "true" },
         linked,
-        hubspotHasCrId: linked
+        hubspotHasCrId: linked,
+        createGateProperty: "centralreach_creates_only"
       });
       assert.deepEqual(decision, { eligible: true, reason: null }, `${stageId}, linked ${linked}`);
     }

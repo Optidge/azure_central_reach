@@ -262,9 +262,25 @@ export function keepOmittedFieldHashes(
   omitFieldIds,
   unfinishedFieldHashes = null
 ) {
+  return keepSavedFieldHashes(
+    nextFieldHashes,
+    savedFieldHashes,
+    (omitFieldIds || []).map((fieldId) => `metadata.${fieldId}`),
+    unfinishedFieldHashes
+  );
+}
+
+// The same rule for full field names (`metadata.134331`, `core.PhoneCell`, `employee.phoneCell`).
+// Q8: a core field skipped for an unreadable value keeps its saved hash, so the next run with the
+// same bad value is a noop and a later blank in HubSpot still finds "written before".
+export function keepSavedFieldHashes(
+  nextFieldHashes,
+  savedFieldHashes,
+  names,
+  unfinishedFieldHashes = null
+) {
   const kept = { ...nextFieldHashes };
-  for (const fieldId of omitFieldIds || []) {
-    const name = `metadata.${fieldId}`;
+  for (const name of names || []) {
     if (unsettledAfterUnfinishedRun(name, savedFieldHashes, unfinishedFieldHashes)) {
       kept[name] = UNSETTLED_FIELD_HASH;
     } else if (savedFieldHashes && savedFieldHashes[name] !== undefined) {
@@ -328,9 +344,14 @@ export const EMPLOYEE_CORE_FIELDS = Object.freeze([
   "phoneCell"
 ]);
 
-export function keepUnwrittenCoreFields(payload, savedFieldHashes, crContact) {
+// Q8 (D-2026-12-09-18): skippedFields names the core fields whose HubSpot value could not be read
+// (null in the payload). Such a field is never cleared, even when the integration wrote it
+// before: it always carries the value this read holds (left out when the read lacks the key), so
+// CentralReach keeps its value.
+export function keepUnwrittenCoreFields(payload, savedFieldHashes, crContact, skippedFields = []) {
   const blankHashes = new Set([sha256(NULL_TOKEN), sha256("")]);
   const held = crContact && typeof crContact === "object" ? crContact : {};
+  const skipped = new Set(skippedFields || []);
   const next = { ...(payload || {}) };
   for (const field of EMPLOYEE_CORE_FIELDS) {
     if (normalizeBlank(next[field]) !== null) {
@@ -338,7 +359,7 @@ export function keepUnwrittenCoreFields(payload, savedFieldHashes, crContact) {
     }
     const savedHash = savedFieldHashes?.[`employee.${field}`];
     const writtenBefore = Boolean(savedHash) && !blankHashes.has(savedHash);
-    if (writtenBefore && field !== "dateOfBirth") {
+    if (writtenBefore && field !== "dateOfBirth" && !skipped.has(field)) {
       next[field] = null;
     } else if (!Object.prototype.hasOwnProperty.call(held, field)) {
       delete next[field];
@@ -513,7 +534,7 @@ export function unsendableSsnKey(heldContact) {
 // Same decision, second half: the core PUT is sent only when a mapped key differs from what the
 // read holds. Each mapped key (after every send-back rule) is compared with the read's key
 // (readKeyOf: the same name for employees, clientCoreReadKey for clients): two blanks are equal;
-// a date compares its first 10 characters (the send-back form); other values compare as text. A
+// a date compares its first 10 characters (the send-back form); other values compare as text (primaryEmail: trimmed and case-insensitive, see below). A
 // key the read does not hold counts as different, so the PUT is sent. True when nothing differs:
 // CentralReach already holds every mapped value and the PUT would change nothing.
 export function mappedKeysMatchRead(mappedBody, heldContact, readKeyOf = sameKey) {
@@ -537,6 +558,11 @@ function sameAsHeld(readKey, value, held) {
   }
   if (readKey === "dateOfBirth") {
     return String(sent).slice(0, 10) === String(kept).slice(0, 10);
+  }
+  // Zeke 12/14: emails are sent trimmed and lower-cased (readEmail); a held email that differs only
+  // in case or surrounding spaces is the same email, so it alone sends no PUT.
+  if (readKey === "primaryEmail") {
+    return String(sent).trim().toLowerCase() === String(kept).trim().toLowerCase();
   }
   return String(sent) === String(kept);
 }

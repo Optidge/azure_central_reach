@@ -1063,47 +1063,54 @@ test("[BR16][4.18] a key the gate reads that is missing (dealstage, test_record,
 
 // --- C-R1: an unreadable date ---
 
-test("[BR16][4.18] a filled date that is not a real date ends the run as error with no CentralReach write; the reason names the property, never the value", async () => {
+test("[BR16][4.18] Q8: a filled date that is not a real date is skipped: that field is neither sent nor cleared, the rest syncs, status success naming the property, never the value", async () => {
   // The guide's sandbox date format is YYYY-MM-DD; 2026-02-30 is not a calendar day.
-  const dateProperties = [
-    "ongoing_auth_period_start_date",
-    "ongoing_autrh_period_end_date",
-    "most_recent_asd_diagnosis_date_1",
-    "most_recent_asd_diagnosis_date_medicaid",
-    "phi__policy_holder_dob"
+  const dateFields = [
+    ["ongoing_auth_period_start_date", 134672],
+    ["ongoing_autrh_period_end_date", 134672],
+    ["most_recent_asd_diagnosis_date_1", 131195],
+    ["most_recent_asd_diagnosis_date_medicaid", 138701],
+    ["phi__policy_holder_dob", 137667]
   ];
-  for (const property of dateProperties) {
-    const { container, cr } = setup();
+  for (const [property, fieldId] of dateFields) {
+    const { cr } = setup();
     const record = linkedCase(cr, { [property]: "2026-02-30" });
     const logs = [];
     const result = await run(record, caseDeps({ record, logs }));
 
-    assert.equal(result.status, "error", property);
-    assert.deepEqual(cr.writes(), [], property);
-    assert.equal(record.properties.last_sync_status, "error", property);
-    assert.equal(record.properties.last_sync_error, `Unreadable date: ${property}`, property);
-    assert.equal(JSON.stringify([record.properties.last_sync_error, logs]).includes("2026-02-30"), false, property);
-    // The link record is untouched: no field hash saved as synced.
-    assert.equal(container.get(CASE_LINK.pk, CASE_LINK.id)?.data?.fieldHashes, undefined, property);
+    assert.equal(result.status, "success", property);
+    assert.equal(cr.count("PUT /contacts/client/{id}"), 1, `${property}: the rest syncs`);
+    assert.equal(metadataWriteCount(cr, fieldId, "PUT"), 0, property);
+    assert.equal(metadataWriteCount(cr, fieldId, "DELETE"), 0, property);
+    assert.equal(record.properties.last_sync_status, "success", property);
+    assert.equal(
+      record.properties.last_sync_error,
+      `Synced; not sent (unreadable value): ${property}`,
+      property
+    );
+    assert.equal(JSON.stringify([record.writes, logs]).includes("2026-02-30"), false, property);
   }
 });
 
-test("[BR16][4.18] two unreadable dates are both named, and a readable date still syncs", async () => {
+test("[BR16][4.18] Q8: two unreadable dates are both named (sorted), and a readable date still syncs", async () => {
   const { cr } = setup();
   const bad = linkedCase(cr, {
     ongoing_auth_period_start_date: "tomorrow",
     most_recent_asd_diagnosis_date_1: "2026-13-01"
   });
   const result = await run(bad, caseDeps({ record: bad }));
-  assert.equal(result.status, "error");
+  assert.equal(result.status, "success");
   assert.equal(
     bad.properties.last_sync_error,
-    "Unreadable date: ongoing_auth_period_start_date, most_recent_asd_diagnosis_date_1"
+    "Synced; not sent (unreadable value): most_recent_asd_diagnosis_date_1, ongoing_auth_period_start_date"
   );
 
-  const good = linkedCase(cr, { ongoing_auth_period_start_date: "2026-01-15", ongoing_autrh_period_end_date: "2026-07-14" });
+  // Q8: the bad run synced, so the readable-date run starts from its own fresh fakes.
+  const fresh = setup();
+  const good = linkedCase(fresh.cr, { ongoing_auth_period_start_date: "2026-01-15", ongoing_autrh_period_end_date: "2026-07-14" });
   const ok = await run(good, caseDeps({ record: good }));
   assert.equal(ok.status, "success");
+  assert.equal(good.properties.last_sync_error, "");
 });
 
 // --- the omit seam still works with the new reads ---

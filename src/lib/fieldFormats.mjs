@@ -4,8 +4,14 @@
 //   { status: "blank" }            nothing filled: the field keeps today's blank handling
 //   { status: "value", value }     the value in the CentralReach format
 //   { status: "unreadable" }       filled but not convertible: never sent, never sent as null
-// The mappers name an unreadable property in unreadableValueProperties and the worker ends the run
-// as `error` before any CentralReach write (rule 5.8, like an unreadable date).
+// The mappers name an unreadable property in unreadableValueProperties. Q8 (Zeke 12/09,
+// D-2026-12-09-18): "skip only the bad field with a warning, and let the rest of the record
+// sync." The worker leaves that field out (on an update CentralReach keeps the value it holds),
+// logs UNREADABLE_SKIP_WARNINGS with the property name, and ends the run `success` with
+// unreadableValuesSkipped (syncReasons.mjs) in last_sync_error. Exception: a field CentralReach
+// requires to create the record (Case phi_date_of_birth; BCBA date_of_birth and an email
+// (ucaba_email_address, or `email` when that is not valid; Zeke 12/14); BT/RBT email and
+// date_of_birth) still ends a create as `error`, nothing sent.
 
 const BLANK = Object.freeze({ status: "blank" });
 const UNREADABLE = Object.freeze({ status: "unreadable" });
@@ -129,6 +135,14 @@ export const CASE_STATE_WARNINGS = Object.freeze({
   USED_LOCATION: "state_unreadable_used_location",
   NO_FALLBACK: "state_unreadable_no_fallback"
 });
+
+// Q8: the warning codes of a skipped field (logged with the property name, never the value), and
+// the run summary reason code of a run that skipped at least one field.
+export const UNREADABLE_SKIP_WARNINGS = Object.freeze({
+  VALUE: "value_unreadable_skipped",
+  DATE: "date_unreadable_skipped"
+});
+export const UNREADABLE_SKIPPED_REASON_CODE = "UNREADABLE_VALUE_SKIPPED";
 
 export function readCaseStateCode(properties) {
   const state = readStateCode(properties?.stateregion);

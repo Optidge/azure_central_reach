@@ -214,7 +214,9 @@ export function pollerConfig({
   portalId = SANDBOX_PORTAL,
   btRbtObjectTypeId = SANDBOX_BT_TYPE,
   bcbaObjectTypeId = SANDBOX_BCBA_TYPE,
-  recordGateProperty = GATE
+  recordGateProperty = GATE,
+  // 12/11: the employee backup create searches only when a create gate box is configured.
+  createGateProperty = null
 } = {}) {
   return {
     hubspot: {
@@ -226,7 +228,7 @@ export function pollerConfig({
       crContactIdProperty: "client_id_number",
       employeeIdProperty: "employee_id"
     },
-    sync: { recordGateProperty },
+    sync: { recordGateProperty, ...(createGateProperty ? { createGateProperty } : {}) },
     ttl: { leaseTtlSeconds: 660 }
   };
 }

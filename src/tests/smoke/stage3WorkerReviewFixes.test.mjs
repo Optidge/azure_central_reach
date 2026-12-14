@@ -29,6 +29,7 @@ import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import {
   clientWorkflowDeps,
+  employeeConfig,
   employeeWorkflowDeps,
   httpError,
   timeoutError,
@@ -58,7 +59,7 @@ const EMPLOYEE_PUT = "PUT /contacts/employee/{id}";
 const CLIENT_PUT = "PUT /contacts/client/{id}";
 const OLD_VERSION = "hybrid-2026-10-27";
 const BLANK_HASH = fieldHashes({ field: null }).field;
-const CREATE_OFF = workflowConfig({ features: { allowEmployeeCreate: false, putOnlyMode: true } });
+const CREATE_OFF = employeeConfig({ features: { allowEmployeeCreate: false, putOnlyMode: true } });
 
 function link(container, key) {
   return container.get(key.pk, key.id)?.data || null;

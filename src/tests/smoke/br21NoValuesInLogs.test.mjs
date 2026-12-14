@@ -386,7 +386,7 @@ test("[BR21][3.9] Case run, mapper warning (a staff record with no name): the wa
   assertNoValues(sink, record, [...caseValues(CASE_VALUES), ...withForms(STAFF_VALUES)]);
 });
 
-test("[BR21][3.9] Case run, decided error (an answer without a requested key; an unreadable date): reasons name properties only", async () => {
+test("[BR21][3.9] Case run, decided error (an answer without a requested key) and Q8 skip (an unreadable date): reasons and warnings name properties only", async () => {
   const { cr } = setup();
   const sink = newSink();
   const record = linkedCase(cr, CASE_RECORD);
@@ -401,9 +401,15 @@ test("[BR21][3.9] Case run, decided error (an answer without a requested key; an
   });
   assert.equal(missingKey.status, "error");
 
+  // Q8 (12/09): an unreadable date on an update is skipped; the success sentence and the skip
+  // warning name the property, never the value.
   record.write({ ongoing_auth_period_start_date: BAD_DATE });
   const unreadable = await runCase(sink, record);
-  assert.equal(unreadable.status, "error");
+  assert.equal(unreadable.status, "success");
+  assert.equal(
+    record.properties.last_sync_error,
+    "Synced; not sent (unreadable value): ongoing_auth_period_start_date"
+  );
   assert.equal(
     statusSentences(record).some((item) => Object.hasOwn(item, "last_sync_error")),
     true,

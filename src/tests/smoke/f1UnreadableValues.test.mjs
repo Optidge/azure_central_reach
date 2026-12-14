@@ -24,6 +24,7 @@ import {
   linkedBcba,
   linkedBt,
   linkedCase,
+  seedStoredEmployee,
   setup,
   stage3Bcba,
   stage3Bt,
@@ -41,6 +42,13 @@ const mapEmployee = (employeeType, properties) =>
     config: workflowConfig()
   });
 const bt = (properties) => mapEmployee("bt_rbt", properties);
+const bcbaWithFallback = (properties) =>
+  buildEmployeePayload({
+    record: { id: "HS9", properties: { hs_object_id: "HS9", workday_id: "1000009", ...properties } },
+    employeeType: "bcba",
+    config: workflowConfig(),
+    allowEmailFallback: true
+  });
 // 12/04: workday_id filled, so the Workday ID field 148668 is sent and only 138069 can be kept.
 const bcba = (properties) => mapEmployee("bcba", { workday_id: "1000009", ...properties });
 
@@ -82,6 +90,41 @@ async function assertUnreadableRun({ container, cr, record, run, link, property,
   );
   const summary = logs.find((entry) => entry.message === SUMMARY);
   assert.equal(summary?.meta?.reasonCode, "UNREADABLE_VALUE", property);
+  assert.equal(linkRecord(container, link), before, `${property}: link record untouched`);
+}
+
+// Q8 (Zeke 12/09, D-2026-12-09-18; Q8-1 a): a bad value is skipped, the rest of the record
+// syncs. The run is success, last_sync_error names the property (never the value), the summary
+// code is UNREADABLE_VALUE_SKIPPED and a warning names the property. Returns the run's logs.
+const skipSentence = (property) => `Synced; not sent (unreadable value): ${property}`;
+
+async function assertSkippedRun({ record, run, property, value }) {
+  const logs = [];
+  const result = await run(record, logs);
+  assert.notEqual(result.status, "error", property);
+  assert.equal(record.properties.last_sync_status, "success", property);
+  assert.equal(record.properties.last_sync_error, skipSentence(property), property);
+  assert.equal(
+    JSON.stringify([record.writes, logs]).includes(value),
+    false,
+    `${property}: the value is not in the status or the logs`
+  );
+  const summary = logs.find((entry) => entry.message === SUMMARY);
+  assert.equal(summary?.meta?.reasonCode, "UNREADABLE_VALUE_SKIPPED", property);
+  assert.ok(
+    logs.some((entry) => entry.meta?.property === property && /_unreadable_skipped$/.test(entry.meta?.code)),
+    `${property}: a skip warning names the property`
+  );
+  return logs;
+}
+
+// Q8: a linked record whose last run was clean and whose only change is a bad value has nothing
+// to send: no CentralReach write, no link record write, only the status and the sentence.
+async function assertSkippedNoop({ container, cr, record, run, link, property, value }) {
+  const before = linkRecord(container, link);
+  const writesBefore = cr.writes().length;
+  await assertSkippedRun({ record, run, property, value });
+  assert.equal(cr.writes().length, writesBefore, `${property}: no CentralReach write`);
   assert.equal(linkRecord(container, link), before, `${property}: link record untouched`);
 }
 
@@ -159,19 +202,27 @@ test("[C8][4.1] US phone: each accepted form gives the same 10 digits on the Cas
   }
 });
 
-test("[T4][5.9] US phone: a phone with no 10-digit US number ends the Case, BT/RBT and BCBA update as error with no CentralReach write", async () => {
+test("[T4][5.9] US phone (Q8): a phone with no 10-digit US number is skipped on the Case, BT/RBT and BCBA update; the rest syncs and the phone is never sent", async () => {
   for (const value of UNREADABLE_PHONES) {
     const caseSide = setup();
     const caseRecord = linkedCase(caseSide.cr, { phone: value });
-    await assertUnreadableRun({ ...caseSide, record: caseRecord, run: runCase, link: CASE_LINK, property: "phone", value });
+    await assertSkippedRun({ record: caseRecord, run: runCase, property: "phone", value });
+    const [casePut] = caseSide.cr.calls.filter((call) => call.name === "PUT /contacts/client/{id}");
+    // Item B21: the held value (this fake client holds "").
+    assert.equal(casePut.body.PhoneCell, "", `Case ${value}`);
 
     const btSide = setup();
     const btRecord = linkedBt(btSide.cr, { employee_phone: value });
-    await assertUnreadableRun({ ...btSide, record: btRecord, run: runBt, link: BT_LINK, property: "employee_phone", value });
+    // Q8: a skipped phone carries the value the read holds, so the read must hold the key.
+    seedStoredEmployee(btSide.cr, "5001", "1000001");
+    await assertSkippedRun({ record: btRecord, run: runBt, property: "employee_phone", value });
+    assert.equal(JSON.stringify(btSide.cr.calls).includes(value), false, `BT ${value}`);
 
     const bcbaSide = setup();
     const bcbaRecord = linkedBcba(bcbaSide.cr, { employee_phone: value });
-    await assertUnreadableRun({ ...bcbaSide, record: bcbaRecord, run: runBcba, link: BCBA_LINK, property: "employee_phone", value });
+    seedStoredEmployee(bcbaSide.cr, "5002", "1000002");
+    await assertSkippedRun({ record: bcbaRecord, run: runBcba, property: "employee_phone", value });
+    assert.equal(JSON.stringify(bcbaSide.cr.calls).includes(value), false, `BCBA ${value}`);
   }
 });
 
@@ -294,7 +345,7 @@ test("[T2][1.3] F-1 BT/RBT email: trimmed and lower case; a filled email that fa
   assert.deepEqual(bt({ email: "" }).unreadableValueProperties, []);
 });
 
-test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: trimmed and lower case; a filled one that fails the check is unreadable; email is not read", () => {
+test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address: trimmed and lower case; a filled one that fails the check is unreadable (no fall back); Zeke 12/14: email is read only on a create or a placeholder while ucaba_email_address is not a valid email", () => {
   assert.equal(
     bcba({ ucaba_email_address: "Pat@UCA.example" }).employeePayload.primaryEmail,
     "pat@uca.example"
@@ -306,9 +357,32 @@ test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address:
   // personal_email is blank here: 11/26 Zeke, 138069 is left out and kept, never cleared.
   assert.equal(Object.hasOwn(bad.metadataValues, PERSONAL_EMAIL), false);
   assert.deepEqual(bad.keepFieldIds, [PERSONAL_EMAIL]);
-  // `email` is no longer read for the BCBA primary email (12/02 Zeke, Q-058).
+  // Without the fall back (a linked BCBA that is not a placeholder): `email` is never read.
+  const badWithEmail = bcba({ ucaba_email_address: BAD.email, email: "pat@uca.example" });
+  assert.equal(badWithEmail.employeePayload.primaryEmail, null);
+  assert.deepEqual(badWithEmail.unreadableValueProperties, ["ucaba_email_address"]);
+  assert.equal(badWithEmail.emailField, "ucaba_email_address");
+  assert.equal(bcba({ ucaba_email_address: "", email: "pat@uca.example" }).employeePayload.primaryEmail, null);
   assert.deepEqual(bcba({ email: BAD.email }).unreadableValueProperties, []);
-  assert.equal(bcba({ email: "pat@uca.example" }).employeePayload.primaryEmail, null);
+  // Zeke 12/14 (reverses Q-058), with the fall back (a create, or a placeholder held Inactive):
+  // `email` is read, with the same rules, while ucaba_email_address is not a valid email.
+  const fb = (properties) => bcbaWithFallback(properties);
+  const fallback = fb({ ucaba_email_address: " ", email: " Pat@UCA.example " });
+  assert.equal(fallback.employeePayload.primaryEmail, "pat@uca.example");
+  assert.equal(fallback.emailField, "email");
+  // A bad ucaba_email_address is noted (name only) and not sent; `email` is sent instead.
+  const badUca = fb({ ucaba_email_address: BAD.email, email: "pat@uca.example" });
+  assert.equal(badUca.employeePayload.primaryEmail, "pat@uca.example");
+  assert.equal(badUca.emailField, "email");
+  assert.deepEqual(badUca.unreadableValueProperties, ["ucaba_email_address"]);
+  assert.deepEqual(fb({ email: BAD.email }).unreadableValueProperties, ["email"]);
+  // A valid ucaba_email_address wins; `email` is not read.
+  const valid = fb({ ucaba_email_address: " Work@UCA.example ", email: BAD.email });
+  assert.equal(valid.employeePayload.primaryEmail, "work@uca.example");
+  assert.deepEqual(valid.unreadableValueProperties, []);
+  // Both blank: the missing field is ucaba_email_address, as before.
+  assert.equal(fb({}).emailField, "ucaba_email_address");
+  assert.equal(fb({}).employeePayload.primaryEmail, null);
 });
 
 test("[B9][6.4] F-1 BCBA personal email (Meta 138069, decision 50): `personal_email` is read, never `email`; a filled one that fails the check is unreadable and not sent; 11/26 Zeke: blank is left out and kept, never a blank", () => {
@@ -316,7 +390,8 @@ test("[B9][6.4] F-1 BCBA personal email (Meta 138069, decision 50): `personal_em
   assert.equal(read.metadataValues[PERSONAL_EMAIL], "pat@home.example");
   assert.equal(read.employeePayload.primaryEmail, "pat@uca.example");
   const bad = bcba({ ucaba_email_address: "pat@uca.example", personal_email: BAD.email });
-  assert.equal(bad.metadataValues[PERSONAL_EMAIL], null);
+  // Q8: an unreadable one is left out and kept like a blank (a null would clear 138069).
+  assert.equal(Object.hasOwn(bad.metadataValues, PERSONAL_EMAIL), false);
   assert.equal(bad.employeePayload.primaryEmail, "pat@uca.example");
   assert.deepEqual(bad.unreadableValueProperties, ["personal_email"]);
   const blank = bcba({ ucaba_email_address: "pat@uca.example", personal_email: "" });
@@ -324,7 +399,7 @@ test("[B9][6.4] F-1 BCBA personal email (Meta 138069, decision 50): `personal_em
   assert.deepEqual(blank.keepFieldIds, [PERSONAL_EMAIL]);
   assert.deepEqual(blank.unreadableValueProperties, []);
   assert.deepEqual(read.keepFieldIds, []);
-  assert.deepEqual(bad.keepFieldIds, []);
+  assert.deepEqual(bad.keepFieldIds, [PERSONAL_EMAIL]);
 });
 
 test("[T9][6.4] F-1 BT/RBT personal email is held (2026-11-23): `personal_email` is not read and no Meta 138069 is built", () => {
@@ -345,22 +420,26 @@ const CASE_BAD = [
   ["C4", "phi_gender", BAD.gender]
 ];
 
-test("[C8][4.1] F-1 Case create: a filled phone, email or gender that cannot be converted ends as error with no CentralReach write", async () => {
+const CASE_CORE_FIELD = Object.freeze({ phone: "PhoneCell", email: "PrimaryEmail", phi_gender: "Gender" });
+
+test("[C8][4.1] F-1 / Q8 Case create: a filled phone, email or gender that cannot be converted is skipped (sent as nothing), the client is created", async () => {
   for (const [, property, value] of CASE_BAD) {
-    const { container, cr } = setup();
+    const { cr } = setup();
     const record = stage3Case({ [property]: value });
-    await assertUnreadableRun({ container, cr, record, run: runCase, link: CASE_LINK, property, value });
-    assert.equal(cr.count("POST /contacts/client"), 0, property);
+    await assertSkippedRun({ record, run: runCase, property, value });
+    const [post] = cr.calls.filter((call) => call.name === "POST /contacts/client");
+    assert.ok(post, `${property}: created`);
+    assert.equal(post.body[CASE_CORE_FIELD[property]], null, property);
   }
 });
 
-test("[C8][4.1] F-1 Case update: a filled phone, email or gender that cannot be converted ends as error, sends no blank, and leaves the link record as it was", async () => {
+test("[C8][4.1] F-1 / Q8 Case update: a filled phone, email or gender that cannot be converted is skipped: nothing else changed, so no CentralReach write and the link record stays as it was", async () => {
   for (const [, property, value] of CASE_BAD) {
     const { container, cr } = setup();
     const record = linkedCase(cr, { phone: "2125550101", email: "g@example.com", stateregion: "NY" });
     assert.equal((await runCase(record)).status, "success", `${property}: first run syncs`);
     record.properties[property] = value;
-    await assertUnreadableRun({ container, cr, record, run: runCase, link: CASE_LINK, property, value });
+    await assertSkippedNoop({ container, cr, record, run: runCase, link: CASE_LINK, property, value });
   }
 });
 
@@ -421,18 +500,22 @@ test("[C8][4.1] F-1 Case: blank phone, email, state and gender still sync as bef
   assert.equal(Object.hasOwn(put.body, "unreadableValueProperties"), false);
 });
 
-test("[C20][4.6] F-1 a filled hours input that is not a number ends the Case run as an unreadable value, not an unreadable date", async () => {
-  const { container, cr } = setup();
+test("[C20][4.6] F-1 / Q8 a filled hours input that is not a number skips the whole Total Assigned Hours (no partial sum) as an unreadable value, not a date; the rest syncs", async () => {
+  const { cr } = setup();
   const record = linkedCase(cr, { hours_bt_work_schedule_1: "nine-ish", bt_rbt_2_work_schedule: "7" });
-  await assertUnreadableRun({
-    container,
-    cr,
+  const logs = await assertSkippedRun({
     record,
     run: runCase,
-    link: CASE_LINK,
     property: "hours_bt_work_schedule_1",
     value: "nine-ish"
   });
+  const hoursCalls = cr.calls.filter((call) => /\/metadata\/134331$/.test(call.url));
+  assert.deepEqual(hoursCalls, [], "134331 not sent and not cleared");
+  assert.equal(cr.count("PUT /contacts/client/{id}"), 1, "the rest of the record syncs");
+  assert.equal(
+    logs.find((entry) => entry.meta?.property === "hours_bt_work_schedule_1")?.meta?.code,
+    "value_unreadable_skipped"
+  );
 });
 
 // --- the employee workers ---
@@ -454,44 +537,64 @@ const BCBA_BAD = [
   ["gender_new", BAD.gender]
 ];
 
-test("[T4][5.9] F-1 BT/RBT create: a filled phone, email, state or gender that cannot be converted ends as error with no CentralReach write", async () => {
+// Q8-2 a: the primary email is required for an employee create, so a bad one still fails it.
+const CREATE_REQUIRED = new Set(["email", "ucaba_email_address"]);
+const EMPLOYEE_CORE_FIELD = Object.freeze({
+  employee_phone: "phoneCell",
+  state_home: "stateProvince",
+  gender: "gender",
+  gender_new: "gender"
+});
+
+test("[T4][5.9] F-1 / Q8 BT/RBT create: a bad email still ends as error with no CentralReach write; a bad phone, state or gender is skipped and the employee is created", async () => {
   for (const [property, value] of BT_BAD) {
     const { container, cr } = setup();
     const record = stage3Bt({ [property]: value });
-    await assertUnreadableRun({ container, cr, record, run: runBt, link: BT_LINK, property, value });
+    if (CREATE_REQUIRED.has(property)) {
+      await assertUnreadableRun({ container, cr, record, run: runBt, link: BT_LINK, property, value });
+      continue;
+    }
+    await assertSkippedRun({ record, run: runBt, property, value });
+    const [post] = cr.calls.filter((call) => call.name === "POST /contacts/employee");
+    assert.equal(post.body[EMPLOYEE_CORE_FIELD[property]], null, property);
   }
 });
 
-test("[T4][5.9] F-1 BT/RBT update: a filled phone, email, state or gender that cannot be converted ends as error and leaves the link record as it was", async () => {
+test("[T4][5.9] F-1 / Q8 BT/RBT update: a filled phone, email, state or gender that cannot be converted is skipped: nothing else changed, so no CentralReach write and the link record stays as it was", async () => {
   for (const [property, value] of BT_BAD) {
     const { container, cr } = setup();
     const record = linkedBt(cr, { employee_phone: "2125550103", state_home: "CO", gender: "female" });
     assert.equal((await runBt(record)).status, "success", `${property}: first run syncs`);
     record.properties[property] = value;
-    await assertUnreadableRun({ container, cr, record, run: runBt, link: BT_LINK, property, value });
+    await assertSkippedNoop({ container, cr, record, run: runBt, link: BT_LINK, property, value });
   }
 });
 
-test("[B7][5.2] F-1 BCBA create: a filled phone, email, personal email, state or gender that cannot be converted ends as error with no CentralReach write", async () => {
+test("[B7][5.2] F-1 / Q8 BCBA create: a bad ucaba_email_address with `email` blank still ends as error with no CentralReach write (Zeke 12/14: with `email` filled it is created from `email`); a bad phone, personal email, state or gender is skipped and the employee is created", async () => {
   for (const [property, value] of BCBA_BAD) {
     const { container, cr } = setup();
     const record = stage3Bcba({
       employee_id: "",
-      email: "pat@uca.example",
+      email: property === "ucaba_email_address" ? "" : "pat@uca.example",
       ucaba_email_address: "pat@uca.example",
       [property]: value
     });
-    await assertUnreadableRun({ container, cr, record, run: runBcba, link: BCBA_LINK, property, value });
+    if (CREATE_REQUIRED.has(property)) {
+      await assertUnreadableRun({ container, cr, record, run: runBcba, link: BCBA_LINK, property, value });
+      continue;
+    }
+    await assertSkippedRun({ record, run: runBcba, property, value });
+    assert.equal(JSON.stringify(cr.calls).includes(value), false, `${property}: never sent`);
   }
 });
 
-test("[B7][5.2] F-1 BCBA update: a filled phone, email, personal email, state or gender that cannot be converted ends as error and leaves the link record as it was", async () => {
+test("[B7][5.2] F-1 / Q8 BCBA update: a filled phone, email, personal email, state or gender that cannot be converted is skipped: nothing else changed, so no CentralReach write and the link record stays as it was", async () => {
   for (const [property, value] of BCBA_BAD) {
     const { container, cr } = setup();
     const record = linkedBcba(cr, { employee_phone: "2125550104", state_home: "NY", gender_new: "Male" });
     assert.equal((await runBcba(record)).status, "success", `${property}: first run syncs`);
     record.properties[property] = value;
-    await assertUnreadableRun({ container, cr, record, run: runBcba, link: BCBA_LINK, property, value });
+    await assertSkippedNoop({ container, cr, record, run: runBcba, link: BCBA_LINK, property, value });
   }
 });
 

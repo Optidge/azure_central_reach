@@ -1,0 +1,53 @@
+{
+  "round": 8,
+  "set": "COW",
+  "state": "Colorado",
+  "createdBy": "webhook",
+  "pattern": "B",
+  "btType": "BT",
+  "bt2Pushed": true,
+  "createdAt": "2026-11-25T22:26:11.411Z",
+  "workdayLater": {
+    "bcba": "3916582",
+    "bt1": "5729364"
+  },
+  "ids": {
+    "guardianContact": "265589176348",
+    "bcbaContact": "265601569614",
+    "bcba": "67383834214",
+    "bcba2": "67393683742",
+    "bt1Contact": "265591057268",
+    "bt1": "67393595728",
+    "bt2Contact": "265587890103",
+    "bt2": "67380033708",
+    "deal": "68724886089"
+  },
+  "credentialOptions": {
+    "ny_insurance_labels": [],
+    "co_insurance_labels": [],
+    "nj_insurance_labels": []
+  },
+  "report": {
+    "bcba": {
+      "coordinator": {
+        "status": "ready",
+        "testNames": false,
+        "emailHash": null
+      }
+    },
+    "bt1": {
+      "activeCasesCount": null
+    },
+    "bt2": {
+      "activeCasesCount": null
+    },
+    "deal": {
+      "coordinator": {
+        "status": "blank",
+        "testNames": false,
+        "emailHash": null
+      }
+    }
+  },
+  "readBackAt": "2026-11-25T22:30:40.683Z"
+}

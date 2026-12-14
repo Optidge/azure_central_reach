@@ -1343,3 +1343,434 @@ So the journal is a HubSpot-side efficiency and reliability option, not a fix fo
 5. The 3-day history cannot replace the daily sweep (every linked record, changed or not), and a gap longer than 3 days needs the poller or a snapshot to catch up.
 6. Cost and effort against the saving: the poller is about 3 searches an hour.
 
+
+## Eighth set (2026-11-25), tracker walk batch 1
+
+The orchestrator put the eight Batch 1 questions of `QUESTIONS-FOR-ZEKE-2026-11-25.md` to Zeke. His words are quoted exactly (typos kept). **Each "Orchestrator's reading" and "Sends" line is the orchestrator's, not his words.** Nothing was built, committed or written to HubSpot, CentralReach or Azure for this set.
+
+His answers:
+- "1 yes"
+- "2 yes"
+- "3. keep https://docs.google.com/spreadsheets/d/19z3vue0JSkE0QlBO34_83EirCok4q65i?rtpof=true&usp=drive_fs"
+- "5. If there cannot be a matched contact form for the state and employee type, use the admin form as a fallback default."
+- "For the rest of the batch 1 questions, yes to all."
+
+| # | Item | Zeke | Orchestrator's reading | Sends to the builder or the guide text |
+|---|---|---|---|---|
+| 1 | O-21 | "1 yes" | No separate Contact workflow; Guardian fields stay Case sync properties. | Nothing to build. The ledger lines marked "[pending Zeke: Contact workflow confirmation]" can lose the marker; GS-1 still proves the inferred Case-path point. |
+| 2 | NL-g | "2 yes" | The test latitude/longitude stay on test client 5384589. | Nothing. Retest baselines keep them. |
+| 3 | O-20 | "3. keep" plus the spreadsheet link | Keep sending BT/RBT `home_apt` as address line 2. The linked file is "United Care ABA - Client Metadata Flow - HubSpot to Central Reach.xlsx", whose Mailing Address row reads "case-street address + home apt # + City + State + postal code". | No code change. **Guide note owed**, not yet drafted in `GUIDE-INSERT-DRAFT-PRODUCTION-GATING-2026-11-23.md`. |
+| 4 | GT-138702 | "For the rest of the batch 1 questions, yes to all." | Keep sending the Case link to field 138702. | No code change. **Guide note owed**, not yet drafted. |
+| 5 | R-10 | "5. If there cannot be a matched contact form for the state and employee type, use the admin form as a fallback default." | **A new rule that changes the build.** Today `src/lib/centralReachClient.mjs:30-59` gives a BT/RBT "RBT CO" when work states hold Colorado and not New York, otherwise "Behavior Technician NY" (so New Jersey-only and no-state BT/RBTs get the NY form), a BCBA "Admin", and an unknown employee type no form. His rule makes "Admin" the fallback wherever no form matches the state and employee type. | **OPEN.** The exact cases (New Jersey only, Colorado + New Jersey, no work state, BT versus RBT in Colorado) are being confirmed with him. Work for the fresh builder chat, before the sandbox deploy, with its tests and an update to guide insert N-12. No code changed here. |
+| 6 | Labels | "For the rest of the batch 1 questions, yes to all." | Keep labels All Clients / All Employees / Clinical and the label removals. | No code change. Guide text **already drafted** as insert N-19 (the removal rule, which also states the three base labels are always sent). |
+| 7 | X-7 | "For the rest of the batch 1 questions, yes to all." | Accepted: a CentralReach edit made in the ~10 s between our read and update is overwritten. | Nothing. |
+| 8 | O-69 | "For the rest of the batch 1 questions, yes to all." | Send "Not sure", "unknown" and "NKA" as typed. | Nothing; the item stays in Phase two. |
+
+Guide notes: O-20 and GT-138702 are not yet drafted (owed); the labels note is already drafted (N-19); the R-10 note (N-12) is drafted but must change once the fallback rule is confirmed.
+
+
+## Eighth set, batch 2 (2026-11-25), tracker walk batch 2, plus one amendment to batch 1
+
+Zeke's second message of 2026-11-25, verbatim (typos and spacing kept):
+
+> Question 3.
+>
+> Question 5  Just leave the code for the form in its current state for now.
+>
+> Batch 2: phase one rules, accept as built.
+>
+> 11 I created a care coordinator field in the metadata. Please fetch the field ID so you can map to it.
+>
+> 12 no, please resolve this so our labels are added correctly.
+>
+> 13 No
+> 14 Yes
+>
+> 15 Yes
+> 17 Yes, none
+>
+> For the remainder, yes.
+
+**Each "Orchestrator's reading" and "Sends" line is the orchestrator's, not his words.** Nothing was built, committed or written to HubSpot, CentralReach or Azure for this set.
+
+**Amendment to batch 1, question 5 (R-10).** "Just leave the code for the form in its current state for now." The contact form code (`src/lib/centralReachClient.mjs:30-59`) stays as built. His earlier sentence ("If there cannot be a matched contact form for the state and employee type, use the admin form as a fallback default.") is a stated rule that is **not built now**; it is recorded for a revisit after cutover. This replaces the "new rule that changes the build" reading above. Guide insert N-12 stays as drafted.
+
+**"Question 3."** Stated alone. Orchestrator's reading: a pointer to his batch 1 answer 3 (keep `home_apt` as address line 2, with the spreadsheet link); nothing new. Not asked back.
+
+| # | Item | Zeke | Orchestrator's reading | Sends to the builder or the guide text |
+|---|---|---|---|---|
+| 5 | R-10 | "Question 5  Just leave the code for the form in its current state for now." | Code stays as built; the admin-form fallback rule is not applied for now. | No builder work, no longer blocks the sandbox deploy, no longer needs Zeke. Moved to "After cutover" as a revisit with both quotes. Guide insert N-12 stays as drafted. |
+| 9 | O-67 | "Batch 2: phase one rules, accept as built." and "For the remainder, yes." | Send service address line 1 as built; cleanup rules at phase two. | Nothing; stays in Phase two. |
+| 10 | O-68 | same | Send the physician name as stored; decide at phase two. | Nothing; stays in Phase two. |
+| 11 | O-17 | "11 I created a care coordinator field in the metadata. Please fetch the field ID so you can map to it." | He created a Care Coordinator field in CentralReach metadata. The "leave unsent" recommendation is withdrawn. | **Builder work** once the field ID (being fetched by another worker) and the HubSpot source are confirmed: map the BCBA Care Coordinator to the new field, with tests and a guide note. Field ID pending. |
+| 12 | R-6 | "12 no, please resolve this so our labels are added correctly." | The risk is NOT accepted. He wants fixed the case where a label staff add within about 150 s of an integration label write may be undone. | **Builder work, blocker for phase one cutover.** An analysis worker is producing fix options; the builder implements the chosen one. |
+| 13 | H-Q6 / TRG-323 | "13 No" | The daily sweep does not skip records in error; error records stay in the sweep. | Nothing to change in the plan as built. P-1b (item 20, the sweep retry cap) is unblocked; TRG-323 becomes a plain test line. |
+| 14 | WD-RANGE | "14 Yes" | At clean-up, rewrite the test employees' External System IDs in CentralReach to a non-7-digit value. | Run sheet S13 carries the step (a test-record write approved at S13). WD-RANGE closed. |
+| 15 | PT-32 | "15 Yes" | Close "save trigger lists in the repo" per decision 51. | Nothing. The tracker item had already been closed by the review; the answer is recorded. |
+| 16 | AR-10-11 | "17 Yes, none" | He typed 17; question 17 (PT-42, production on the same Function App) had not been asked yet. Read as question 16: no extra live legs for X07a-10 and CASE-162; offline tests cover both. **The reading is being confirmed with him.** | Nothing; AR-10-11 closed on this reading. |
+| 9-16 rest | | "For the remainder, yes." | Covers 9 and 10 (and 15, 14) as recommended. | |
+
+Guide notes: unchanged from the first part of this set, except that the R-10 note (N-12) no longer changes; a note for O-17 is owed once the field is mapped.
+
+
+## Eighth set, batch 3 (2026-11-25), tracker walk batch 3
+
+Zeke's third message of 2026-11-25. First, terminal output he pasted from the read-only script `scripts/sandbox/find-cr-new-metadata-fields.mjs` (2 CentralReach calls):
+
+```
+Name holds "coordinator" (2):
+  138851 | Care Coordinator | type: input | contact type: Client
+  140495 | Care Coordinator | type: input | contact type: Employee
+```
+
+His words, verbatim (his formatting kept):
+
+> question 11
+> ### Case — Record owner coordinator export v2
+> | Field | Internal property name |
+> |---|---|
+> | Care Coordinator - First Name | `care_coordinator_first_name` |
+> | Care Coordinator - Last Name | `care_coordinator_last_name` |
+> | Care Coordinator - Email | `care_coordinator_email` |
+>
+> ### BCBA —
+> | Field | Internal property name |
+> |---|---|
+> | Care Coordinator - First Name | `care_coordinator_first_name` |
+> | Care Coordinator - Last Name | `care_coordinator_last_name` |
+> | Care Coordinator - Email | `care_coordinator_email` |
+>
+> Anything that needs to be moved over into production will be deployed from the HubSpot sandbox. Pause here. We don't need to build or test anything in the HubSpot production until the full end-to-end test in the sandbox is completed.
+>
+> 21. Zeke's Optidge address for now
+>
+> 23. Use the per-state label fields: ny_insurance_labels (MCD FFS-NY, Aetna-NY, Cigna-NY, Carelon-NY), nj_insurance_labels, co_insurance_labels. A live workflow keeps them in step with the payor statuses. Don't use credentialed_insurances__ny (1 BCBA filled). This also answers the three TBD rows and the "not built for NY" note:  NY is built.
+>
+> BCBA Credentialing - Payor Credentialed -> Insurance Labels (NY/NJ/CO) - workflow is turned on in sandbox to test
+>
+> 24. This workflow - ZZ TEST COPY (delete later) - BT/RBT - Start Date 1 Compliance (CR Review, EVV, E-Verify) - [Custom Code] - its' turned on
+>
+> care coordinator field is attached as context in the chat.
+
+**Each "Orchestrator's reading" and "Sends" line is the orchestrator's, not his words.** Nothing was built, committed or written to HubSpot, CentralReach or Azure for this set.
+
+| # | Item | Zeke | Orchestrator's reading | Sends to the builder or the guide text |
+|---|---|---|---|---|
+| 11 | O-17 | "question 11" plus the property tables; the pasted output | The CentralReach Employee metadata field "Care Coordinator" is **140495** (new; the saved catalog had only 138851 on the Client). The HubSpot source on the BCBA is `care_coordinator_first_name`, `care_coordinator_last_name`, `care_coordinator_email`. | **Builder work:** map the BCBA Care Coordinator to 140495, with tests and a guide note. **Pending** (another worker is verifying): the exact value format, and whether the email is sent anywhere. Unblocks the 4 BLOCKED "Care Coordinator target" ledger lines once built (ledger not edited). |
+| 17 | PT-42 | "Pause here..." | **Not answered.** Production set-up is deferred by Zeke until the sandbox end-to-end test is complete; everything for production is deployed from the sandbox. | Kept open; not to be asked again before then. |
+| 18 | PW-FILTER | same | Not answered; deferred as above. | Kept open. |
+| 19 | PD1 | same | Not answered; deferred as above. | Kept open. |
+| 20 | P-5 | none | Not answered. | Still open. |
+| 21 | PT-43 | "21. Zeke's Optidge address for now" | Dead-letter and poller-failure alert emails go to Zeke's own address for now. Production receivers are still to be set at cutover. | The email-receiver half of P-11 is settled for the sandbox test. Otherwise nothing to build. |
+| 22 | P-11 | none | Not answered (label removal on test record 5385357). | Still open; only the email-receiver half is settled. |
+| 23 | P-8 | "23. Use the per-state label fields: ..." and "BCBA Credentialing - Payor Credentialed -> Insurance Labels (NY/NJ/CO) - workflow is turned on in sandbox to test" | The payor-status workflow is ON in the sandbox. Insurance labels come from `ny_insurance_labels`, `nj_insurance_labels`, `co_insurance_labels`; `credentialed_insurances__ny` is not used. NY is built. | **Pending** (another worker is verifying): whether the code already reads all three fields, and what this does to B38 and LBL-082. B38 is not closed. |
+| 24 | P-10 | "24. This workflow - ZZ TEST COPY (delete later) - BT/RBT - Start Date 1 Compliance (CR Review, EVV, E-Verify) - [Custom Code] - its' turned on" | The sandbox workflow is ON. The start-date property name is still not stated. | That half stays open. |
+| R-6 | R-6 | (batch 2) | Analysis in `r6-label-read-lag-options-2026-11-25.md`: the fix depends on a ~20-call live test on a test record with hand-added labels. | Awaiting Zeke's go-ahead to prepare it. |
+
+Still unconfirmed: "17 Yes, none" (batch 2) read as question 16.
+
+Tracker: 114 items open before and after; nothing closed.
+
+
+## Eighth set, batch 3 follow-up (2026-11-25), two further messages
+
+Zeke's two further messages of 2026-11-25, verbatim.
+
+Message A:
+
+> Why do I need to do this by hand? Do you not have the ability to add and remove the labels and test this with a background worker?
+
+Message B:
+
+> How I've taken your answers: 
+>
+> #11 Insert the care coordinator's first name, last name, and email into the metadata field. Separate each with a line. 
+> First Name 
+> Last Name 
+> email
+>
+> Question 20 yes create this in the sandbox with a script please
+>
+> A worker here can't call CentralReach at al - please give me the scripts to ru and I'll paste the output 
+>
+> So the test splits into two parts: - let's proced with this
+
+**Each "Orchestrator's reading" line is the orchestrator's, not his words.** Nothing was built, committed or written to HubSpot, CentralReach or Azure for this set.
+
+| # | Item | Zeke | Orchestrator's reading | Sends to the builder or the guide text |
+|---|---|---|---|---|
+| 11 | O-17 | "#11 Insert the care coordinator's first name, last name, and email into the metadata field. Separate each with a line." | The BCBA Care Coordinator value written to CentralReach Employee field 140495 is three lines: first name, last name, email, each on its own line, from `care_coordinator_first_name`, `care_coordinator_last_name`, `care_coordinator_email`. This settles the format, and that the email is sent, for the BCBA. | **Builder work** with tests; **guide note owed.** Unsettled and being put to him: whether the Case field 138851 changes to the same three lines or stays as built; how a blank part is handled. |
+| 20 | P-5 / TRG-084 | "Question 20 yes create this in the sandbox with a script please" | Yes: the creates workflow is built in the sandbox by a script that Zeke runs (being written; the workflow is created OFF). P-5 no longer needs his decision. | P-5 stays open until the workflow exists and its one test (TRG-084) passes. |
+| 12 | R-6 | Message A, and "the test splits into two parts: - let's proced with this" | He approved the two-part label timing test: a scripted part plus one hand click on the CentralReach screen. He runs the script and pastes the output. | The script is being written. The fix is chosen from the result. |
+| rule | all CentralReach calls | "A worker here can't call CentralReach at al - please give me the scripts to ru and I'll paste the output" | Standing working rule restated: CentralReach scripts are given to him to run; he pastes the output. | Nothing to build. |
+| 22 | P-11 | none | Still not answered (label removal on test record 5385357 on the screen). | Still open. |
+
+Still unconfirmed: "17 Yes, none" (batch 2) read as question 16.
+
+Tracker: 114 items open before and after; nothing closed. O-17, P-5, R-6 and P-11 updated; P-5 no longer needs a Zeke decision.
+
+### Eighth set, question 11 follow-up (2026-11-25)
+
+Zeke, verbatim:
+
+> Question 11 
+>
+> 11.a - Change it 
+>
+> 11b. Yes, skip it
+
+The questions put to him: 11a "The Case already sends its Care Coordinator to Client field 138851 as a name only. Change the Case to the same three lines, or leave it as built?"; 11b "If one of the three is blank, skip that line rather than leave an empty line?"
+
+| # | Item | Zeke | Orchestrator's reading (not his words) | Sends to the builder or the guide text |
+|---|---|---|---|---|
+| 11a | O-17, Case field 138851 | "11.a - Change it" | The Case Care Coordinator written to Client field 138851 changes from a name only to the same three lines as the BCBA field 140495: first name, last name, email, each on its own line. | **Builder work** with tests; expected values for 138851 in the test matrix and run sheet change; **guide note owed** for both fields. |
+| 11b | O-17, both fields | "11b. Yes, skip it" | A blank part is left out: no empty line. All three blank follows the existing blank rule for the field. | Builder work, same pass. |
+
+Nothing was built, committed or written to HubSpot, CentralReach or Azure for this set. The tracker update for O-17 rides with the next tracker batch.
+
+### Eighth set, questions A, B and the sandbox cutover date (2026-11-25)
+
+Zeke, verbatim (with a screenshot of the CentralReach label group "Funding Source": Aetna NY, Anthem BCBS, Carelon, Cigna Colorado, Cigna NY, GHI, Medicaid Colorado, Medicaid NJ, Medicaid NY, Payment Plan, UHC):
+
+> Three question
+>
+> A. Yes
+> B. Confirmed The labels are attached in the screen shot in central reach
+>
+> map to the Aetna and Cigna labels 
+>
+> Workflows 
+> Day of sandbox deploy. Keep cutover day itself as counting.
+
+The questions put to him: A "Write the BCBA Care Coordinator only when `coordinator_export_status` is `ready`, the same gate as the Case?"; B the option-to-label table (Aetna-NY / Aetna-CO to Aetna 1107649; Cigna-NY / Cigna-CO to Cigna 1107650; Carelon-NY / Carelon-CO to Carelon 1132654; MCD-CO to CO Medicaid 1107651; MCD-NJ and Horizon-NJ to no label) and whether the production-only New Jersey `Aetna` / `Cigna` options map to the Aetna and Cigna labels; the sandbox cutover date and whether the cutover day counts.
+
+| # | Item | Zeke | Orchestrator's reading (not his words) | Sends to the builder or the guide text |
+|---|---|---|---|---|
+| A | O-17 | "A. Yes" | The BCBA Care Coordinator is written to 140495 only when `coordinator_export_status` is `ready`, as on the Case. | Builder work with the three-line format. |
+| B | B38 / BL6 | "B. Confirmed The labels are attached in the screen shot in central reach" and "map to the Aetna and Cigna labels" | The table is confirmed, and the New Jersey `Aetna` / `Cigna` options map to the Aetna and Cigna labels. **Conflict to settle before any build:** the table's labels are in the CentralReach group "New Employee On-boarding" (Aetna 1107649, Cigna 1107650, Carelon 1132654; NY Medicaid 1107647 and CO Medicaid 1107651 under "Billing Hold Medicaid affiliation"), the group the BCBA code already uses. His screenshot shows the group "Funding Source" (Aetna NY 1082497, Cigna NY 1082498, Cigna Colorado 1124249, Carelon 1107648, Medicaid NJ 1124247, Medicaid Colorado 1124248, Medicaid NY 1052532), which the guide (L387) uses for the Case's payor labels. Which group the BCBA gets is being put to him. | No build until he names the group. |
+| date | P-5 / TRG-084 | "Day of sandbox deploy. Keep cutover day itself as counting." | The sandbox cutover date is the day of the sandbox deploy. "Counting" is read as: records created on the cutover day are enrolled. The script today enrols only records created after the end of that day; the reading is being confirmed with him before the script changes. | Script change if confirmed. |
+
+Nothing was built, committed or written to HubSpot, CentralReach or Azure for this set.
+
+### Eighth set, promote workflows state (2026-11-25)
+
+Preflight of `scripts/sandbox/create-creates-workflow.mjs` (run by Zeke, read-only, 28 HubSpot calls) showed the three sandbox workflows "CR promote after create - Case / BCBA / BT/RBT" (1935391552, 1935383679, 1935391616) as `isEnabled true`, enrolment `EVENT_BASED`, re-enrolment off. The hand-off file recorded them as built OFF with list enrolment.
+
+Asked: "Did you turn the three promote workflows on in the sandbox on purpose?" Zeke, verbatim:
+
+> Yes, on purpose
+
+Orchestrator's reading (not his words): the promote workflows are ON and event-triggered in the sandbox by his choice. The hand-off line "Built in the sandbox by the builder, OFF, list-enrolment" is out of date. Owed: the event each one fires on (not readable from the preflight summary), and a check of every test-plan row that assumes they are off (gate rows needing "linked, creates ticked, updates blank"; timing row BR4-P).
+
+### Eighth set, label read-lag fix chosen (R-6) (2026-11-25)
+
+Zeke, verbatim, replying to the "Label test" paragraph (which said the fix depends on whether a fresh read of labels is possible):
+
+> Do a fresh read of the labels, then, please.
+
+Earlier the same day, on the same item: "For the label test - I need to you tfive me the exact solutino and let's finish this please."
+
+Orchestrator's reading (not his words): he chose fix Option 1 of `r6-label-read-lag-options-2026-11-25.md`: the integration reads the contact's labels fresh (a cache-bypassing read) immediately before every label POST, so a label staff just added or removed is kept. **Builder work.** Not yet proven: that CentralReach honours a cache-bypassing read. The proof is the scripted part of `scripts/sandbox/test-cr-label-read-lag.mjs` (no clicks) plus one hand-added label, both run as steps of the retest run sheet rather than as a separate session. If the proof fails, the fix does not hold and the item returns to him with Option 2 or 3.
+
+**Update (later 2026-11-25): label test result and pause.** Facts from Zeke's terminal:
+
+- Part 1 (API write of label School 1052688 on test employee 5338681): 10 CentralReach calls, 7.9 s. A plain read showed the change at +3.2 s, a no-cache-headers read at +3.3 s, a query-parameter read at +3.4 s. The lag was NOT reproduced for an API write. Restore confirmed.
+- Zeke then said, verbatim: "Pause on the label testing please".
+- Part 2 (hand-add of Clinic 1052655 on the CentralReach screen) was started, but no Enter was pressed within the 5-minute wait. The script re-posted the original four labels and stopped: 5 CentralReach calls, 542.4 s. Verdict: INCONCLUSIVE, the test did not reach its reads. No label was changed by hand. The final list was confirmed equal to the resting four [1052618 All Employees, 1052630 Behavior Technician NY, 1052643 Clinical, 1132655 NY Employee].
+- CentralReach calls today total 17 (2 field lookup + 10 + 5).
+
+Orchestrator's reading (not his words): the R-6 screen-edit case is still untested; label testing is paused on his word; the fix he chose ("Do a fresh read of the labels, then, please.", a fresh read of labels immediately before every label write) still stands as the builder item. Part 2 runs only if he resumes label testing.
+
+### Eighth set, guide write authorised (2026-11-25)
+
+Zeke, verbatim: "Also, please update the Google Drive doc with the background worker with our most recent updates from this week. I thought that's what we did in the Google Drive doc in the previous chat." He was offered a preview-then-approve step, or "If you'd rather skip the preview and have it written as soon as it's ready, say so". His answer, verbatim:
+
+> have it written as soon as it's ready
+
+Orchestrator's reading (not his words): the guide update in `GUIDE-UPDATE-PREVIEW-2026-11-25.md` (Batches 1 to 4, settled items only) is written to the Google Doc without a separate approval of the text. Still in force: insert-only, Docs connector only, the revision re-read immediately before the write, unsettled items left out. This word covers this one update, not later guide edits.
+
+### Eighth set, BCBA label group settled and the 1 PM switch (2026-11-25)
+
+Zeke, verbatim (after pasting the guide's 11/20 note "No payor tags in CentralReach for now. Do not send the client funding-source labels in [G07C]. BCBA credential labels in section 8 were not named in this note."):
+
+> So apperas not funding source / no payor tags. So it apperas these would bee dto be for Group "New Employee On-boarding" (my table)
+>
+> Still open 
+> C 1 PM switch to Staffed 97153: keep as is. It runs at 1 PM Eastern and it applies to every case. The integration does not rebuild that schedule. - (this is on the google drive doc)
+>
+> For any more open items, please always, always reference the direct Google Drive doc via the Google Drive connector, as well as the read-only HubSpot production portal, CentralReach, and Sandbox, please.
+
+Checked against the live guide (modified 2026-11-24T15:58:28Z), production and sandbox option lists: `label-group-and-1pm-verification-2026-11-25.md`.
+
+| Item | Orchestrator's reading (not his words) | Sends to |
+|---|---|---|
+| B38 / BL6 | BCBA credential labels use the group "New Employee On-boarding" (stateless). Mapping: Aetna-NY, Aetna-CO, NJ `Aetna` to Aetna 1107649; Cigna-NY, Cigna-CO, NJ `Cigna` to Cigna 1107650; Carelon-NY, Carelon-CO to Carelon 1132654; MCD FFS-NY to NY Medicaid 1107647 (built); MCD-CO to CO Medicaid 1107651; MCD-NJ and Horizon-NJ to no label. Sources `ny_insurance_labels`, `nj_insurance_labels`, `co_insurance_labels`. NJ `Aetna` / `Cigna` exist in production only, so they are proven offline unless added to the sandbox. | **Builder work** (BL6); guide note in the 11/25 update. |
+| [G07C] | The Case funding-source labels stay unsent (11/20 note); the code already sends none (`src/mappings/client/buildClientMetadata.mjs:537-562`). | Guide pointer note only. |
+| P-10 | The integration only consumes the `staffing_status` change; it does not test HubSpot's 1 PM schedule. The four blocked lines become runnable by setting `staffing_status` to "Staffed 97153" by hand on the CO and NJ test Cases (poller leg, then webhook leg) and checking client label Staffed 97153 (1156746). The Eastern-time half of TRG-274 is HubSpot's and is listed as an exception. Hand-set step still to be confirmed by him. | Run sheet and ledger. |
+
+### Eighth set, label testing paused (2026-11-25)
+
+Zeke, verbatim: "Pause on the label testing please"
+
+Orchestrator's reading (not his words): part 2 of the R-6 label timing test (one hand-added label on test employee 5338681) is not to be run or raised again until he says resume. State at the pause: part 1 ran (10 CentralReach calls, record restored and confirmed); the chosen fix (fresh read of labels before every label write) stays recorded as his decision and stays unproven for a screen edit. No label test script is running.
+
+### Eighth set, afternoon answers and batch 4 verification (2026-11-25)
+
+**A. Zeke's answers (verbatim).** Earlier the same day, in reply to "Start the fresh builder chat now?": "Yes, start builder". Then:
+- "Yes to cutover day."
+- "Tell me exactly what I need to do to test 1 pm sit. Give me the links that I need to hand-set the staffing status on."
+- "Yes, add Aetna and Cigna to the NJ_insurance_labels in the sandbox."
+- "What labels do I remove on the test record for question 22?"
+- "What event the three promote workflows trigger on (they are on, event-based). Where these built by our scripts?"
+
+**Orchestrator's reading (not his words):**
+1. **Cutover day.** Records created ON the cutover day are enrolled by the creates workflows. `scripts/sandbox/create-creates-workflow.mjs` was changed to match: `--cutover-date` is now the first enrolled day; the filter is "after the end of the day before", America/New_York; dry run checked. The preflight now also prints the event type of each event-based promote workflow.
+2. **Hand-set 1 PM test step (P-10).** He asked how to do it, which the orchestrator reads as yes (not an explicit yes). In retest stage S4, on the CO test Case (round 2, HubSpot deal 68589573817) and the NJ test Case (round 3, created at the sandbox record refresh), set `staffing_status` from "97151 Services" to "Staffed 97153". Expect CentralReach label Staffed 97153 (1156746) on and 1156743 off. The Eastern-time schedule half of TRG-274 is an exception: the 1 PM workflow itself is not rebuilt or tested by the integration.
+3. **NJ options.** Zeke adds the options `Aetna` and `Cigna` to the sandbox BCBA property `nj_insurance_labels` by hand (the HubSpot connector here cannot add options to an existing property). Tracker item NJ-OPTIONS.
+4. **Question 22 (P-11).** He asked which labels; the answer given: all labels on test employee 5385357, noted or screenshotted first, restored by hand as soon as "Retries used up" shows and before the next poll. Read as accepting the record-isolated method; not an explicit yes.
+5. **Promote workflows.** Built on the HubSpot screen by the previous build chat's agent on 2026-11-24, not by a repo script (`PROMOTE-WORKFLOW-PROMPT-2026-11-24.md`, "Built" section, says OFF with list enrolment; the 2026-11-25 preflight showed ON and EVENT_BASED; Zeke: on purpose). The exact event is still unread; the next preflight run prints it.
+6. **Builder chat.** "Architecture Build 3" started 2026-11-25 on his word; its notes are `build-chat-3-*.md` in this folder.
+
+**B. Batch 4 verification (questions 25 to 36).** Source: `batch4-verification-2026-11-25.md` (live guide read through the Drive connector, production read-only, sandbox, cached CentralReach evidence, code). Settled without asking Zeke:
+- **32 OI-4:** the build already calls only HubSpot v3/v4; the guide's date is September 2027 (tracker's "March 2027" corrected). Closed.
+- **33 R-41 group (R-41, R-4, R-17, R-27, OI-1.11):** existing records are phase two in the guide (11/23 and 11/24 Zeke notes); R-41 is Zeke's own 11/24 rule. Closed for phase one.
+- **34 PT-55 / PT-56:** PT-55 pinned by a test; PT-56 covered by the trace (192 rows, DIFF-U 0). Closed.
+- **35 GD-LEFT:** the guide's own "latest explicit decision" rule covers the left-over lines. No inserts. Closed.
+- Question 28 (B38) was already settled (see above).
+
+Still to put to Zeke with recommendations (NOT closed): 25 NL-f (recommend A: read-only script for one pay type and pay code name, test on 5338681), 26 NL-d (ask Danny whether United Care keeps SSNs in CentralReach; yes), 27 SG-5 (send CentralReach support O-75 question 3 now; fold into 26), 29 LG-UC (chase the 11/18 message and G10B item 8; retire CLB-050), 30 O-29 (staff edit mapped fields in HubSpot; yes), 31 O-61 (JSON-line logging after phase one), 36 PT-09 (recommend skipping).
+
+**C. Care Coordinator spec updated** (`batch3-verification-2026-11-25.md`, section A4: three lines first name / last name / email, both the Case 138851 and the BCBA 140495, blank part skipped, written only when `coordinator_export_status` is `ready`). Open points: **CC-1** CentralReach may drop line breaks in an `input` field (settle at the retest by GET plus one screen look); **CC-2** the `no_owner` clear is built but still "Proposed" in the guide (Zeke's decision); **CC-3** the current name and email of the sandbox test coordinator (one sandbox read).
+
+### Eighth set, builder questions and build complete (2026-11-25)
+
+**A. Zeke's words (verbatim, 2026-11-25).**
+- "Aetna and Cigna added on the New Jersey insurance labels."
+- On the builder's three questions: "1. Recommendation: keep." / "2. Clear (built)" / "3. Hash: a small script change, and no address in the repo."
+
+**Orchestrator's reading (not his words):**
+1. **Question 1.** Keep the third sweep retry exemption `CR_LABEL_POST_UNCONFIRMED` as built. Cost until item 21 (label-only retry) is built: up to about 210 CentralReach calls a day for a stuck Case.
+2. **Question 2 (CC-2).** The `no_owner` clear of the Care Coordinator value stays as built. CC-2 is closed; the guide still carries it as "Proposed" until a guide note says otherwise.
+3. **Question 3.** The test coordinator's email is stored as a hash in the round file, not the address; the builder chat is making that script change.
+4. **NJ-OPTIONS.** Zeke added the sandbox options `Aetna` and `Cigna` to `nj_insurance_labels` by hand. The testing chat has not re-read the property to confirm.
+
+**B. State of the build ("Architecture Build 3", complete).** All four items (item 20, SG-1 and SG-2 with the README name, Care Coordinator on both fields, BL6 labels, fresh label read for R-6) were built and independently reviewed. 1,483 offline tests pass on the testing chat's own run. Nothing is committed (HEAD `fcb300e`) or deployed. Handover: `build-chat-3-handover-2026-11-25.md`. Decision numbers 70 and up are owed in BUILD-PLAN with the commit.
+- **R-6:** the fix is built and reviewed; the screen-edit case is unproven and label testing is paused.
+- **BL6 (B38):** four label IDs are now managed. Before cutover, compare the CentralReach holders of labels 1107649, 1107650, 1132654 and 1107651 with the HubSpot ticks (as was done for 1107647); a hand-added label without the matching HubSpot option is removed on the next label sync. The BCBA webhook workflow must also trigger on `co_insurance_labels` and `nj_insurance_labels`.
+- **O-17:** CC-1 (line breaks in the CentralReach input fields) and CC-3 (the test coordinator's current name and email) stay open.
+
+**C. Creates workflow (P-5).** The preflight passed on 2026-11-25 with `--cutover-date 2026-11-26` (28 HubSpot calls). `--write` is still owed by Zeke. The preflight could not name the promote workflows' event (the API shows EVENT_BASED with no event detail); Zeke is to read the event on the HubSpot screen (PROMOTE-ON).
+
+### Eighth set, batch 4 and 5 answers and the end-to-end rule (2026-11-25)
+
+**A. Zeke's words (verbatim, 2026-11-25).**
+
+Message 1 (he interrupted it himself, then asked to pause):
+- "Pay types \nRun a read-only CentralReach script over 10 employees you name (names of pay types only), then a 16-call test on test employee 5338681?" (he quoted the question and gave no answer)
+- "26 \nUnless SSN is marked as a field that we are mapping in google drive don't include it."
+- "30" (no answer given)
+- "31. Please log"
+- "for the rest yes to all"
+- "For The creates-workflow --write run\nGive me the script to run here, and I'll give you the terminal output."
+- "Two small questions from the test plan:\nYes Danny - he's in the sandbox"
+- "2. leave them they're test records it's fine"
+- "We need to pause here - please restate to me your understanding of the requirements of the full end-to-end test."
+
+Message 2:
+- "1. I expect every line that can run in the sandbox to be run live, with exceptions only where it is physically impossible."
+- "2. Whether the 45 cells that lean on the 11/23 old-build runs must be re-run on the new build. - what do you recommend?"
+- "3. Whether the label test on a CentralReach screen edit (paused) is part of this gate. -" (no answer)
+- "We need to get done the outstanding items so we can do this full end-to-end test in sandbox and then do the first cutover to production. Do this: split out the work, run background workers, and get this ready to do the full end-to-end test. Then we will do the full end-to-end test with an orchestrator chat, testers, and then the reviewers of the testers. If you have any other clarifying questions here, please tell me."
+
+**Orchestrator's reading (not his words):**
+1. **New hard rule for the end-to-end test.** Every guide line that can run in the sandbox is run live on the new build; exceptions only where physically impossible. The draft batch 5 approval sheet (`BATCH-5-COVERAGE-CONDITIONS-2026-11-25.md`) is superseded and is being re-audited (file `coverage-reaudit-run-everything-live-2026-11-25.md`, in progress). Batch 5 is NOT approved.
+2. **The 45 old-build cells.** The orchestrator recommends re-running all of them on the new build (it follows from the rule). **Label screen-edit test:** the orchestrator recommends it is part of the gate. Both await his confirmation.
+3. **Question 26 (NL-d).** SSN is not a mapped field in the guide, so it is not included: no SSN question to United Care, no SSN mapping. The existing SSN guard (never write or read an SSN value) is unchanged. **Question 27 (SG-5)** falls under "the rest yes", but it is unclear whether he still wants the CentralReach support question given question 26; being asked.
+4. **Questions 25 (NL-f) and 30 (O-29)** were not answered; being asked again. **Question 31 (O-61)**, "Please log", is ambiguous between "build the JSON logging now" and "note it"; being asked.
+5. **"For the rest yes to all".** Batch 4 questions 29 and 36: yes (Danny chases the 11/18 questions, CLB-050 retired; PT-09 closed). The two test-plan questions: a second sandbox user exists (so B11-2 can run); the test labels may stay on the NY test BCBAs until clean-up.
+6. **Who runs the test.** The end-to-end test will be run by a separate orchestrator chat with testers and reviewers of the testers; this chat prepares it (outstanding items split out to background workers).
+
+### Eighth set, end-to-end configuration answers (2026-11-25, evening)
+
+**A. Zeke's words (verbatim, 2026-11-25), message A.**
+
+- "The creates workflows being on now -\n if they're going to block the full end-to-end test in any way, then I will turn them off. They are not. I'm leaving them on."
+- "sandbox_test_field \nFor the sandbox, this field must be set to \"yes\" on all test records. That's a requirement, so the gate needs to be \n\ncentralreach_creates_only\nsandbox_test_field \n\nAnd then, while we are testing in the sandbox, after we create those records for each state, what we will do is then test the update gate and the updates on those test records (to ensure that things are updating from HubSpot to CentralReach properly). ... so the updates check will have \nsandbox_test_field = yes \nand \ncentralreach_updates_only"
+- "\"run the actual form\" - disregard"
+- "This needs to be as thorough as possible. What I want is to make sure that every requirement is handled for each entity in the three states listed. We will create. If you call back to the memory or where we also noted that we need to, for each round, we do each entity for one: in New York, in Colorado, and then New Jersey, and then use those for the update testing, so we save calls. and create the contacts for wehre the associations are needed to fill in workflows that read from any of the contact fields that sync to the objects property sync fields\n please be sure that's included as well"
+- "remove the email\nsecond User is 28317035  sandbox user"
+- "Run the whole test in the production configuration - yes."
+- "the records need to be created with the script that you made to create these test records. \n\neverything else will run in the prod config"
+- "3.same app with a settings switch at cutover,"
+- "5. yes" (pay lists and languages may be set on a pipeline test employee on the CentralReach screen)
+- "after the full, complete end-to-end test is confirmed, checked, and completed, we will then push the workflows into production in the fields and do one final round of testing with test records in production as well."
+
+**B. Zeke's words (verbatim, 2026-11-25), message B.**
+
+- "1. What do you reocmend"
+- "2. ... Please explain"
+- "B. Correct" (question 3: one record set per state with Case, BCBA, BT/RBT and their Contacts, creates first, same records for updates)
+- "4. Ok"
+- "5.Two sets"
+- "6. Yes"
+- "7 Get the property in google Google Doc?"
+- "11. Update it before the test starts"
+- "13 I plan on deploying for creates only today - if I do I'll update the date on the create and update workflows in prod for cut over."
+- "Be sure to review the naming convention for the sandbox test created in the google doc here - 11/20 — Sandbox test record requirements (Zeke) each record will follow these naming conventions."
+- "14. Yes"
+- "15. No we starting with frest test records for the end to end test"
+- "16. confirmed"
+- "17 Yes"
+- "I need the simplest possible solution for this. The sandbox test field, yes, must be enforced. Otherwise, actual records in the HubSpot portal will be updated in CentralReach.  I need the simplest possible solution here."
+- "once we're ready for production, I will probably update this field to something else so that we are meticulous about not overwriting any values in CentralReach that don't need to be overwritten.  mark this as for final production deploy, meaning after the end-to-end sandbox test, we will confirm the additional property to gate with."
+
+**C. Orchestrator's reading (not his words).**
+
+1. **Gate.** The record gate property (`sandbox_test_field` in the sandbox) AND the path checkbox (`centralreach_creates_only` for creates, `centralreach_updates_only` for updates), enforced in code. Builder item started; BUILD-PLAN decision 76 is owed. Production's additional gate property is confirmed after the sandbox end-to-end test (final production deploy item).
+2. **Production configuration.** The whole test runs in the production configuration: creates and promote workflows on throughout; webhook workflows filtered like production plus the sandbox field; real sandbox workflows instead of hand-set values.
+3. **Records.** Two fresh record sets per state (one created by webhook, one by poller), each with Case, BCBA, BT/RBT and associated Contacts, created with the test-record script and named per the guide's 11/20 "Sandbox test record requirements" note. The same records are then used for the update tests.
+4. **Coverage.** Every mapped field and label is checked in all three states; state-independent machinery once. Rows needing "Entered = Yes, creates box blank" use a record created before the cutover date instead of switching a workflow off.
+5. **1 PM flip.** Run for real on day 2; the property it reads is being looked up (the guide does not name it).
+6. **Other.** Forced sandbox settings or schema changes count as live. LV-45 is dropped (no writes to the old test employee 5338681 beyond the label test). The label screen-edit test is a gate row. TRG-322 after cutover. Same Function App with a settings switch at cutover (PT-42 answered). Guide update authorised before the test.
+7. **After the sandbox test.** Workflows and fields go to production, then one final round with test records in production.
+8. **Still unanswered:** question 8 (active-cases workflow), 9 (who runs credentialed scripts), 10 (promote trigger screenshot not received), 12 (commit go-ahead).
+
+
+## Eighth set, deploy and set-up state (2026-11-25, late)
+
+**Zeke's words (verbatim, 2026-11-25):**
+
+- "For the cutover workflowsI've udpated the create date to include today." (the three creates workflows 1936103707 / 1936137336 / 1936103012 now enrol records created on 2026-11-25)
+- "1. centralreach_creates_on se set on the entry webhook workflows" (the creates checkbox is now a trigger on the three entry webhook workflows; run-sheet gate G0-7b, done by him, to be verified at the first create)
+- "New BCBA and Case properties are accounted for in the workflows" (webhook triggers for `co_insurance_labels`, `nj_insurance_labels`, the coordinator properties and the Case `care_coordinator_email`)
+- The Case - Board View - Stage Detail workflow is "On" in the sandbox; "BT - Active Cases Sync ... this is on" in the sandbox. Daily Counter Refresh sandbox workflow ID: 1925725367.
+- The promote workflows enrol on "Segment membership changed / is added to segment CR promote enrollment" (list 1496 for BCBA).
+- Testers may run commands. The poller goes on only after the first webhook create is confirmed and he says so.
+- "Build the guard" (done: decision 77).
+- The test runs in a fresh chat after the deploy; orchestrator Fable 5.2, medium effort.
+
+**Facts verified by the testing chat (not his words):**
+
+1. Local commits on `architecture-update`, not pushed (3 ahead of origin): f213e02 (follow-up build), fc61eb8 (gate review follow-up, decision 76), ab9fddf (sandbox guard, decision 77). Offline suite: 1,527 pass at ab9fddf.
+2. Build ab9fddf was deployed to Function App `centralreachserverless` on 2026-11-25 (stop, publish from a `git archive` of the commit, start, then one restart to re-sync triggers). Verified after: app Running; webhook and both queue workers enabled; poller disabled; the record gate setting names `sandbox_test_field`, the create gate setting names `centralreach_creates_only`, the update gate setting names `centralreach_updates_only`; poller schedule every 5 minutes; an unsigned empty POST to the webhook endpoint returned 401; logs showed no start-up or configuration error (one expected "trigger sync failed: site disabled" warning from the publish). A real webhook create has NOT been tested yet.
+3. Sandbox Team Member record 67339527758 exists for owner 28317035 with test-safe values; owner 167266469 has none on purpose.
+4. Plan of record: E2E-RUN-SHEET-2026-11-25.md Revision 3: ONE webhook-created set per state (NY-W, CO-W, NJ-W) plus ONE poller-backup set NJ-B; the earlier "two sets per state" wording is superseded. The first independent check (E2E-PLAN-INDEPENDENT-CHECK-2026-11-25.md) said READY AFTER FIXES on Revision 1; M1 to M11 are reported fixed in Revision 2 by the plan worker. A second independent check of Revisions 2 and 3 is OWED.
+5. Test scripts: the builder chat is rebuilding the `scripts/sandbox` e2e scripts to Revision 3; the version on disk may still hold Revision 1 sets. No `--write` of the e2e scripts until the second safety review passes (gate G0-2, owed). A required-fields check is being added (REQUIRED-FIELDS-CREATE-UPDATE-2026-11-25.md, in progress).
+6. Reviewer cadence for the test chat: one independent reviewer per stage, plus an immediate review of any critical or failed step; where the run sheet says "after every step", the stage rule wins.
+7. Cutover list additions: add `centralreach_creates_only` as a trigger on the production entry webhook workflows; production's additional gate property confirmed by Zeke after the sandbox test; production webhook workflow filters opened; the production poller interval decided after the test (orchestrator's suggestion 15 minutes; Zeke mentioned 1 hour).
+
+## Eighth set, test-record corrections (2026-11-25, late)
+
+Zeke's words, verbatim:
+
+> "You must create a contact for the bcba and bt/rbt first - this was supposed to be noted - the contact in hubspot will trigger the workflow."
+
+> "Do not create any employees with the Workday IDs. That is not how it will work in production. I've already noted this to you."
+
+> "created for all records means the record was created in hubspot then azure creates the record in hubspot"
+
+(Orchestrator's reading: the second "hubspot" means CentralReach.)
+
+> "the hubspot record id for employees will populated the External System ID CentralReach. We include testing updating the workday id and replacing the hubspto record id in central reach as part of the sandbox end to end test."
+
+Orchestrator's reading (not his words): Contact first, then the BCBA / BT/RBT record associated to it (Guardian first for the Case). Contact-fed fields are filled by HubSpot workflows and never written by a script. No test employee is created with `workday_id`. The employee is created in CentralReach (by Azure) with the HubSpot record ID as External System ID. Adding `workday_id` and replacing the temporary ID are UPDATE tests on the same records. Do not ask him about Workday IDs at create again. Where `REQUIRED-FIELDS-CREATE-UPDATE-2026-11-25.md` says an employee needs a Workday ID for `success`, this ruling wins: blank at create is the norm.

@@ -1,0 +1,32 @@
+{
+  "NYW.deal": {
+    "case_status": "Warm",
+    "staffing_status": "",
+    "hsId": "68722613564",
+    "crId": "5391079",
+    "readAt": "2026-11-26T00:31:58.348Z"
+  },
+  "NYW.bcba": {
+    "case_status": "",
+    "staffing_status": "",
+    "hsId": "67394027576",
+    "crId": "5391077",
+    "readAt": "2026-11-26T00:31:58.983Z"
+  },
+  "NYW.bt1": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "hsId": "67385135681",
+    "crId": "5391070",
+    "readAt": "2026-11-26T00:31:59.718Z"
+  },
+  "NYW.bt2": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "hsId": "67391717224",
+    "crId": "5391076",
+    "readAt": "2026-11-26T00:32:00.300Z"
+  }
+}

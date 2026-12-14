@@ -1,0 +1,50 @@
+{
+  "round": 6,
+  "set": "NJW",
+  "state": "New Jersey",
+  "createdBy": "webhook",
+  "pattern": "C-full",
+  "btType": "BT",
+  "bt2Pushed": true,
+  "createdAt": "2026-11-25T23:37:48.304Z",
+  "workdayLater": {},
+  "ids": {
+    "guardianContact": "265587645705",
+    "bcba": "67394507784",
+    "bcba2": "67394822582",
+    "bt1": "67385032486",
+    "bt2": "67384741781",
+    "deal": "68741947917"
+  },
+  "credentialOptions": {
+    "ny_insurance_labels": [],
+    "co_insurance_labels": [],
+    "nj_insurance_labels": [
+      "Horizon-NJ",
+      "MCD-NJ"
+    ]
+  },
+  "report": {
+    "bcba": {
+      "coordinator": {
+        "status": "blank",
+        "testNames": false,
+        "emailHash": null
+      }
+    },
+    "bt1": {
+      "activeCasesCount": null
+    },
+    "bt2": {
+      "activeCasesCount": null
+    },
+    "deal": {
+      "coordinator": {
+        "status": "ready",
+        "testNames": false,
+        "emailHash": null
+      }
+    }
+  },
+  "readBackAt": "2026-11-26T00:07:41.492Z"
+}

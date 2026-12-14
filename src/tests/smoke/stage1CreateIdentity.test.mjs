@@ -79,7 +79,8 @@ function employeeRecord(employeeType, properties) {
     id,
     properties: {
       hs_object_id: id,
-      send_to_credentialing: "Yes",
+      // 12/11 Zeke: the create signal is the workflow-ticked create gate box.
+      centralreach_creates_only: "true",
       employee_id: "",
       first_name: "Alex",
       last_name: "Rivera",
@@ -99,7 +100,7 @@ function employeeHarness({
   employeeType = "bt_rbt",
   properties = {},
   features = { allowEmployeeCreate: true, putOnlyMode: false },
-  sync = {},
+  sync = { createGateProperty: "centralreach_creates_only" },
   crEmployee = { contact: { contactId: "7001", externalSystemId: "1000001", primaryEmail: "stored@example.com" } },
   findEmployeeByExternalSystemId = async () => ({ found: false, crContactId: null }),
   findHubSpotRecordsByEmployeeId = async () => [],
@@ -488,7 +489,9 @@ const EMPLOYEE_CREATE_FIELDS = [
   ["bcba", "first_name", { first_name: "" }],
   ["bcba", "last_name", { last_name: "" }],
   // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address (was `email`).
-  ["bcba", "ucaba_email_address", { ucaba_email_address: "" }]
+  // Zeke 12/14 (reverses Q-058): a blank one falls back to `email`, so only both blank is
+  // missing, and the field named is still ucaba_email_address.
+  ["bcba", "ucaba_email_address", { ucaba_email_address: "", email: "" }]
 ];
 
 for (const [employeeType, fieldName, override] of EMPLOYEE_CREATE_FIELDS) {
@@ -510,6 +513,34 @@ for (const [employeeType, fieldName, override] of EMPLOYEE_CREATE_FIELDS) {
   });
 }
 
+test("[GER-REQ][B4] Zeke 12/14 (reverses Q-058): a BCBA create with ucaba_email_address blank and email filled is sent, with email as the primary email", async () => {
+  const { deps, calls } = employeeHarness({
+    employeeType: "bcba",
+    properties: { employee_id: "", ucaba_email_address: "  " }
+  });
+  const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
+  assert.notEqual(result.status, "error");
+  assert.equal(calls.upserts[0].payload.primaryEmail, "alex@example.com");
+  // Danny item 4 (Zeke 12/14): no United Care email yet, so the create is followed by isActive false.
+  assert.equal(calls.upserts.length, 2);
+  assert.equal(calls.upserts[0].existingContactId, null);
+  assert.equal(calls.upserts[1].existingContactId, "7001");
+  assert.equal(calls.upserts[1].payload.isActive, false);
+});
+
+test("[GER-REQ][B4] Zeke 12/14: a BCBA create with ucaba_email_address blank and a malformed email is an error naming email, with no CentralReach call", async () => {
+  const { deps, calls } = employeeHarness({
+    employeeType: "bcba",
+    properties: { employee_id: "", ucaba_email_address: "", email: "not-an-email" }
+  });
+  const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
+  assert.equal(result.status, "error");
+  assert.match(lastWrite(calls).last_sync_error, /email/);
+  assert.equal(lastWrite(calls).last_sync_error.includes("ucaba_email_address"), false);
+  assert.equal(lastWrite(calls).last_sync_error.includes("not-an-email"), false);
+  assert.equal(calls.upserts.length, 0);
+});
+
 test("[GER-REQ] a filled employee first_name with a blank last_name names last_name", async () => {
   const { deps, calls } = employeeHarness({
     properties: { employee_id: "", first_name: "Alex", last_name: "   " }
@@ -524,8 +555,9 @@ test("[GER-REQ] a filled employee first_name with a blank last_name names last_n
 test("[GER-REQ] a malformed employee email on create is an error and the reason has no value", async () => {
   const { deps, calls } = employeeHarness({
     employeeType: "bcba",
-    // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address.
-    properties: { employee_id: "", ucaba_email_address: "not-an-email" }
+    // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address. Zeke 12/14: with
+    // `email` filled it would be created from `email`, so `email` is blank here.
+    properties: { employee_id: "", ucaba_email_address: "not-an-email", email: "" }
   });
   const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
   assert.equal(result.status, "error");
@@ -880,7 +912,8 @@ test("[G17] an employee found by the record ID and the Workday ID under two Cent
 
 test("[G17] an employee not found by either ID is created once", async () => {
   const { deps, calls } = employeeHarness({
-    properties: { employee_id: "", workday_id: "1000009" },
+    // Danny item 4 (QX a): a start date at create, so no Inactive PUT follows the create.
+    properties: { employee_id: "", workday_id: "1000009", final_confirmed_start_date_1: "2026-12-15" },
     findEmployeeByExternalSystemId: async () => ({ found: false, crContactId: null }),
     createOrUpdateEmployee: async () => ({ operation: "create", crContactId: "7009" })
   });
