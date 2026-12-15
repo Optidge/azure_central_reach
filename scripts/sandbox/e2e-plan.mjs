@@ -57,9 +57,15 @@ const ENTRY_YES = "Yes";
 export const EMPLOYEE_ENTRY_YES = "true";
 // The value that asks for a create, per object: the Case "Yes" (a token of the multi-checkbox), employees "true".
 export const entryYesOf = (object) => (object === "deal" ? ENTRY_YES : EMPLOYEE_ENTRY_YES);
-// The employee trigger replaced on 12/11. No longer an enrolment trigger (X04-2, which showed it alone creates nothing,
-// was removed by the 12/11 pruning: a ticking test).
+// The employee trigger replaced on 12/11 as the ENROLMENT trigger. QF closed (chat 10b, ledger SH-01 / R01): the sandbox
+// create webhook flows (1928012921 BCBA, 1927972219 BT/RBT) enrol on send_to_onboarding = true but their only webhook
+// branch still needs send_to_credentialing contains Yes, and the creates-box flows (1936137336, 1936103012) enrol on
+// send_to_credentialing = Yes. So every BCBA / BT/RBT create body or trigger edit that asks for a create writes BOTH
+// (EMPLOYEE_ENTRY_PROPS), on the run's New York day (runDayProblem: the same US/Eastern day as the create).
 export const REPLACED_EMPLOYEE_ENTRY = "send_to_credentialing";
+export const EMPLOYEE_CREDENTIALING_YES = "Yes";
+// The properties one employee create (or its later trigger edit) writes together (ledger SH-01, R01).
+export const EMPLOYEE_ENTRY_PROPS = Object.freeze({ send_to_onboarding: EMPLOYEE_ENTRY_YES, [REPLACED_EMPLOYEE_ENTRY]: EMPLOYEE_CREDENTIALING_YES });
 // The employees' old create signal. 12/04: no longer read by the integration; the BR12 row sets it to show that it
 // does not stop an update (X04-2, which showed it does not create, was removed by the 12/11 pruning).
 export const OLD_EMPLOYEE_ENTRY = "entered_in_centralreach";
@@ -78,8 +84,8 @@ export const EXCLUDED_CASE_STAGES = Object.freeze(["1383894301", "1383894303", "
 export const TEST_MARKER = "Azure Test";
 
 // Sandbox workflows (run sheet G0-5, G0-6, G0-15). CREATES_WORKFLOWS: the "CR creates after cutover" flows that
-// tick centralreach_creates_only (12/11: BCBA / BT/RBT on send_to_onboarding = true, with the test list; was
-// send_to_credentialing = Yes on 12/04).
+// tick centralreach_creates_only (12/11 plan: BCBA / BT/RBT on send_to_onboarding = true, with the test list; the 12/11
+// GET re-read still showed send_to_credentialing = Yes (rev 5, 12/04), so the create bodies write both boxes).
 export const CREATES_WORKFLOWS = Object.freeze({ deal: "1936103707", bcba: "1936137336", bt: "1936103012" });
 // The employee create webhook flows (12/04 state file "Sandbox state"; 12/11: branch 1 moves to send_to_onboarding =
 // true, done in HubSpot by Zeke / Danny): branch 1 send_to_credentialing = Yes + test
@@ -96,6 +102,11 @@ export const OWNER_CHANGE = "28317035";
 export const OWNER_U1 = "167266469";
 
 // Association type IDs from the Case (src/lib/config.mjs:107-119, sandbox block).
+// FZ-5 = a (Zeke 12/11): the Case -> BCBA Supervising 247 association limit, raised for E7-RULES-b (CO-4, LV-05) on
+// Zeke's yes at that step (the flag below), then restored to 1. Path from ledger F-10 (NOT PROVEN until run).
+export const SUPERVISING_LIMIT = Object.freeze({ from: "0-3", to: "2-72890322", typeId: 247, category: "USER_DEFINED", raised: 3, restored: 1,
+  path: "/crm/associations/2026-09/definitions/configurations/0-3/2-72890322" });
+export const FZ5_YES_FLAG = "--fz5-zeke-yes";
 export const ASSOC = Object.freeze({
   supervising: 247, ia: 223, re: 229, potentialIa: 251, potentialSupervising: 249, primaryBt1: 238, primaryBt2: 240,
   potentialBt1: 242, previousIa: 235, potentialBt2: 218, sub: 217, outgoingSub: 221, outgoingSupervising: 253,
@@ -110,10 +121,13 @@ export const GATE = Object.freeze({
   // G0-12: per set, the payor-status property values that make the workflow "BCBA Credentialing - Payor
   // Credentialed -> Insurance Labels (NY/NJ/CO)" give CREDENTIAL_PLAN (create) and CREDENTIAL_PLAN_U1 (u1):
   //   { NYW: { create: { <status property>: "<value>", ... }, u1: { ... } }, COW: ..., NJW: ..., NJB: { create } }
-  // null: --e2e-sets --write and E4-U1W are refused ("G0-12 not done"). No direct label write, ever.
+  // null: --e2e-sets --write and E4-U1W are refused ("G0-12 not done"). No direct LABEL write, ever (the CentralReach
+  // labels come from the integration); the credential PROPERTIES are written by script where a removal is needed (below).
   // Read 2026-11-25 from flow 1925724481 (custom code: "Credentialed" by value or option label; NY Medicaid's
   // internal value is "Credentialing"; MODE add_only, so u1 removals cannot come from statuses: NYW / COW u1 is {} (no status
-  // write; the tester removes the option by hand at E4.4, orchestrator default 12/09, owner may overrule); NJW / NJB u1 stays null (no U1 payor step).
+  // write). Ledger B-R18 / BC-R16c (chat 11): the removals are no longer hand edits at E4.4: E4-U1W writes the U1 option
+  // list of ny_insurance_labels / co_insurance_labels by script (a workflowValue edit) and the check reads it back (that the
+  // add_only payor flow does not re-add a removed option is NOT PROVEN: the read-back decides). NJW / NJB u1 stays null (no U1 payor step).
   // NJW / NJB (Zeke 2026-11-25: the sandbox gets no NJ Aetna / Cigna status properties, "we won't include them
   // for now"): Aetna and Cigna left the NJ credential lists; the statuses give what remains (MCD-NJ, Horizon-NJ).
   // nj_medicaid__status and nj_horizon__status exist on the BCBA (sandbox GET 2026-11-25), as on NYW / COW.
@@ -127,15 +141,21 @@ export const GATE = Object.freeze({
     NJB: { create: { nj_medicaid__status: "Credentialed" }, u1: null }
   },
   // G0-15: does a workflow set Case case_status? true: the scripts never write it (create or U1);
-  // false: written at create and in U1 as the plan says; null: not read, those writes are HELD.
-  // Read 2026-11-25: no enabled Deal flow names case_status in an action's fields; 1925724590 reads it in
-  // custom code and writes only board_stage_detail, staffing_status, reassessment_underlying_stage.
-  caseStatusSetByWorkflow: false,
+  // false: no workflow writes it: written at create and by the plan's edits, and it holds;
+  // "onStageMove" (the third state, ledger LB-06; QP 3.3 item 1): workflows write it at create and on every stage move
+  // (CASE_STATUS_BY_STAGE), and a script write AFTER the last stage move holds until the next move. The scripts still
+  // write it (the create value, QO; the U1 / NJ-8 / LV-40 / LV-34 / LB-13 edits; ledger C-R17), and every main-label verdict
+  // is judged on the value read back (--e2e-status) first; null: not read, those writes are HELD.
+  // Read 2026-11-25: no enabled Deal flow named case_status (wrong as of 12/11). Sandbox read 2026-12-11 (stage-walk plan
+  // section 1): 1925703301 (every dealstage change: Cold on Paused / Disqualified / Discharged / Closed Lost / Lost in the
+  // Shuffle, else Warm), 1925723767 (Case created, +1 minute: Warm), 1925710600 (list-based, no segment gate: Warm) and
+  // 1925715724 (Sent Application: Warm) write it. "Active" is the label of the stored value Warm.
+  caseStatusSetByWorkflow: "onStageMove",
   // G0-15 stage IDs. Pre-filled only where the repo holds the ID (cleanup: src/constants/hubspot.mjs:27-32;
   // Resigned: sandbox-test-matrix.md X01-1); the preflight compares them. "none": the pipeline has none.
   stages: {
     // Live read 2026-11-25 and sandbox read 2026-12-04 (32 stages, none named Cold): the pipeline has no Cold stage: "none".
-    // The optional U-19 stage move is skipped with a NOTE; U-19 rides U-16, CO-13 and DIS-COLD (E7.1 c, c2).
+    // The optional U-19 stage move is skipped with a NOTE; U-19 rides DIS-COLD (E7.1 c2) and, from phase B, the SDI Cases (U-16 / CO-13 removed).
     // Review 12/04 (M1): paused is the Paused stage 1344955718 (caseStageLabels.mjs: label Paused 1052650 under In-Active
     // Client); it was 1341412154, which is "Restaffing- Paused-No BT" (label 1052664), now under its own key.
     firstThreeDays: "1278121498", serviceReady: "1136629068", cold: "none", paused: "1344955718", discharged: "1315313037",
@@ -147,9 +167,19 @@ export const GATE = Object.freeze({
     cleanup1: "1383894301", cleanup2: "1383894303", cleanup3: "1383894302", cleanup4: "1332962645",
     bcbaPaused: "1275697162", bcbaHired: "1363901493", bcbaTerminated: "1344955697", bcbaResigned: "1344955696",
     btTerminated: "1299798140", btResigned: "1299798139",
+    // Ledger R89: the BT/RBT Paused and Hired stages (Paused by API; Hired by workflow 1925710511 from Hiring In Process).
+    btPaused: "1216507227", btHired: "1275661880", btHiringInProcess: "1263122062",
+    // PHASE B (BT/RBT RECORDS script needs; BCBA rows INS-C1 / INS-X1): the Make Inactive stages the signal rows move to.
+    btDisqualified: "1263175081", bcbaDisqualified: "1275697163",
     // 12/04: two IA stages for the stage-label rows (src/mappings/client/caseStageLabels.mjs: production IDs read
     // 2026-12-04, "the sandbox has the same IDs"; --e2e-preflight prints the pipeline to compare).
-    initialAssessment: "1213681739", pendingIaAuth: "1348616086"
+    initialAssessment: "1213681739", pendingIaAuth: "1348616086",
+    // QP 3.3 item 2 (stage-walk plan section 2, sandbox read 2026-12-11): the walk stages (stage-walk.mjs WALK_PLANS).
+    intakeComplete: "1213733979", iaInProcess: "1216864594", pendingOngoingAuth: "1348616087", iaComplete: "1263094171",
+    srWithStartDate: "1342613895", ongoing: "1310034488", ongoing2ndBt: "1341412767", restaffingBcbaNeeded: "1350979584",
+    reassessment: "1348616088", restaffingBtReplaced: "1341581913", restaffingBcbaBt: "1350979585", restaffingSr: "1410598808",
+    restaffingSrStart: "1438735105", restaffingNewBcbaSr: "1438735107", restaffingF3d: "1438735106",
+    disqualified: "1136629070", closedLost: "closedlost"
   },
   // G0-6: promote segments. BCBA 1496 read by Zeke; Case 1495 and BT/RBT 1497 from the live read 2026-11-25.
   promoteSegments: { deal: "1495", bcba: "1496", bt: "1497" },
@@ -159,7 +189,12 @@ export const GATE = Object.freeze({
   // Values the spec leaves open; null = HELD.
   // E7-OWNER.deactivateOwner: the sandbox user Zeke named (12/04 Message D), resolved to its owner ID by a read
   // (NOTES matrix-inputs-sandbox-2026-12-04.md table 4; active, owns no test record yet). The ID only, never an email.
-  open: { "E5-BACKUP.d.phone": "303-555-0231", "E7-OWNER.deactivateOwner": "53599323" }
+  open: { "E5-BACKUP.d.phone": "303-555-0231", "E7-OWNER.deactivateOwner": "53599323",
+    // PHASE B (BCBA BL-ALL, SH-09; FZ-2 a): the label the script adds to the NY-W BCBA at E4.1, chosen from the catalogue
+    // read at E1.1 (outside the managed IDs, never one of BL_ALL_NEVER). null = not chosen: --fz2 E4.1 BL-ALL is refused.
+    // PHASE C (FZ-2 a, Zeke 12/11): chosen 1052640 (Departments child "Scheduler"; parent 1052613): in the catalogue
+    // snapshot, not a parent, not sendable, not on BL_ALL_NEVER. The E1.1 catalogue read must still list it, else STOP.
+    "BL-ALL": 1052640 }
 });
 // What each open value is (gateHold prints it).
 const OPEN_READS = Object.freeze({
@@ -182,8 +217,10 @@ export const GATE_READS = Object.freeze({
     "for every option of CREDENTIAL_PLAN (create) and CREDENTIAL_PLAN_U1 (u1), the BCBA status property and value that make the workflow add it",
   shape: '{ NYW: { create: { "<status property>": "<value>", ... }, u1: { ... } }, COW: { create, u1 }, NJW: { create, u1 }, NJB: { create } }' },
   caseStatusSetByWorkflow: { gate: "G0-15", read: "whether a sandbox workflow sets Case case_status (--e2e-preflight prints the properties named by " +
-    'the "G0-15 stage detail" flow and by Daily Counter Refresh 1925725367; confirm on the workflow screen)',
-  shape: "true (a workflow sets it: no script writes it) or false (written at create and by the plan's Warm / Cold edits)" },
+    'the "G0-15 stage detail" flow and by Daily Counter Refresh 1925725367; confirm on the workflow screen; 12/11: 1925703301, 1925723767, ' +
+    "1925710600 and 1925715724 write it)",
+  shape: "true (a workflow sets it: no script writes it), false (written at create and by the plan's Warm / Cold edits; no workflow) or " +
+    '"onStageMove" (workflows write it at create and on every stage move; a script write after the last move holds until the next one)' },
   stages: { gate: "G0-15", read: '--e2e-preflight prints "G0-15 Case stage <name>: <id>" for the Case stages and "G0-15 bcba stages" / ' +
     '"G0-15 bt stages" for the BCBA and BT/RBT pipelines; take the ID of the stage with that name',
   shape: '"<stage id>", or "none" when the pipeline has no such stage' },
@@ -206,6 +243,14 @@ export function gateHold(key, ...path) {
 // `gate` defaults to the live GATE; the offline tests pass a fixture to prove the hold mechanism.
 export const PAYOR_STATUS_PLAN = (setId, gate = GATE) => gate.payorStatusPlan?.[setId] ?? null;
 export const STAGES = GATE.stages;
+// QP 3.3 item 1 (sandbox read 2026-12-11, flow 1925703301, on every dealstage change): the case_status a stage move
+// writes: Cold (label Inactive) on Paused, Disqualified, Discharged, Closed Lost and Lost in the Shuffle 1332962645,
+// else Warm (label Active). A create value is allowed (QO: the walk Case is created Warm); 1925723767 writes Warm
+// about one minute after a Case is created, so a Cold create value does not hold (LB-13: written again after the create).
+export const CASE_STATUS_COLD_STAGES = Object.freeze(["1344955718", "1136629070", "1315313037", "closedlost", "1332962645"]);
+export const caseStatusByStage = (stageId) => (CASE_STATUS_COLD_STAGES.includes(String(stageId ?? "").trim()) ? "Cold" : "Warm");
+// G0-15 says a workflow writes case_status on a stage move (the third gate state, ledger LB-06).
+export const caseStatusFollowsStage = (gate = GATE) => gate.caseStatusSetByWorkflow === "onStageMove";
 export const PROMOTE_SEGMENTS = GATE.promoteSegments;
 
 // ---- States and sets ----
@@ -251,10 +296,11 @@ export const WEBHOOK_SOURCE = "hubspotWorkflow";
 // flows instead (CREATE_FLOW_TRIGGERS). updatePath() reads both.
 export const UPDATE_TRIGGER = Object.freeze({
   deal: Object.freeze({ bt_rbt_2_work_schedule: false, service__stateregion_2: false, referral_other: false, enter_in_central_reach: false }),
-  bcba: Object.freeze({ date_of_birth: false, personal_email: false, send_to_onboarding: false, bcba_in_cr_checklist: false }),
-  bt: Object.freeze({ date_of_birth: false, home_apt: false, send_to_onboarding: false, btrbt_in_cr_checklist: false })
+  bcba: Object.freeze({ date_of_birth: false, personal_email: false, send_to_onboarding: false, send_to_credentialing: false, bcba_in_cr_checklist: false }),
+  bt: Object.freeze({ date_of_birth: false, home_apt: false, send_to_onboarding: false, send_to_credentialing: false, btrbt_in_cr_checklist: false })
 });
-export const CREATE_FLOW_TRIGGERS = Object.freeze({ deal: ["enter_in_central_reach"], bcba: ["send_to_onboarding"], bt: ["send_to_onboarding"] });
+// QF closed: send_to_credentialing is a create-flow property too (the webhook branch and the creates-box flows read it).
+export const CREATE_FLOW_TRIGGERS = Object.freeze({ deal: ["enter_in_central_reach"], bcba: ["send_to_onboarding", "send_to_credentialing"], bt: ["send_to_onboarding", "send_to_credentialing"] });
 // The path one edit's property changes reach Azure by: "webhook" (an update flow) when any written property has an
 // update trigger; else "createFlow" when an entry property is written WITH Yes (the create flow sends it); else, for a
 // linked record, "poller" (no workflow sends it; the poller / sweep reads it), and for an unlinked record "none" (an entry
@@ -291,8 +337,11 @@ const sinceHours = (minutes) => `${Math.ceil(minutes / 60)}h`;
 // and are never entered; this run creates fresh sets under new rounds in the same state slot (NYW 13, COW 11).
 // round-10.json and round-8.json stay untouched for clean-up. NJW 6 and NJB 3 were never created: unchanged.
 // stage (12/04, "a dealstage on every test Case"): the GATE.stages key of the Case's stage at create, so its stage
-// labels are checked from the create on. COW is Cold in a Warm stage on purpose (the case_status / stage mismatch:
-// main label from case_status, stage labels still sent). proves: the requirement IDs (BUILD-PLAN section 9) the set
+// labels are checked from the create on. COW was meant to be Cold in a Warm stage (the case_status / stage mismatch:
+// main label from case_status, stage labels still sent). QP 3.3 item 5 (stage-walk plan 2.0, 12/11 flow read):
+// 1925710600 / 1925723767 write Warm about 1 minute after create, and 1925703301 rewrites case_status on every stage
+// move, so the create value does not hold: a Cold-in-a-Warm-stage row must write Cold by script after the create (the
+// U1 / NJ-8 / LV-40 edits, C-R17) and is read back before its verdict (caseStatusSetByWorkflow "onStageMove"). proves: the requirement IDs (BUILD-PLAN section 9) the set
 // proves as a whole; each field's own ID is the row key of expected().
 // One set per state (Zeke 12/04: a test record for each state, for each entity): stateCoverage() below.
 export const SETS = Object.freeze([
@@ -388,9 +437,10 @@ export const pushedRecords = (setId) => (setById(setId).bt2Pushed ? ["deal", "bc
 // E2E_CHECKS_FILE by BOTH reads (create-test-records.mjs --e2e-status, check-cr-record.mjs --e2e), today; no other set
 // and no hand-made record with Yes at create is written before it. Returns why a live run must not start (null = it may).
 export const E2E_CHECKS_FILE = "e2e-checks.json";
-export const SET_RUN_ORDER_TEXT = "Run order: (1) --e2e-sets --only NYW --write, then E3-ENTER-W part 1 and `e2e-check.sh E3-NYW` (one Case, one BCBA, " +
-  "one BT/RBT, judged: both reads record PASS); (2) only after that: --e2e-sets --only COW,NJW,NJB --write and the hand-made records with Yes at " +
-  "create (U2-3-B, LV-32a, LV-32b, U2-3b-T).";
+// Ledger F-33 / R55 / R83 / BC-R19: E2.1 passes --decoys (the guide-exclusion decoy PATCHes after each set's creates).
+export const SET_RUN_ORDER_TEXT = "Run order: (1) --e2e-sets --only NYW --decoys --write, then E3-ENTER-W part 1 and `e2e-check.sh E3-NYW` (one Case, one BCBA, " +
+  "one BT/RBT, judged: both reads record PASS); (2) only after that: --e2e-sets --only COW,NJW,NJB --decoys --write and the hand-made records with Yes at " +
+  "create (LV-32a, U2-3b-T, WALK-C, and the six E7.S Cases SDI-*).";
 // checks: E2E_CHECKS_FILE ({ "<check>": { hubspot: { pass, at }, centralReach: { pass, at } } }).
 export function e3NywPassed(checks, now = Date.now()) {
   const c = checks?.["E3-NYW"];
@@ -513,6 +563,7 @@ const CREDENTIALS = Object.freeze({
   NJB: { create: { ny_insurance_labels: [], co_insurance_labels: [], nj_insurance_labels: ["MCD-NJ"] }, u1: null }
 });
 export const CREDENTIAL_PROPERTIES = Object.freeze(["ny_insurance_labels", "co_insurance_labels", "nj_insurance_labels"]);
+export const optionList = (value) => String(value ?? "").split(";").map((o) => o.trim()).filter(Boolean);
 export const CREDENTIAL_PLAN = (setId) => (setById(setId), structuredClone(CREDENTIALS[setId].create));
 export const CREDENTIAL_PLAN_U1 = (setId) => (setById(setId), structuredClone(CREDENTIALS[setId].u1));
 
@@ -659,7 +710,8 @@ export function buildValues({ round, pat, slot = slotOfRound(round), cFull = fal
     service__city: S.city,
     service__postal_code: `${S.zip}2`,
     service_address__other: `300 Second Site Ave, ${S.city} ${S.code} ${S.zip}6`,
-    case_status: pick(CASE_STATUS),
+    // REBIND (ruling 4, matrix CL3 / ST-02, run sheet R7-C28): the CO-W E2E Case is created Warm (legacy rounds keep the pattern).
+    case_status: setId === "COW" ? "Warm" : pick(CASE_STATUS),
     allergies: pick(PATTERN_OPTIONS.deal.allergies),
     allergies__yes__explain: `AzT ${N} peanuts`,
     maladaptive_behaviors__parentguardian: pick(PATTERN_OPTIONS.deal.maladaptive_behaviors__parentguardian),
@@ -740,19 +792,40 @@ export function buildValues({ round, pat, slot = slotOfRound(round), cFull = fal
 export const ENTRY_AT_CREATE_RECORDS = Object.freeze(BTRBT_DOB_VIA_CONTACT ? ["bcba"] : ["bcba", "bt1", "bt2"]);
 // NY-W first step = one record per entity (final-pass review 3): its BT/RBT 2 gets Yes later, in E3-ENTER-W part 2.
 const ENTRY_LATER = Object.freeze({ NYW: ["bt2"] });
+const createArgs = (set) => ({
+  round: set.round, pat: PATTERN(set.id), slot: slotOfRound(set.round), cFull: set.pattern === "C-full",
+  r3Blank: set.pattern === "C", btType: set.btType, bt2Type: set.bt2Pushed ? "RBT" : set.btType, setId: set.id
+});
+// PHASE C (matrix MC-T leg 1; rows T3, T4): the T3 / T4 values of the set's state for the workflow-made BT/RBT Contact,
+// written by push E4-MCT1 (the same values the legacy Contact-first rounds carried; NJ zip 07104 keeps its zero: NJ-14).
+export const MCT_LEG1_PROPERTIES = Object.freeze(["address", "city", "state_dropdown", "zip", "phone", "gender_employee", "gender"]);
+export function employeeContactLeg1(setId, contactRecord = "bt1Contact") {
+  const c = buildValues({ ...createArgs(setById(setId)), employeeContacts: true })[contactRecord];
+  return Object.fromEntries(MCT_LEG1_PROPERTIES.map((p) => [p, c[p]]));
+}
+// FIX PASS M2 (matrix MAN-B7 leg 1, B7-C): the B7 values of the set's state for the workflow-made BCBA Contact (the
+// legacy Contact-first rounds' bcbaContact values; NJ ZIP 07103 keeps its zero).
+export const B7_CONTACT_PROPERTIES = Object.freeze(["address", "apartment", "city", "state_dropdown", "zip", "phone"]);
+export function bcbaContactB7(setId) {
+  const c = buildValues({ ...createArgs(setById(setId)), employeeContacts: true }).bcbaContact;
+  return Object.fromEntries(B7_CONTACT_PROPERTIES.map((p) => [p, c[p]]));
+}
 export function createValues(setId) {
   const set = setById(setId);
-  const v = buildValues({
-    round: set.round, pat: PATTERN(setId), slot: slotOfRound(set.round), cFull: set.pattern === "C-full",
-    r3Blank: set.pattern === "C", btType: set.btType, bt2Type: set.bt2Pushed ? "RBT" : set.btType, setId
-  });
+  const v = buildValues(createArgs(set));
   if (set.createdBy === "webhook") {
     for (const record of ENTRY_AT_CREATE_RECORDS.filter((x) => pushedRecords(setId).includes(x) && !(ENTRY_LATER[setId] ?? []).includes(x))) {
-      v[record][ENTRY.bcba] = EMPLOYEE_ENTRY_YES; // BCBA and BT/RBT share the property
+      Object.assign(v[record], EMPLOYEE_ENTRY_PROPS); // BCBA and BT/RBT share both properties (SH-01 / R01: both boxes)
     }
   }
+  // PHASE B, INA-T0 (R98, R93 / QV a; BT/RBT RECORDS): NYW-T2 carries date 1 and COW-T2 date 2 at create (Active, no PUT).
+  const t0 = INA_T0_DATE_AT_CREATE[setId];
+  if (t0 && v.bt2) v.bt2[t0] = START_DATE_VALUE;
   return v;
 }
+// The start date the BT/RBT legs write (a fixed future day: never read as a real start).
+export const START_DATE_VALUE = "2027-01-04";
+export const INA_T0_DATE_AT_CREATE = Object.freeze({ NYW: "final_confirmed_start_date_1", COW: "final_confirmed_start_date_2" });
 // The legacy rounds (1, 2, 4 and the 11/24 plan): pattern = state slot, BT at create. Plan / check only.
 export function legacyValues(round) {
   const slot = slotOfRound(round);
@@ -761,7 +834,13 @@ export function legacyValues(round) {
 
 // ---- Date, phone and text helpers (pure) ----
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+// PHASE B (DOB-U-B, "02/30/1990"): a day that does not exist on the calendar is unreadable, as in src readTextDate.
+const realIso = (iso) => (iso && new Date(`${iso}T00:00:00Z`).toISOString().slice(0, 10) === iso ? iso : null);
 export function textDateToIso(text) {
+  const iso = textDateShape(text);
+  return iso && !Number.isNaN(new Date(`${iso}T00:00:00Z`).getTime()) ? realIso(iso) : null;
+}
+function textDateShape(text) {
   const t = String(text ?? "").trim();
   if (!t) return null;
   let m = t.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -895,7 +974,10 @@ const missing = (field, rule, list, expectsMissing) => {
   if (!expectsMissing.includes(field)) list.push(`${field} missing or wrong (${rule})`);
 };
 // Planned create values: { object, props, expectsMissing, stageId }. Employees: the email is on the record (record first).
-export function createRequirementProblems(object, props, { expectsMissing = [], stageId = props.dealstage, workdayAtCreate = false } = {}) {
+// bcbaEmailFallback (Zeke 12/14, option b; BCBA activation build): a BCBA row meant for the `email` fallback (create with
+// no valid ucaba_email_address; the integration creates it from `email` and holds it Inactive) may leave
+// ucaba_email_address blank or malformed when `email` is valid. Off by default: the W sets keep ucaba_email_address = email.
+export function createRequirementProblems(object, props, { expectsMissing = [], stageId = props.dealstage, workdayAtCreate = false, bcbaEmailFallback = false } = {}) {
   const p = [];
   if (trimmed(props[RECORD_GATE]) !== "true") missing(RECORD_GATE, object === "deal" ? "C-1" : object === "bcba" ? "B-1" : "T-1", p, expectsMissing);
   if (trimmed(props.test_record) === "true") missing("test_record", "C-6 / B-5 / T-5", p, expectsMissing);
@@ -911,7 +993,10 @@ export function createRequirementProblems(object, props, { expectsMissing = [], 
   for (const f of CONTACT_FED[object]) if (f in props) p.push(`${f} is Contact-fed: never written on the ${object} (a read-only property sync from the workflow-made Contact)`);
   if (!isValidEmail(props.email)) missing("email", object === "bcba" ? "B-8: the BCBA email, written on the record at create (record first)" : "T-7: the BT/RBT email, written on the record at create (record first)", p, expectsMissing);
   // 12/02 Zeke (Q-058): a BCBA create also needs `ucaba_email_address` (the CentralReach primary email; blank = missing-required error).
-  if (object === "bcba" && !isValidEmail(props.ucaba_email_address)) missing("ucaba_email_address", "B4: the BCBA CentralReach primary email (12/02 Zeke Q-058)", p, expectsMissing);
+  // 12/14: not on a fallback row with a valid `email` (bcbaEmailFallback).
+  if (object === "bcba" && !isValidEmail(props.ucaba_email_address) && !(bcbaEmailFallback && isValidEmail(props.email))) {
+    missing("ucaba_email_address", "B4: the BCBA CentralReach primary email (12/02 Zeke Q-058; 12/14 the `email` fallback only on a row marked bcbaEmailFallback)", p, expectsMissing);
+  }
   // 12/04 (rule 4; Zeke Message D): every employee create body carries a real date of birth on the record (a BT/RBT
   // only when the property is writable; else it is read on the record before Send to Onboarding = true).
   if ((object === "bcba" || !BTRBT_DOB_VIA_CONTACT) && !textDateToIso(props.date_of_birth)) missing("date_of_birth", `${object === "bcba" ? "B5" : "T2"}: 12/04 a blank or unreadable date of birth is an error before the create`, p, expectsMissing);
@@ -919,7 +1004,7 @@ export function createRequirementProblems(object, props, { expectsMissing = [], 
   return p;
 }
 // A HubSpot read before an Entered = Yes edit (spec: names, Case date of birth, employee email, record gate).
-export function entryRequirementProblems(object, read, { expectsMissing = [] } = {}) {
+export function entryRequirementProblems(object, read, { expectsMissing = [], bcbaEmailFallback = false } = {}) {
   const p = [];
   if (trimmed(read[RECORD_GATE]) !== "true") missing(RECORD_GATE, "C-1 / B-1 / T-1", p, expectsMissing);
   if (trimmed(read.test_record) === "true") missing("test_record", "C-6 / B-5 / T-5", p, expectsMissing);
@@ -933,7 +1018,10 @@ export function entryRequirementProblems(object, read, { expectsMissing = [] } =
       ? "B-8: the BCBA email written at create is blank or not an email"
       : "T-7: the BT/RBT email written at create is blank or not an email", p, expectsMissing);
     // 12/02 Zeke (Q-058): the BCBA create reads `ucaba_email_address` as the CentralReach primary email.
-    if (object === "bcba" && !isValidEmail(read.ucaba_email_address)) missing("ucaba_email_address", "B4: the BCBA ucaba_email_address (CentralReach primary email) is blank or not an email", p, expectsMissing);
+    // 12/14: a fallback row (bcbaEmailFallback) is created from a valid `email` instead.
+    if (object === "bcba" && !isValidEmail(read.ucaba_email_address) && !(bcbaEmailFallback && isValidEmail(read.email))) {
+      missing("ucaba_email_address", "B4: the BCBA ucaba_email_address (CentralReach primary email) is blank or not an email", p, expectsMissing);
+    }
     // 12/04 (rule 4): blank on a create is an error. The BCBA's is written at create; the BT/RBT's comes from its
     // workflow-made Contact (--e2e-contact-dob): a BT/RBT without it is stopped here, before Send to Onboarding = true.
     if (!textDateToIso(read.date_of_birth)) missing("date_of_birth", object === "bcba" || !BTRBT_DOB_VIA_CONTACT
@@ -966,7 +1054,7 @@ export function updateRequirementProblems(object, read, { expectsMissing = [] } 
 // 12/04: an employee create is a success with External System ID = the HubSpot record ID (no waiting outcome).
 const HM_CREATE = "if it creates: success, External System ID = the HubSpot record ID, no Workday ID at create (12/04)";
 // A BT/RBT carries Send to Onboarding = true in its create body only when its date of birth can be too.
-const BT_ENTRY_AT_CREATE = BTRBT_DOB_VIA_CONTACT ? {} : { [ENTRY.bt]: EMPLOYEE_ENTRY_YES };
+const BT_ENTRY_AT_CREATE = BTRBT_DOB_VIA_CONTACT ? {} : { ...EMPLOYEE_ENTRY_PROPS };
 // The NY-W round, for the hand-made names and values that name it.
 const NYW_ROUND = setById("NYW").round;
 // Not re-expressible as an update (task 4): these rows prove the CREATE-path Workday lookup
@@ -1002,8 +1090,41 @@ const recordFirstHold = (was) => `HELD (record first, Zeke 2026-11-25): this leg
 // set record cannot carry the row (Zeke 12/04: reuse the create-round records); a record with a create-time difference
 // (extra, stage, expectsMissing, copiesFrom, guardian, workdayAtCreate, entryAtCreate) needs no ownRecord.
 const OWN_UNLINKED = "must stay unlinked (no CentralReach record): a set record is linked after E3";
+// PHASE B (E7.S): the SDI record sets. Case key, its stage move, and the employee keys `${set}-BCBA` / `${set}-BT`.
+export const SDI_SETS = Object.freeze([
+  { set: "SDI-PAU", cases: ["SDI-PAU"], to: ["paused"], caseRow: "SDI-C1", bcbaRow: "SDI-B1", btRow: "SDI-T1", employeeSet: "NYW" },
+  { set: "SDI-DISQ", cases: ["SDI-DISQ"], to: ["disqualified"], caseRow: "SDI-C2", bcbaRow: "SDI-B2", btRow: "SDI-T2", employeeSet: "COW" },
+  { set: "SDI-DIS", cases: ["SDI-DIS"], to: ["discharged"], caseRow: "SDI-C3", bcbaRow: "SDI-B3", btRow: "SDI-T3", employeeSet: "NJW" },
+  { set: "SDI-CL", cases: ["SDI-CL"], to: ["closedLost"], caseRow: "SDI-C4", bcbaRow: "SDI-B4", btRow: "SDI-T4", employeeSet: "NYW" },
+  { set: "SDI-2C", cases: ["SDI-2C-A", "SDI-2C-B"], to: ["paused", "discharged"], caseRow: "SDI-C5", bcbaRow: "SDI-B5", btRow: "SDI-T5", employeeSet: "COW" }
+]);
+// REBIND SHOULD-FIX 7: the SDI employees (hand-made keys), for the `inactive` reads of SDI-C0 link 3.
+const SDI_EMPLOYEES = SDI_SETS.flatMap((x) => [`${x.set}-BCBA`, `${x.set}-BT`]);
+// The five BT/RBT work-address properties (R51: blank at create on the SDI-PAU BT/RBT, nothing sent).
+export const WORK_ADDRESS_PROPERTIES = Object.freeze(["street_address__work_", "apartment__work", "city__work_", "state__work_", "postal_code__work_"]);
+function sdiRecords() {
+  const out = {};
+  for (const sdi of SDI_SETS) {
+    sdi.cases.forEach((key, i) => {
+      out[key] = { set: "NYW", object: "deal", row: sdi.caseRow, proves: ["BR19"], stage: "firstThreeDays", entryAtCreate: true,
+        guardian: { firstname: `Sdi Azure Test R${setById("NYW").round} HM ${key.replace(/-/g, "")}`, lastname: "Swanson" },
+        extra: { [ENTRY.deal]: ENTRY_YES },
+        expected: `${sdi.caseRow}${sdi.cases.length > 1 ? ` (${"ab"[i]})` : ""}: one webhook create on First Three Days; E7.S moves it to ${sdi.to[i]}` };
+    });
+    out[`${sdi.set}-BCBA`] = { set: sdi.employeeSet, object: "bcba", letter: `${sdi.set.replace(/-/g, "")}B`, row: sdi.bcbaRow, proves: ["B4"],
+      ownRecord: "linked only to its own SDI Case(s): a set BCBA is linked to a W-set Case (stage-driven Inactive would reach the W set)",
+      expected: `${sdi.bcbaRow}: created Active (INA-B0, CentralReach GET isActive = true), Inactive after every linked Case is at an Inactive stage` };
+    out[`${sdi.set}-BT`] = { set: sdi.employeeSet, object: "bt", letter: `${sdi.set.replace(/-/g, "")}T`, row: sdi.btRow, proves: ["T2"],
+      extra: { final_confirmed_start_date_1: "2027-01-04", ...(sdi.set === "SDI-PAU" ? Object.fromEntries(WORK_ADDRESS_PROPERTIES.map((x) => [x, ""])) : {}) },
+      // SDI-DISQ BT/RBT (M02): the Contact phone `12345` add-on is NOT BUILT (the script writes no employee Contact phone;
+      // record first): M02 is UNIT-ONLY on this record (q8SkipBadField.test.mjs:294), the row's own fallback.
+      expected: `${sdi.btRow}: created Active (date 1 filled, CentralReach GET isActive = true)` };
+  }
+  return out;
+}
 export const HANDMADE = Object.freeze({
-  "CO-30": { set: "COW", object: "deal", row: "CO-30", proves: ["C3"], extra: { phi_date_of_birth: "" }, expectsMissing: { fields: ["phi_date_of_birth"], outcome: "error: missing date of birth, no create" } },
+  // FINAL (SHOULD-FIX 8): the matrix row is R2-30; the record key stays CO-30 (run sheet E2.2 names it).
+  "CO-30": { set: "COW", object: "deal", row: "R2-30", proves: ["C3"], extra: { phi_date_of_birth: "" }, expectsMissing: { fields: ["phi_date_of_birth"], outcome: "error: missing date of birth, no create" } },
   "X02-1": { set: "COW", object: "deal", row: "X02-1", proves: ["C2"], extra: { phi_last_name: "" }, expectsMissing: { fields: ["phi_last_name"], outcome: "error: missing last name, no create" } },
   "X01-4": { set: "COW", object: "deal", row: "X01-4", proves: ["BR6"], stage: "cleanup1", expectsMissing: { fields: ["dealstage"], outcome: "skipped excluded_stage" } },
   "X01-4b": { set: "COW", object: "deal", row: "X01-4", proves: ["BR6"], stage: "cleanup2", expectsMissing: { fields: ["dealstage"], outcome: "skipped excluded_stage" } },
@@ -1013,11 +1134,16 @@ export const HANDMADE = Object.freeze({
     // With no email no Contact is found for its date of birth (BTRBT_DOB_VIA_CONTACT), so the date is missing too.
     expectsMissing: { fields: ["email", ...(BTRBT_DOB_VIA_CONTACT ? ["date_of_birth"] : [])], outcome: "error: missing email (and date of birth), no create" } },
   "X04-3b": { set: "COW", object: "bt", letter: "B", row: "X04-3", proves: ["T2"], extra: { last_name: "" }, expected: HM_CREATE, expectsMissing: { fields: ["last_name"], outcome: "error: missing last name, no create" } },
-  // 12/02 Zeke (Q-058): the BCBA primary email is `ucaba_email_address`; NJ-5 blanks it (`email` stays filled: no fallback).
-  "NJ-5": { set: "NJB", object: "bcba", letter: "A", row: "NJ-5", proves: ["B4"], extra: { ucaba_email_address: "" }, expected: HM_CREATE, expectsMissing: { fields: ["ucaba_email_address"], outcome: "error: missing ucaba_email_address, no create" } },
+  // 12/02 Zeke (Q-058): the BCBA primary email is `ucaba_email_address`. Zeke 12/14 (option b, BCBA activation build):
+  // a create with no valid ucaba_email_address falls back to `email` (created, then held Inactive), so NJ-5 stays a
+  // negative only with BOTH blank: error "Missing required field: ucaba_email_address", zero CentralReach calls.
+  "NJ-5": { set: "NJB", object: "bcba", letter: "A", row: "NJ-5", proves: ["B4"], extra: { ucaba_email_address: "", email: "" }, expected: HM_CREATE,
+    expectsMissing: { fields: ["ucaba_email_address", "email"], outcome: "error: Missing required field: ucaba_email_address (both emails blank, 12/14), no create, 0 CentralReach calls" } },
   // Q8-4 b (12/09): a malformed value in a create-required field still fails the create (an update only skips it).
-  "Q8-4b": { set: "NJB", object: "bcba", letter: "E", row: "Q8-4b", proves: ["B4"], extra: { ucaba_email_address: "azure-test-not-an-email" }, expected: HM_CREATE,
-    expectsMissing: { fields: ["ucaba_email_address"], outcome: "error: Unreadable value: ucaba_email_address, no create, no CentralReach call (a malformed primary email is not a skip on a create)" } },
+  // Zeke 12/14: a malformed ucaba_email_address with a valid `email` now CREATES (from `email`, Inactive, skip note), so
+  // Q8-4b blanks `email` to stay the negative: unreadable ucaba_email_address, error, no CentralReach call.
+  "Q8-4b": { set: "NJB", object: "bcba", letter: "E", row: "Q8-4b", proves: ["B4"], extra: { ucaba_email_address: "azure-test-not-an-email", email: "" }, expected: HM_CREATE,
+    expectsMissing: { fields: ["ucaba_email_address", "email"], outcome: "error: Unreadable value: ucaba_email_address (email blank, 12/14), no create, no CentralReach call (a malformed primary email is not a skip on a create)" } },
   // Coverage fix 12/11 (must-fix 6 a): the BT/RBT side of the Q8 create exception: a malformed `email` (CentralReach
   // requires it) still fails the create (src employeeSyncWorkflow.mjs: checked before the validator).
   "Q8-4b-T": { set: "NJB", object: "bt", letter: "H", row: "Q8-4b", proves: ["T2"], extra: { email: "azure-test-not-an-email" }, expected: HM_CREATE,
@@ -1040,7 +1166,6 @@ export const HANDMADE = Object.freeze({
   "CR-400-T": { set: "NYW", object: "bt", letter: "D", row: "CR-400", proves: ["BR9"], extra: { last_name: `Swanson Azure Test R${NYW_ROUND} HM #400` }, expected: "CR-400: CentralReach is expected to refuse the create" },
   "CR-400-B2": { set: "NYW", object: "bcba", letter: "E", row: "CR-400", proves: ["BR9"], extra: { first_name: "Azure Test ".repeat(10).slice(0, 101) }, expected: "CR-400 candidate 2", onlyOnRequest: true },
   "CR-400-T2": { set: "NYW", object: "bt", letter: "E", row: "CR-400", proves: ["BR9"], extra: { first_name: "Azure Test ".repeat(10).slice(0, 101) }, expected: "CR-400 candidate 2", onlyOnRequest: true },
-  "HM-LV30": { set: "COW", object: "bt", letter: "C", row: "LV-30", proves: ["BR13"], expected: "LV-30: create 200, writeback rejected (error)", ownRecord: "its create meets a validation rule switched on for this create only" },
   // 12/11 pruning (Zeke BB4 / BB5: "We don't need to test any unticking or ticking"; Q1 "leave this"): the hand-made
   // records HM-LV28, G-3, G-8, X04-2 and X04-2-B are removed with rows LV-28, G-3, G-8, X04-2 / X04-2b / X04-2c.
   // 12/11 pruning review: X02-3 is removed with E6.3 / X07a-9 (Zeke hand-ticks the creates box: a ticking test).
@@ -1053,13 +1178,10 @@ export const HANDMADE = Object.freeze({
   "LV-29a": { set: "NJB", object: "bt", letter: "D", row: "LV-29", proves: ["BR3"], exception: WORKDAY_AT_CREATE_EXCEPTION },
   "LV-29b": { set: "NJB", object: "bt", letter: "E", row: "LV-29", proves: ["BR3"], exception: WORKDAY_AT_CREATE_EXCEPTION },
   // Ruling e: LV-26 (the lookup-failure retry create) on its own fresh hand-made BT/RBT (NJ values, record first, no Workday ID).
-  "HM-LV26": { set: "NJB", object: "bt", letter: "F", row: "LV-26", proves: ["BR14"], expected: "LV-26: one create on the retry, success, External System ID = the HubSpot record ID",
-    ownRecord: "a create on the retry needs an employee never created" },
   // Review 2 M5: dedicated fresh records of this run for the BLANK cases. LV-31: produced through the SOURCE (the
   // Case association removed so Active Cases Sync blanks the count; no script writes active_cases_count).
   // U2-3 / U2-3b (record first, Zeke 2026-11-25): the email is script-written now, so the blank is written on the record.
-  "U2-3-B": { set: "NYW", object: "bcba", letter: "J", row: "U2-3", proves: ["B4"], extra: { [ENTRY.bcba]: EMPLOYEE_ENTRY_YES }, entryAtCreate: true, expected: "U2-3: one create (success), then linked; then the record ucaba_email_address is blanked (12/02 Zeke Q-058)",
-    ownRecord: "review 2 M5: a dedicated record for the blank primary email" },
+  // FIX PASS M2 (matrix "NOT made": U2-3-B; U2-3 runs on the NY-W BCBA, push E13-U23B): the U2-3-B record is removed.
   "U2-3b-T": { set: "NYW", object: "bt", letter: "M", row: "U2-3b", proves: ["T2"], extra: { ...BT_ENTRY_AT_CREATE }, entryAtCreate: !BTRBT_DOB_VIA_CONTACT, expected: "U2-3b: one create (success), then linked; then the record email is blanked",
     ownRecord: "review 2 M5: a dedicated record for the blank primary email" },
   "LV-31-T": { set: "COW", object: "bt", letter: "D", row: "LV-31", proves: ["T7"], expected: "LV-31: one create (success), then linked; active_cases_count from Active Cases Sync",
@@ -1067,13 +1189,13 @@ export const HANDMADE = Object.freeze({
   // Never Entered: only the Case end of the LV-31-T association that drives active_cases_count (no CentralReach record).
   "LV-31-C": { set: "COW", object: "deal", row: "LV-31", proves: ["T7"], ownRecord: "only the Case end of the LV-31-T association; never Entered" },
   "LV-32a": { set: "NJW", object: "bt", letter: "A", row: "LV-32", proves: ["T1", "TL1"], extra: { location: "New Jersey;New York", ...BT_ENTRY_AT_CREATE }, entryAtCreate: !BTRBT_DOB_VIA_CONTACT, expected: "LV-32: one create (success, External System ID = the HubSpot record ID); the row reads the form" },
-  "LV-32b": { set: "NYW", object: "bt", letter: "J", row: "LV-32", proves: ["T1", "TL1"], extra: { location: "", ...BT_ENTRY_AT_CREATE }, entryAtCreate: !BTRBT_DOB_VIA_CONTACT, expected: "LV-32: one create (success, External System ID = the HubSpot record ID); the row reads the form" },
+  // PHASE B (BT/RBT review): LV-32b dropped (its record and its create removed).
   "U-26": { set: "NYW", object: "bcba", letter: "I", row: "U-26", proves: ["BR11"], exception: WORKDAY_AT_CREATE_EXCEPTION },
   "U-32": { set: "NYW", object: "bt", letter: "K", row: "U-32", proves: ["BR11"], exception: WORKDAY_AT_CREATE_EXCEPTION },
-  "U-44": { set: "NYW", object: "bt", letter: "L", row: "U-44", proves: ["BR9"], expected: HM_CREATE, ownRecord: OWN_UNLINKED },
-  "LV-15": { set: "COW", object: "deal", row: "LV-15", proves: ["BR9"], ownRecord: OWN_UNLINKED },
-  // Values copied from the NJ-W BT/RBT 2 by a HubSpot read; created with --only LV-45R after E3.
-  "LV-45R": { set: "NJW", object: "bt", letter: "B", row: "LV-45R", proves: ["BR5"], copiesFrom: { set: "NJW", record: "bt2" }, expected: "LV-45R: never Entered; typed at E15.1", onlyOnRequest: true },
+  // FINAL (SHOULD-FIX 8): row U-44 is REMOVED 12/14 (no typed-ID test); the record keeps its key (run sheet E2.2) and is only
+  // the second BT/RBT of the U-13 / U-14 label legs.
+  "U-44": { set: "NYW", object: "bt", letter: "L", row: "U-13 / U-14 (second BT/RBT; row U-44 REMOVED 12/14)", proves: ["BR9"], expected: HM_CREATE, ownRecord: OWN_UNLINKED },
+  // QE / QS (ledger R87): the LV-45R record is removed (a typed-ID leg).
   // Coverage fix 12/11: HM-REENROL-B removed. Row REENROL is proven on the set BCBAs (NY-W, CO-W, NJ-W), which carry
   // Send to Onboarding = true in their create body (createAfterTick at E3-W / E3-NYW and the REENROL read at E3.1a / b);
   // the extra record would have made a CentralReach employee no row asks for (matrix M:402, run sheet :282).
@@ -1082,11 +1204,60 @@ export const HANDMADE = Object.freeze({
   "HM-DUPWD-B": { set: "NYW", object: "bcba", letter: "L", row: "DUPWD (12/04 rule 9)", proves: ["BR11"], extra: { workday_id: setById("NYW").workday.bcba }, workdayAtCreate: true,
     expected: "error ANOTHER_HUBSPOT_RECORD_LINKED (the linked NY-W record holds this Workday ID), no create, no CentralReach write" },
   "HM-DUPWD-T": { set: "NYW", object: "bt", letter: "O", row: "DUPWD (12/04 rule 9)", proves: ["BR11"], extra: { workday_id: setById("NYW").workday.bt1 }, workdayAtCreate: true,
-    expected: "error ANOTHER_HUBSPOT_RECORD_LINKED (the linked NY-W record holds this Workday ID), no create, no CentralReach write" }
+    expected: "error ANOTHER_HUBSPOT_RECORD_LINKED (the linked NY-W record holds this Workday ID), no create, no CentralReach write" },
+  // QP 3.3 item 3 (stage-walk plan 2.1; Zeke QO; ledger SW-00): the walk Case. Created on Intake Complete with case_status
+  // Warm (the create value, QO; keepCaseStatus passes it through createAllowedWorkflowProps), Entered at create (one
+  // webhook create, one new CentralReach client), initial_auth_tracks Prior Authorization Required (walk step 6), no staff
+  // associations (segment B needs a bare Case) and every hijack-guard field blank (WALK_C_BLANKS; stage-walk.mjs checks
+  // them by GET before the first move). Walked by stage-walk.mjs --walk case, then --walk after-ongoing (run step E7.W).
+  "WALK-C": { set: "NYW", object: "deal", row: "WALK-C create (QO)", proves: ["BR19"], stage: "intakeComplete", keepCaseStatus: true, entryAtCreate: true,
+    guardian: { firstname: `Walk Azure Test R${NYW_ROUND} HM WALKC`, lastname: "Swanson" },
+    extra: { case_status: "Warm", [ENTRY.deal]: ENTRY_YES, initial_auth_tracks: "Prior Authorization Required",
+      ...Object.fromEntries(["currently_receiving_aba_services_", "prior_auth_steps_required", "n2nd_eligibility_check_status", "ia_bcba_name",
+        "initial_assessment_bcba_assigned", "crentered_ongoing_auth", "ia_signed_by_parentguardian", "case_fail", "confirmed_start_date",
+        "checkpoints__ia_in_process"].map((p) => [p, ""])) },
+    expected: "WALK-C (QO): one webhook create, CR ID and link written; case_status Warm after create; labels All Clients + state + Active Client 1125427 + Pending 97151 Services 1156742, none of the 15 stage labels" },
+  // ---- PHASE B (12/14; BCBA change set B-064 / RECORDS as corrected by its review) ----
+  // The BCBA fallback records (12/14 option b). Created at E2.2 with NO Case association; Entered at E3.3 (PH-NY-B,
+  // PH-CO-B) by push E3-ENTER-HM. Every Active / Inactive verdict is the CentralReach GET `isActive` (CHECKS E3-PH, E4-PH-*).
+  "PH-NY-B": { set: "NYW", object: "bcba", letter: "PHNY", row: "INA-B1", proves: ["B4"], bcbaEmailFallback: true,
+    extra: { ucaba_email_address: "", email: `zeke+bcba_hm_phny_azure_test_${setById("NYW").round}@optidge.com` },
+    expected: "INA-B1 HARD GATE: one create POST from `email` (lower-cased), then GET + PUT isActive false; CentralReach GET isActive = false" },
+  "PH-CO-B": { set: "COW", object: "bcba", letter: "PHCO", row: "INA-B1m", proves: ["B4"], bcbaEmailFallback: true,
+    extra: { ucaba_email_address: "azure-test-not-an-email", email: `zeke+bcba_hm_phco_azure_test_${setById("COW").round}@optidge.com` },
+    expected: "INA-B1m: POST from `email`, PUT isActive false; last_sync_error \"Synced; not sent (unreadable value): ucaba_email_address\"; CentralReach GET isActive = false" },
+  // PENDING ZEKE 12/14 (WH-503; ruling 11): made only with --only PH-NJ-B and the PENDING_ZEKE_FLAGS flag (off by default).
+  "PH-NJ-B": { set: "NJB", object: "bcba", letter: "PHNJ", row: "INA-B1 (backup)", proves: ["B4"], bcbaEmailFallback: true, onlyOnRequest: true, pendingZeke: "WH-503",
+    extra: { ucaba_email_address: "", email: `zeke+bcba_hm_phnj_azure_test_${setById("NJB").round}@optidge.com` },
+    expected: "INA-B1 backup half: backup create from `email` inside WH-503, then PUT isActive false; PENDING ZEKE 12/14: WH-503" },
+  "EM-BAD-B": { set: "NJB", object: "bcba", letter: "EMBAD", row: "EM-BAD-B", proves: ["B4"], bcbaEmailFallback: true, extra: { ucaba_email_address: "", email: "azure-test-not-an-email" },
+    expectsMissing: { fields: ["email", "ucaba_email_address"], outcome: "error: Unreadable value: email (UCA blank, 12/14), no create, 0 CentralReach calls" } },
+  "DOB-U-B": { set: "NJB", object: "bcba", letter: "DOBU", row: "DOB-U-B", proves: ["B5"], extra: { date_of_birth: "02/30/1990" },
+    expectsMissing: { fields: ["date_of_birth"], outcome: "error: Unreadable date: date_of_birth, no create, 0 CentralReach calls" } },
+  // BT/RBT R20-T (R20): an unreadable date of birth on a create, error before any call; archived after the read (QQ).
+  "R20-T": { set: "NJB", object: "bt", letter: "R20", row: "R20-T", proves: ["T2"], ...(BTRBT_DOB_VIA_CONTACT ? {} : { extra: { date_of_birth: "azure-test-not-a-date" } }),
+    expectsMissing: { fields: ["date_of_birth"], outcome: "error: Unreadable date: date_of_birth, no CentralReach call, no employee_id" } },
+  // ---- E7.S stage-driven Inactive (Case set R7-C16 as corrected; SDI-C0..C6, SDI-B1..B7, SDI-T1..T5, SDI-T2R, SDI-CHAIN) ----
+  // Each SDI set: a Case on First Three Days (NY values, Entered at create) + its own BCBA (valid UCA: Active, INA-B0) and
+  // BT/RBT (`final_confirmed_start_date_1` filled: Active). Employees are Entered at E7.S part 1 (both boxes, same
+  // US/Eastern day as the create). SDI-2C: two Cases sharing one BCBA and one BT/RBT.
+  ...sdiRecords(),
+  // FIX PASS M6 (matrix INS-C1, run sheet R7-B2 / R7-B5): record SIG-C-B (CO values, valid UCA), made before E3.3; E3.3
+  // moves it to BCBA Disqualified 1275697163, reads `inactive` = Inactive (flow 1925691739), then sets the trigger pair.
+  "SIG-C-B": { set: "COW", object: "bcba", letter: "SIGCB", row: "INS-C1", proves: ["B4"], ownRecord: "created in a Make Inactive stage before its first run (the signal at create)",
+    expected: "INS-C1: one POST, then one PUT isActive false (INACTIVE_SIGNAL_DEACTIVATED); CentralReach GET isActive = false" },
+  // INS-C2 (BT/RBT text wins, ruling 8): created WITHOUT the pair; API to Terminated 1299798140; `inactive` read; then the pair.
+  "INS-C2-T": { set: "COW", object: "bt", letter: "INSC2", row: "INS-C2", proves: ["T2"], extra: { final_confirmed_start_date_1: "2027-01-04" },
+    expected: "INS-C2: POST, then GET + PUT isActive false once; CentralReach GET isActive = false" }
 });
+// The hijack-guard fields the walk Case is created without (stage-walk plan 2.1 / 2.4, H1-H4, H8).
+export const WALK_C_BLANKS = Object.freeze(Object.entries(HANDMADE["WALK-C"].extra).filter(([, v]) => v === "").map(([k]) => k));
+// QP 3.1 item 4 (stage-walk plan 2.1-2.3; sandbox flow read 2026-12-11): the sandbox workflows a WORKFLOW step of the walk
+// triggers, by GATE.stages key of the stage they move the Case to (written here: the walk helper holds no ID).
+export const STAGE_MOVE_WORKFLOWS = Object.freeze({ iaInProcess: "1925730152", iaComplete: "1925715582", serviceReady: "1925725488",
+  firstThreeDays: "1925730309", ongoing: "1925691755", reassessment: "1925724586" });
 // Keys of records a push creates (saved in handmade-e2e.json like the hand-made records).
 export const PUSH_CREATED = Object.freeze({
-  "X02-5-G2": { object: "contact", push: "E7-RULES-d", props: { firstname: `Ron Azure Test R${NYW_ROUND} Second`, lastname: "Swanson" } }
 });
 
 // The properties of one hand-made record (spec 3.3): no gate box, Entered blank, no credentials.
@@ -1105,14 +1276,60 @@ export function handmadeProps(key) {
   const email = `zeke+${hm.object}_hm_${letter.toLowerCase()}_azure_test_${N}@optidge.com`;
   if (hm.object === "bcba") {
     // The set's Send to Onboarding is not copied: a hand-made record carries it only from its own `extra` (entryAtCreate).
-    const { workday_id, [ENTRY.bcba]: entryOfSet, ...bcba } = v.bcba;
+    const { workday_id, [ENTRY.bcba]: entryOfSet, [REPLACED_EMPLOYEE_ENTRY]: credentialingOfSet, ...bcba } = v.bcba;
     return { ...bcba, bcba_name: `Zeke Swanson Bcba Azure Test Round ${v.word} Hand Made ${letter}`,
       last_name: `Swanson BCBA Azure Test R${N} HM ${key}`, email, ucaba_email_address: email, ...(hm.extra ?? {}) }; // 12/02 Zeke (Q-058): both filled, same value
   }
-  const { [ENTRY.bt]: btEntryOfSet, ...bt1 } = v.bt1;
+  const { [ENTRY.bt]: btEntryOfSet, [REPLACED_EMPLOYEE_ENTRY]: btCredentialingOfSet, ...bt1 } = v.bt1;
   return { ...bt1, bt_name: `Jane Swanson Azure Test Round ${v.word} Hand Made ${letter}`,
     last_name: `Swanson Azure Test R${N} HM ${key}`, email, ...(hm.extra ?? {}) };
 }
+// Zeke QQ (ledger QQ-1, R85): a negative test record (its row expects an error, or the CR-400 refused create) is
+// archived right after its check (an error is not retried but stays in the daily sweep). --e2e-archive archives only
+// these, only when the HubSpot record holds no CentralReach ID, and only with --write (create-test-records.mjs).
+export const SDI_CASE_NOTE = Object.freeze({
+  paused: "Paused 1344955718: In-Active Client + Paused 1052650, no staffing label; linked employees Inactive by the stage flow",
+  disqualified: "Disqualified 1136629070: In-Active Client, no staffing label; linked employees Inactive by the stage flow",
+  discharged: "Discharged 1315313037: In-Active Client + Discharged 1052647, no staffing label; linked employees Inactive by the stage flow",
+  closedLost: "Closed Lost: In-Active Client, no staffing label; linked employees Inactive by the stage flow"
+});
+export const PH_CO_VALID_UCA = `zeke+bcba_hm_phco_uca_azure_test_${setById("COW").round}@optidge.com`;
+export const FIRST_THREE_DAYS_TRIGGER = "Success BT/RBT1";
+export const PHASE_B_NEGATIVES = Object.freeze(["EM-BAD-B", "DOB-U-B", "R20-T"]);
+// PHASE B (ruling 3): the FZ-2 CentralReach set-up writes run only with --write and their step's own flag.
+export const FZ2_STEP_FLAGS = Object.freeze({ "E4.1": "--fz2-e41-yes", "E8.2": "--fz2-e82-yes" });
+// PHASE B (ruling 11): legs PENDING ZEKE run only with their flag (off by default; never passed before Zeke answers).
+export const PENDING_ZEKE_FLAGS = Object.freeze({ "WH-503": "--wh503-zeke-answered" });
+// PHASE B (BCBA review R7-B8): the E4.9 legs on PH-NY-B. The addresses are the script's own test addresses.
+const phEmail = (tagText) => `zeke+bcba_hm_ph${tagText}_azure_test_${setById("NYW").round}@optidge.com`;
+// Leg 5: upper case plus a leading and trailing space; leg 6: the same address, one letter's case changed, one trailing space.
+export const PH_UCA_LEG5 = `  Zeke+BCBA_HM_PHuca_Azure_Test_${setById("NYW").round}@Optidge.com  `;
+export const PH_UCA_LEG6 = `Zeke+BCBA_HM_PHuca_Azure_Test_${setById("NYW").round}@OPtidge.com `;
+export const PH_UCA_STORED = PH_UCA_LEG5.trim().toLowerCase();
+export const PH_LEGS = Object.freeze([
+  { leg: 1, row: "INA-B2", props: { medicaid_id__ny: { $tag: "E49-1" } }, note: "update sent; isActive false" },
+  { leg: 2, row: "INA-B3b", props: { bcba_informed_start_date: START_DATE_VALUE, medicaid_id__nj: { $tag: "E49-2" } }, note: "a start date never activates a BCBA; isActive false" },
+  { leg: 3, row: "INA-B4", props: { email: phEmail("4") }, primaryEmail: phEmail("4"), note: "primaryEmail = the new `email` (UCA blank); isActive false" },
+  { leg: 4, row: "INA-B3c", props: { ucaba_email_address: "azure-test-not-an-email" }, skip: true, note: "noop + skip note (unreadable ucaba_email_address); isActive false" },
+  { leg: 5, row: "INA-B3", props: { ucaba_email_address: PH_UCA_LEG5 }, primaryEmail: PH_UCA_STORED, active: true,
+    note: "ONE PUT: isActive true + primaryEmail = the UCA trimmed and lower-cased; isActive true" },
+  { leg: 6, row: "EMAIL-CASE", props: { ucaba_email_address: PH_UCA_LEG6 }, noop: true, active: true, note: "same address (case and a trailing space): noop, primaryEmail unchanged" },
+  { leg: 7, row: "INA-B5", props: { email: phEmail("7") }, noop: true, active: true, note: "noop: primaryEmail stays the UCA; isActive true" },
+  { leg: 8, row: "INA-X1 HARD GATE", props: { ucaba_email_address: "", medicaid_id__ny: { $tag: "E49-8" } }, active: true,
+    expectsMissing: { fields: ["ucaba_email_address"], outcome: "the UCA is cleared on purpose (INA-X1): isActive stays true, primaryEmail held" },
+    note: "isActive true (a blank UCA never deactivates); primaryEmail held" },
+  { leg: 9, row: "INA-X1b", props: { email: phEmail("9") }, active: true,
+    expectsMissing: { fields: ["ucaba_email_address"], outcome: "UCA still blank: primaryEmail held, isActive true" }, note: "primaryEmail held; isActive true" },
+  { leg: 10, row: "INA-X1b (UCA put back)", props: { ucaba_email_address: PH_UCA_LEG5 }, noop: true, active: true, note: "one GET, no PUT" }
+]);
+// BT/RBT review M-6: U-45a-T (no webhook, never in CentralReach) is archived after its last check (E6.6 sweep half c).
+export const ARCHIVE_AFTER_LAST_CHECK = Object.freeze(["U-45a-T"]);
+export const isNegativeTestRecord = (key) => {
+  const h = HANDMADE[key];
+  if (!h) return false;
+  return ARCHIVE_AFTER_LAST_CHECK.includes(key) || h.row === "CR-400" || /^error\b/.test(String(h.expectsMissing?.outcome ?? "")) || /^error\b/.test(String(h.expected ?? ""));
+};
+export const NEGATIVE_TEST_RECORDS = Object.freeze(Object.keys(HANDMADE).filter(isNegativeTestRecord));
 // The date --e2e-contact-dob writes on the workflow-made Contact of a hand-made BT/RBT ("" = none: not a BT/RBT, the
 // switch off, a row that expects it missing (DOB-T, X04-3a), a copied or exception record).
 export function handmadeContactDob(key) {
@@ -1165,7 +1382,10 @@ export function U1(setId) {
   deal.allergies = "Confirmed"; // 10.2 fixed override (G25-ALG)
   deal.allergies__yes__explain = ALLERGY_EXPLAIN[setId];
   deal.physician_name = `Dr AzT ${N} U1, MD`; // G25-PHY
-  deal.case_status = { $caseStatus: d.case_status === "Warm" ? "Cold" : "Warm" };
+  // FIX PASS M5 (matrix U-17 on NJ-W, R2-11 on CO-W; ST-06: NY-W Cold only at E7.1 d LV-40): NY-W U1 writes no case_status.
+  // REBIND (ruling 4): CO-W U1 writes Warm explicitly (R2-11; the Cold start is LB13-COLD); NJ-W writes Cold (U-17).
+  if (setId === "COW") deal.case_status = { $caseStatus: "Warm" };
+  else if (setId !== "NYW") deal.case_status = { $caseStatus: d.case_status === "Warm" ? "Cold" : "Warm" };
 
   const b = v.bcba;
   const bcba = {
@@ -1247,11 +1467,12 @@ const manual = (text) => ({ manual: text });
 const ed = (set, record, props, row, extra = {}) => ({ set, record, props, row, ...extra });
 const hm = (key, props, row, extra = {}) => ({ handmade: key, props, row, ...extra });
 const entryProp = (object) => ENTRY[object === "deal" ? "deal" : "bcba"];
-const entered = (setId, record, extra = {}) => ed(setId, record,
-  { [entryProp(record)]: record === "deal" ? CASE_ENTERED[PATTERN(setId)] : EMPLOYEE_ENTRY_YES }, setRow(setId, record), { entry: true, ...extra });
+// SH-01 / R01: an employee trigger edit writes both boxes (EMPLOYEE_ENTRY_PROPS); the Case its own entry value.
+const entryEdit = (object, setId) => (object === "deal" ? { [ENTRY.deal]: CASE_ENTERED[PATTERN(setId)] } : { ...EMPLOYEE_ENTRY_PROPS });
+const entered = (setId, record, extra = {}) => ed(setId, record, entryEdit(record === "deal" ? "deal" : "employee", setId), setRow(setId, record), { entry: true, ...extra });
 const hmEntered = (key, extra = {}) => {
   const h = HANDMADE[key];
-  return hm(key, { [entryProp(h.object)]: h.object === "deal" ? CASE_ENTERED[PATTERN(h.set)] : EMPLOYEE_ENTRY_YES }, h.row,
+  return hm(key, entryEdit(h.object, h.set), h.row,
     { entry: true, ...(h.expectsMissing ? { expectsMissing: h.expectsMissing } : {}), ...extra });
 };
 const hmClear = (key, extra = {}) => hm(key, { [entryProp(HANDMADE[key].object)]: "" }, `${HANDMADE[key].row} (stop rule 2)`,
@@ -1285,7 +1506,7 @@ function u1Edits(setId) {
   guardian.forEach(([name, value], i) => edits.push(ed(setId, "guardianContact",
     { [name]: value, ...(name === "location" ? { state_dropdown: u.guardianContact.state_dropdown } : {}) },
     name === "location" ? "U-48" : "K1", i ? { waitSeconds: 180 } : {})));
-  edits.push(ed(setId, "deal", u.deal, setId === "NYW" ? "NYW-U1, U-49, U-17, C24-F, X01-3, U-19" : row, { waitSeconds: 180, workflowValue: { case_status: "10.2 case_status Warm <-> Cold (only if G0-15 finds no workflow)" } }));
+  edits.push(ed(setId, "deal", u.deal, setId === "NYW" ? "NYW-U1, U-49, C24-F, X01-3" : row, { waitSeconds: 180, ...("case_status" in u.deal ? { workflowValue: { case_status: "10.2 case_status Warm <-> Cold (C-R17: a script write after the last stage move; read back before the verdict)" } } : {}) }));
   return edits;
 }
 
@@ -1299,12 +1520,21 @@ export const DEACTIVATED_OWNER_NOTE = "expected result follows the src change (Z
   "so its name is still sent; 138851 / 140495 are NOT cleared";
 // 12/04 (rule 2): a Workday ID added by an update goes to field 148668; the External System ID stays the HubSpot
 // record ID. There is no waiting step and no replace step any more (the old WD_STEP1 to WD_STEP3 chain is gone).
+// 12/04 rows NJ-WD and NJ-WD (BT/RBT 1), E12.4. PHASE C (12/14, ledger R37): the BT/RBT 1 value is written by push
+// E12-NJWD; the BCBA value stays a hand step of the BCBA row NJ-WD (not in the BT/RBT change set).
+export const MANUAL_WORKDAY_VALUES = Object.freeze({ "NJW.bcba": "1938204", "NJW.bt1": "2847316" });
+// FIX PASS M2 (matrix WDF-B): the off-format Workday ID sent as is with a warning (not 7 digits: outside the SU-9 guard).
+export const WDF_VALUE = "AZT-123";
+const LOOP_NOTE = "the first writing run sends it; for 30 minutes no later run writes to CentralReach or HubSpot; hs_lastmodifieddate equal at minutes 15 and 30";
+// FIX PASS M2 (matrix U2-3 `email` leg): a new script test address.
+export const U23_EMAIL = `zeke+bcba_u23_azure_test_${setById("NYW").round}@optidge.com`;
+export const BCBA_WORK_EMAIL_WORKFLOW = "1925711000";
 export const WD_UPDATE = "success; CentralReach field 148668 = the Workday ID; External System ID unchanged (the HubSpot record ID)";
 // 12/04 (Zeke, later; src/mappings/client/caseStageLabels.mjs): the warning a sync with a blank case_status logs.
 export const CASE_STATUS_BLANK_WARNING = "case_status_blank_stage_labels_skipped";
 // 12/04 (rule 5.4, Q-070): the checklist tick is a success with a Q-070 info log line (never an error or waiting).
 export const CHECKLIST_TICK_NOTE = "success, update sent; a Q-070 info log line (checklist ticked); External System ID unchanged";
-// 12/04: rows that need a CentralReach employee whose External System ID is a Workday ID (U-24, U-30, LV-11, LV-10 (b)).
+// 12/04: rows that need a CentralReach employee whose External System ID is a Workday ID (U-24, U-30, LV-11; LV-10 (b) DROPPED 12/14).
 // Every test employee is created with the HubSpot record ID and keeps it, and no script changes a CentralReach value,
 // so none can be built by the scripts. Zeke 12/04 (Message D): "Mark this as a note for sandbox matrix testing and we
 // will test this". The single fill-in: the CentralReach test employee he names (an ID only, never a name).
@@ -1341,7 +1571,7 @@ export const E5_BACKUP_WAIT_TEXT = `WH-503 stays open; nothing else runs (stop r
   `(d) AFTER that: \`e2e-check.sh E5-BACKUP\`. Expected: exactly one run per NJ-B record with operation create, outcome success, pathProof ` +
   `no arrival and the CR ID written: the Case from ${CASE_BACKUP_SOURCES.join(" or ")}, the BCBA and BT/RBT 1 from ` +
   `${EMPLOYEE_BACKUP_SOURCES.join(" or ")} (the 08:00 UTC sweep if it comes first; never the webhook); the CentralReach client and employees present. ` +
-  `U2-6 (E7-RULES-c), S8-3c (E10-FAIL) and the E7-RULES / E10-FAIL checks need this PASS: do not go on without it. ` +
+  `U2-6 (E7-RULES-c), NJ-20 (E10-NJ20) and the E7-RULES / E10-NJ20 checks need this PASS: do not go on without it. ` +
   `(e) Zeke restores the secret at E5.4. ` +
   `A different sandbox wait: set CASE_BACKUP_CREATE_WAIT_MINUTES / EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES in e2e-plan.mjs to the app settings' values first (12/04: 10 / 10).`;
 // 12/04 Zeke: the NJ-B BCBA and BT/RBT 1 Entered edits inside WH-503: no webhook run (secret removed) and no poller create
@@ -1350,6 +1580,26 @@ const NJB_BACKUP_EMPLOYEE_GAP = Object.freeze({ fields: ["employee_id"],
   outcome: `no run that writes anything for ${EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min from ${EMPLOYEE_BACKUP_CLOCK_PROPERTY} (a backup message before then: ` +
     `skipped ${BACKUP_CREATE_NOT_DUE}); then one backup create by the poller or the sweep; verified by E5-BACKUP-EARLY and E5-BACKUP` });
 
+// FINAL M9 (W-CHAIN-T): a set BT/RBT linked to a Case written Cold. Its pre-read is visible, logged and enforced like M8,
+// but RECORDED only: Inactive never stops the leg (the leg proves other rows); any isActive verdict on it is NOT PROVEN.
+export const W_CHAIN_T_PRE = Object.freeze({
+  "E4-U1W": { check: "E4-PRE-U1W", set: "COW", record: "bt2", legChecks: ["E4-U1W"] },
+  "E11-ERR-A": { check: "E11-PRE-ERRA", set: "COW", record: "bt2", legChecks: ["E11-ERR-A"] },
+  "E11-RESTORE-A": { check: "E11-PRE-RESTA", set: "COW", record: "bt2", legChecks: ["E11-RESTORE-A"] },
+  "E11-FORCED-LV18": { check: "E11-PRE-LV18", set: "COW", record: "bt2", legChecks: ["E11-FORCED-LV18"] },
+  "E11-FORCED-LV18-MAL": { check: "E11-PRE-LV18MAL", set: "NYW", record: "bt2", legChecks: ["E11-FORCED-MAL"] },
+  "E12-LINKED": { check: "E12-PRE-LINKED", set: "NYW", record: "bt1", legChecks: ["E12-LINKED"] }
+});
+export const wChainTRow = (pushId) => `W-CHAIN-T@${pushId}`;
+function withChainPre(pushId, edits) {
+  const { set, record } = W_CHAIN_T_PRE[pushId];
+  const i = edits.findIndex((e) => e.set === set && e.record === record && !e.manual && !e.hold);
+  return i < 0 ? edits : edits.map((e, j) => (j === i ? { ...e, ...chainPre(pushId) } : e));
+}
+const chainPre = (pushId) => ({ activePreRead: { pre: wChainTRow(pushId), legChecks: W_CHAIN_T_PRE[pushId].legChecks, recordOnly: true } });
+const chainPreLine = (pushId) => `W-CHAIN-T pre-read (M9): run \`e2e-check.sh ${W_CHAIN_T_PRE[pushId].check}\` and \`--e2e-status ${W_CHAIN_T_PRE[pushId].check}\` NOW ` +
+  `(the ${W_CHAIN_T_PRE[pushId].set} ${W_CHAIN_T_PRE[pushId].record === "bt1" ? "BT/RBT 1" : "BT/RBT 2"}: CentralReach isActive and HubSpot \`inactive\`, RECORDED; its Case was written Cold); ` +
+  "the next part refuses its leg without that pre-read.";
 function buildPushes() {
   return {
     // ---- E3 ----
@@ -1373,9 +1623,23 @@ function buildPushes() {
       ...["CO-30", "X02-1", "X04-3a", "X04-3b"].map((k) => hmEntered(k, { error: true })),
       ...["X01-4", "X01-4b", "X01-4c", "X01-4d"].map((k) => hmEntered(k, { crUnchanged: true })),
       ...["NJ-5", "Q8-4b", "Q8-4b-T", "X03-1a", "X03-1b", "DOB-B", "DOB-T"].map((k) => hmEntered(k, { error: true })),
-      ...(BTRBT_DOB_VIA_CONTACT ? [hmEntered("LV-32a"), hmEntered("LV-32b")] : []),
+      ...(BTRBT_DOB_VIA_CONTACT ? [hmEntered("LV-32a")] : []),
       manual("Read `e2e-check.sh E3-HM` (errors name the field; Q8-4b / Q8-4b-T: Unreadable value: ucaba_email_address / email, no create; DOB-B / DOB-T: Missing required field date_of_birth, no create; X01-4 to X01-4d skipped excluded_stage; LV-32a / b one create each); then part 2 clears Entered on the records that did not create (stop rule 2)."),
-      ...["CO-30", "X02-1", "X04-3a", "X04-3b", "X01-4", "X01-4b", "X01-4c", "X01-4d", "NJ-5", "Q8-4b", "Q8-4b-T", "X03-1a", "X03-1b", "DOB-B", "DOB-T"].map((k) => hmClear(k))
+      ...["CO-30", "X02-1", "X04-3a", "X04-3b", "X01-4", "X01-4b", "X01-4c", "X01-4d", "NJ-5", "Q8-4b", "Q8-4b-T", "X03-1a", "X03-1b", "DOB-B", "DOB-T"].map((k) => hmClear(k)),
+      // PHASE B (BCBA review R7-B2; BT/RBT R20): the fallback records (INA-B1 HARD GATE, INA-B1m) and three negatives.
+      hmEntered("PH-NY-B"), hmEntered("PH-CO-B"),
+      ...PHASE_B_NEGATIVES.map((k) => hmEntered(k, { error: true })),
+      manual("Read `e2e-check.sh E3-PH` (INA-B1 HARD GATE on PH-NY-B: create from `email`, then isActive false by a CentralReach GET; if true, STOP the E4.9 legs. " +
+        "INA-B1m on PH-CO-B: isActive false, last_sync_error \"Synced; not sent (unreadable value): ucaba_email_address\"; EM-BAD-B: Unreadable value: email; " +
+        "DOB-U-B / R20-T: Unreadable date: date_of_birth; none of the three in CentralReach). Then part 3 clears Entered on the three negatives; archive them with --e2e-archive (QQ)."),
+      ...PHASE_B_NEGATIVES.map((k) => hmClear(k)),
+      // FIX PASS M6 (matrix INS-C1 on SIG-C-B, run sheet R7-B5): Disqualified before the first run, `inactive` read, then Entered.
+      manual("Then the SIG-C-B set-up (INS-C1): the next part moves it to BCBA Disqualified 1275697163."),
+      hm("SIG-C-B", { [STAGE_PROPERTY.bcba]: stage("bcbaDisqualified") }, "INS-C1 (set-up: Disqualified before the first run)", { crUnchanged: true,
+        expectsMissing: { fields: [CR_ID_PROPERTY.bcba, UPDATES_BOX], outcome: "unlinked, Entered blank: nothing sent" } }),
+      manual("Read SIG-C-B in HubSpot (`--e2e-status E3-SIGCB-PRE`): `inactive` = Inactive (flow 1925691739); if blank, wait and read again, never write it. Then the next part."),
+      hmEntered("SIG-C-B"),
+      manual("Read `e2e-check.sh E3-SIGCB` (INS-C1: one POST, then one PUT isActive false; GET false; HS success).")
     ] },
     "E3-CR400": { step: "E3.4", edits: [
       hmEntered("CR-400-B", { error: true }), hmEntered("CR-400-T", { error: true, waitSeconds: 60 }),
@@ -1384,12 +1648,7 @@ function buildPushes() {
       manual("Read the candidate-2 runs; then part 3 clears Entered on every CR-400 record that was refused (stop rule 2)."),
       hmClear("CR-400-B"), hmClear("CR-400-T")
     ] },
-    "E3-LV30": { step: "E3.6", edits: [
-      manual("Zeke's go-ahead: the sandbox validation rule on BT/RBT employee_id (at most 3 characters) is ON; then part 2."),
-      hmEntered("HM-LV30", { error: true }),
-      manual("Read `e2e-check.sh E3-LV30` (create 200, writeback rejected, HubSpot error). Zeke turns the rule OFF and reads it back; then part 3."),
-      hm("HM-LV30", { home_apt: tag("E3") }, "LV-30", { expectsMissing: { fields: [UPDATES_BOX, "employee_id"], outcome: "the next run finds the employee by record ID and links it; no second create" } })
-    ] },
+    // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E3-LV30 (E3.6) and HM-LV30 removed (LV-30 UNIT-ONLY).
     // Coverage fix 12/11: E3-REENROL removed (row REENROL is read on the set BCBAs at E3.1a / E3.1b; see HANDMADE).
     // Coverage fix 12/11 (must-fix 6 b; D-2026-12-09-18): a create with an unreadable OPTIONAL value. The bad gender_new
     // is written on the unlinked record first (no trigger: nothing is sent), then Send to Onboarding = true: one create,
@@ -1403,12 +1662,45 @@ function buildPushes() {
         "CentralReach gender blank (never sent); every other create field as for any hand-made BCBA. FAIL: error, no create, or a gender in CentralReach.")
     ] },
     // ---- E4 ----
+    // PHASE B (ruling 3, FZ-2): the CentralReach set-up writes, by create-test-records.mjs --fz2 (only on CentralReach
+    // records this run created, each call counted, behind --write and the step flag). No HubSpot write in this push.
+    "E4-FZ2": { step: "E4.1", edits: [
+      manual(`FZ-2 (E4.1): run \`node scripts/sandbox/create-test-records.mjs --fz2 E4.1 --write ${FZ2_STEP_FLAGS["E4.1"]}\`: ` +
+        "BL-CLIENT (R7-C6: NY-W client labels: GET, POST held + School 1052688 + Clinic 1052655 + Aetna NY 1082497 + X 97153 1156747, GET), " +
+        "UW-2 (NY-W client: GET, PUT the whole read body with chosenName and middleInitial laid over, GET), " +
+        "HAND-T (NY-W BT/RBT 1 labels: GET, POST held + Clinic 1052655, GET), BL-ALL (NY-W BCBA labels: GET, POST held + GATE.open[\"BL-ALL\"], GET), " +
+        "UW-B (NY-W BCBA: GET, PUT the whole read body with Job Title and Chosen Name laid over, GET). Read the counted lines; then E4.3.")
+    ] },
     "E4-META": { step: "E4.3", edits: [
       ed("NYW", "bt1", { apartment__work: tag("E4") }, "UW-1"),
       ed("NYW", "bcba", { medicaid_id__co: tag("E4") }, "UW-2"),
       ed("NYW", "deal", { important_information: tag("E4") }, "HAND-L")
     ] },
-    "E4-U1W": { step: "E4.4", edits: W_SETS.flatMap(u1Edits) },
+    // FIX PASS M3 (matrix LB13-COLD, WALK-MR; run sheet R7-C8): E4.4, before U1, on the CO-W Case (Pending IA Auth, no stage
+    // move since the create): case_status Cold written and read back (read not Cold: NOT RUN, recorded); then U1 writes Warm.
+    "E4-LB13": { step: "E4.4 (LB13-COLD)", edits: [ed("COW", "deal", { case_status: { $caseStatus: "Cold" } }, "LB13-COLD, WALK-MR",
+      { workflowValue: { case_status: "LB13-COLD (R7-C8: a script write with no stage move; read back before the verdict)" },
+        note: "In-Active Client 1121488 + 1142656 + 1052657 + 1156743; Active Client absent; warning case_status_stage_mismatch; CO Client held" })] },
+    // FINAL M9: the CO-W BT/RBT 2 (COW-T2) is linked to the CO-W Case written Cold at E4-LB13: visible pre-read first.
+    "E4-U1W": { step: "E4.4", edits: [manual(chainPreLine("E4-U1W")), ...withChainPre("E4-U1W", W_SETS.flatMap(u1Edits))] },
+    // FIX PASS M2 (matrix BL6-U2; run sheet R7-B7): after `e2e-check.sh E4-U1W` is read, the NJ-W BCBA gets NJ Aetna / Cigna and
+    // the three CO options (workflow-owned: a script write by the 12/09 orchestrator default); read; then the scripted restore.
+    "E4-BL6U2": { step: "E4.4 (BL6-U2)", edits: [ed("NJW", "bcba", { nj_insurance_labels: "MCD-NJ;Horizon-NJ;Aetna-NJ;Cigna-NJ", co_insurance_labels: "Aetna-CO;Cigna-CO;Carelon-CO" }, "BL6-U2",
+      { workflowValue: { nj_insurance_labels: "BL6-U2 (12/14 BC-R17: script write, read back)", co_insurance_labels: "BL6-U2 (12/14 BC-R17: script write, read back)" },
+        note: "one run, success; none of 1107649, 1107650, 1132654, 1107651 (labels read no sooner than 150 s after the label call)" })] },
+    "E4-BL6U2-RESTORE": { step: "E4.4 (BL6-U2 restore)", edits: [ed("NJW", "bcba",
+      { nj_insurance_labels: CREDENTIALS.NJW.u1.nj_insurance_labels.join(";"), co_insurance_labels: CREDENTIALS.NJW.u1.co_insurance_labels.join(";") }, "restore BL6-U2",
+      { workflowValue: { nj_insurance_labels: "restore BL6-U2", co_insurance_labels: "restore BL6-U2" }, note: "labels unchanged" })] },
+    // FIX PASS M2 (matrix CRED-RM-NY, CRED-RM-CO, BL6-U4; run sheet R7-B7): after `e2e-check.sh E4-B4DIFF`.
+    "E4-CREDRM": { step: "E4.4 (CRED-RM)", edits: [
+      ed("NYW", "bcba", { ny_insurance_labels: "" }, "CRED-RM-NY", { workflowValue: { ny_insurance_labels: "CRED-RM-NY (12/14: script write, read back; the option back = STOP)" },
+        note: "Cigna 1107650 removed; every other label as read before" }),
+      ed("COW", "bcba", { ny_insurance_labels: "", co_insurance_labels: "Aetna-CO;Cigna-CO;Carelon-CO" }, "CRED-RM-CO",
+        { workflowValue: { ny_insurance_labels: "CRED-RM-CO (12/14: script write, read back)", co_insurance_labels: "CRED-RM-CO (12/14: script write, read back)" },
+          note: "Aetna 1107649 and CO Medicaid 1107651 removed; no label added" })
+    ] },
+    "E4-CREDADD": { step: "E4.4 (BL6-U4)", edits: [ed("NYW", "bcba", { enrollment_status__ny_aetna: "Credentialed" }, "BL6-U4",
+      { credentialsAfter: { ny_insurance_labels: ["Aetna-NY"] }, note: "payor flow 1925724481 adds Aetna-NY to ny_insurance_labels (read back); one update run; Aetna 1107649 added" })] },
     // Zeke 2026-11-25: Workday IDs are set by UPDATE on records created without one. 12/04 (rule 2): each goes to
     // CentralReach field 148668 and the run is a success; the External System ID stays the HubSpot record ID.
     "E4-WD": { step: "E4.5", edits: [
@@ -1427,10 +1719,57 @@ function buildPushes() {
       manual("Read `e2e-check.sh E4-DUPWD` (both error ANOTHER_HUBSPOT_RECORD_LINKED, no CR ID, no create call in App Insights); then part 2 clears Entered (stop rule 2)."),
       hmClear("HM-DUPWD-B"), hmClear("HM-DUPWD-T")
     ] },
-    "E4-LV07": { step: "E4.6", edits: [
-      manual("Run the burst first: NODE_USE_ENV_PROXY=1 node scripts/sandbox/hubspot-429-burst.mjs --run (LV-07); then part 2 at once."),
-      caseTag("COW", "E4", "LV-07")
+    // PHASE C (12/14, ledger R44 / R45 / R46; matrix MC-T leg 1, rows T3, T4, U-33, NJ-14): after E4.5 is read (poller
+    // off), the script EDITS the workflow-made Contact of each W-set BT/RBT 1 (found through its Contact association; a
+    // missing Contact refuses the push: every MC-T row NOT PROVEN). Read by `e2e-check.sh E4-MCT1` (T3 / T4 live).
+    "E4-MCT1": { step: "E4.5c", edits: W_SETS.map((s) => ed(s, "bt1Contact", employeeContactLeg1(s), "MC-T leg 1, T3, T4, U-33" + (s === "NJW" ? ", NJ-14" : ""),
+      { note: "the BT/RBT update carries address 1, city, 2-letter state, ZIP, cell phone (10 digits) and gender; first source recorded (Q-016)" })) },
+    // FIX PASS M2 (matrix MAN-B7 legs 1 to 3, rows B7, U-27, X07b-2, MIR-1, NJ-14; run sheet R7-B7): E4.5c, with MC-T leg 1:
+    // the script edits the workflow-made Contact of each W-set BCBA (found through its Contact association and its email;
+    // missing: STOP, every row named here NOT PROVEN). Webhook arrival and first `source` recorded per edit.
+    "E4-MANB7": { step: "E4.5c (MAN-B7)", edits: [
+      ...W_SETS.map((s) => ed(s, "bcbaContact", bcbaContactB7(s), "MAN-B7 leg 1, B7" + (s === "NJW" ? ", NJ-14" : ""),
+        { note: "address 1, address 2, city, 2-letter state, ZIP (NJ 07103 keeps its zero), cell phone 10 digits; the six BCBA mirror properties read back" })),
+      manual("Read the three runs (webhook arrival, first source); then part 2."),
+      ed("NYW", "bcbaContact", { address: `${bcbaContactB7("NYW").address} U1` }, "MAN-B7 leg 2, U-27"),
+      ed("COW", "bcbaContact", { address: `${bcbaContactB7("COW").address} U1` }, "MAN-B7, MIR-1 (BCBA leg)"),
+      manual("Read the two runs (address line 1); then part 3."),
+      ed("NYW", "bcbaContact", { phone: "(212) 555-0144" }, "MAN-B7 leg 3, X07b-2", { note: "CentralReach cell phone 2125550144" }),
+      manual("Read `e2e-check.sh E4-MANB7` (B7 on the three BCBAs).")
     ] },
+    // FIX PASS M2 (matrix MAN-B7 leg 5): a phone that is not 10 digits is skipped; then the script restores it.
+    "E4-MANB7P": { step: "E4.5c (MAN-B7 leg 5)", edits: [
+      ed("NYW", "bcbaContact", { phone: "555-01" }, "MAN-B7 leg 5", { skip: true,
+        note: "success; last_sync_error \"Synced; not sent (unreadable value): <the phone property>\" (name recorded); CentralReach cell phone unchanged" }),
+      manual("Read `e2e-check.sh E4-MANB7P`; then part 2 restores the phone."),
+      ed("NYW", "bcbaContact", { phone: before("E4-MANB7P") }, "restore MAN-B7 leg 5")
+    ] },
+    // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E4-LV07 (E4.6) removed (LV-07 REMOVED).
+    // PHASE B (BT/RBT review T-091): start dates activate BT/RBTs created Inactive (INA-T1). Each verdict is the
+    // CentralReach GET `isActive`. M05 HARD GATE first: the NY-W BT/RBT 1 read false at E3.1a.
+    "E4-ACT": { step: "E4.8", edits: [
+      manual("M05 HARD GATE: `e2e-check.sh E3-W` showed the NY-W BT/RBT 1 isActive false (a CentralReach GET). If it was true, STOP: the INA-T3, INS and SDI legs do not run. " +
+        "Then (REBIND M8) run `e2e-check.sh E4-PRE-ACT` and `--e2e-status E4-PRE-ACT` NOW, before part 2: part 2 refuses each leg without that CentralReach pre-read."),
+      // FIX PASS M5 / REBIND (rulings 1, 2; run sheet R7-T4): INA-T3b on U2-3b-T, INA-T3c on LV-32a (no Case association).
+      ed("NYW", "bt1", { final_confirmed_start_date_1: START_DATE_VALUE }, "INA-T3a", { activePreRead: { pre: "INA-T3a", legChecks: ["E4-ACT"] } }),
+      hm("U2-3b-T", { final_confirmed_start_date_2: START_DATE_VALUE }, "INA-T3b", { activePreRead: { pre: "INA-T3b", legChecks: ["E4-ACT"] } }),
+      hm("LV-32a", { final_confirmed_start_date_1: START_DATE_VALUE }, "INA-T3c", { activePreRead: { pre: "INA-T3c", legChecks: ["E4-ACT"] } }),
+      manual("Read `e2e-check.sh E4-ACT` (INA-T3a / b / c: one PUT isActive true each, GET true); then part 3."),
+      ed("NYW", "bt1", { home_apt: tag("E48") }, "INA-T3a (second edit: still true, no second PUT)", { waitSeconds: 300 }),
+      hm("U2-3b-T", { final_confirmed_start_date_2: "", home_apt: tag("E48x") }, "INA-X1 HARD GATE (BT/RBT: a cleared date never deactivates)", { waitSeconds: 300 }),
+      manual("Read `e2e-check.sh E4-ACT` again: the NY-W BT/RBT 1 and U2-3b-T still isActive true (INA-X1 HARD GATE: if false, STOP).")
+    ] },
+    // PHASE B (BCBA review R7-B8): legs 0 to 9 on PH-NY-B; each leg one part, read by `e2e-check.sh E4-PH-<leg>`.
+    "E4-PH": { step: "E4.9", edits: [
+      manual("Leg 0: read PH-NY-B in HubSpot: sandbox_test_field true and centralreach_updates_only true, else STOP. Then leg 1."),
+      ...PH_LEGS.flatMap((leg) => [hm("PH-NY-B", leg.props, leg.row, { ...(leg.skip ? { skip: true } : {}), ...(leg.noop ? { crUnchanged: true } : {}),
+        ...(leg.expectsMissing ? { expectsMissing: leg.expectsMissing } : {}), note: leg.note }),
+        manual(`Read \`e2e-check.sh E4-PH-${leg.leg}\` (${leg.row}: ${leg.note}); then the next leg.`)])
+    ] },
+    // FIX PASS M2 (matrix B7-C; run sheet R7-B9): the NJ-B BCBA's workflow-made Contact filled by script after E2.1 and before the
+    // E5.3 a trigger (same US/Eastern day, N-01); the backup create carries the B7 values (ZIP 07103 keeps its zero).
+    "E5-B7C": { step: "E5.3 a (B7-C, before the trigger)", edits: [ed("NJB", "bcbaContact", bcbaContactB7("NJB"), "B7-C",
+      { expectsMissing: { fields: [CR_ID_PROPERTY.bcba, UPDATES_BOX], outcome: "not in CentralReach yet: the backup create carries the values" } })] },
     // ---- E5 ----
     "E5-BACKUP": { step: "E5.3", edits: [
       manual("WH-503 window: Zeke removed HUBSPOT_WEBHOOK_CLIENT_SECRET (E5.2) and read the setting names back; nothing else runs in the window (stop rule 13). Then part 2."),
@@ -1446,15 +1785,26 @@ function buildPushes() {
         entered("NJB", "bt1", { row: "NJB-T (employee backup create)", expectsMissing: NJB_BACKUP_EMPLOYEE_GAP }),
         ...W_SETS.flatMap((s) => ["deal", "bcba", "bt1"].map((r) => ed(s, r, { [BACKUP_EDIT[r]]: tag("E5") }, `${s}-BK`))),
         ed("COW", "guardianContact", { phone: { $open: "E5-BACKUP.d.phone" } }, "GS-1"),
-        ed("COW", "bt1", { integration_last_write: { $dayAhead: true } }, "LV-37"),
-        ed("COW", "bt1", { home_apt: tag("E5e") }, "LV-37"),
-        ed("NYW", "bcba", { [CHECKLIST.bcba]: CHECKLIST_WORKDAY }, "NY-WD", { note: CHECKLIST_TICK_NOTE }),
+        // PHASE B (BT/RBT review R7-T8): LV-37 dropped (no BT/RBT Doc line): its two CO-W BT/RBT 1 edits removed.
+        // RR-1 (ruling 11; Zeke 12/11 "We don't need to test any unticking or ticking"): the NY-WD checklist tick (E5.3 f) is removed.
         ...W_SETS.map((s) => ed(s, "deal", { dealstage: stage("serviceReady") }, "X07b-3b"))
       ].map((e) => ({ ...e, window: "WH-503" })),
       // 12/02 Zeke: backup create only after the waiting time: stamp read-back, a check before and a check after the wait.
       manual(E5_BACKUP_WAIT_TEXT)
     ] },
-    "E5-UNTICK": { step: "E5.5", edits: [ed("NYW", "bcba", { [CHECKLIST.bcba]: "" }, "NY-WD", { note: "success; no Q-070 line" })] },
+    // RR-1 (ruling 11): E5-UNTICK (E5.5, the NY-WD / WD-1 untick) is removed with its check; BCBA ticks are UNIT-ONLY like the BT/RBT twins.
+    // PHASE C (12/14, ledger R35; matrix LOOP-T): ONE `apartment__work` edit on the NY-W BT/RBT 2 after E5.5 is read; the
+    // 30-minute read of every Azure run follows (`e2e-check.sh E5-LOOP` plus the run list); then E5-LOOP-RESTORE.
+    "E5-LOOP": { step: "E5.6", edits: [ed("NYW", "bt2", { apartment__work: `Suite ${NYW_ROUND} LOOP` }, "LOOP-T",
+      { note: "the first writing run sends it; for 30 minutes no later run writes to CentralReach or HubSpot; hs_lastmodifieddate equal at minutes 15 and 30" })] },
+    "E5-LOOP-RESTORE": { step: "E5.6 restore", edits: [ed("NYW", "bt2", { apartment__work: before("E5-LOOP") }, "restore LOOP-T")] },
+    // FIX PASS M2 / M3 (matrix LOOP-B, LOOP-C; run sheet R7-B10, R7-C25): E5.6, ONE edit each; then every Azure run for the
+    // record is listed for 30 minutes and `hs_lastmodifieddate` is read three times (`--e2e-status E5-LOOPB` / `E5-LOOPC` right
+    // after the first writing run, at minute 15 and at minute 30); then the value read first is written back and read back.
+    "E5-LOOPB": { step: "E5.6 (LOOP-B)", edits: [ed("NYW", "bcba", { medicaid_id__co: "AZTCO0013 LOOP" }, "LOOP-B", { note: LOOP_NOTE })] },
+    "E5-LOOPB-RESTORE": { step: "E5.6 (LOOP-B restore)", edits: [ed("NYW", "bcba", { medicaid_id__co: before("E5-LOOPB") }, "restore LOOP-B")] },
+    "E5-LOOPC": { step: "E5.6 (LOOP-C)", edits: [ed("NYW", "deal", { important_information: "AzT 13 LOOP" }, "LOOP-C", { note: LOOP_NOTE })] },
+    "E5-LOOPC-RESTORE": { step: "E5.6 (LOOP-C restore)", edits: [ed("NYW", "deal", { important_information: before("E5-LOOPC") }, "restore LOOP-C")] },
     // ---- E6 (fresh negatives, each used once) ----
     "E6-G4": { step: "E6.1", edits: [hm("G-4", { home_apt: tag("E6") }, "G-4", { crUnchanged: true, expectsMissing: UNLINKED("no webhook, not queued, no CR call") })] },
     "E6-G5": { step: "E6.4", edits: [{ created: "G-5-guardian", props: { firstname: tag("E6") }, row: "G-5", crUnchanged: true }] },
@@ -1462,11 +1812,7 @@ function buildPushes() {
     // 12/11 pruning: E6-G3 (E6.2), E6-X042 (E6.5), E6-U45U (E6.7), E6-G7 (E6.8) and E6-LV28 (E6.9) removed: each ticks or
     // unticks a trigger or gate box by hand, or (LV-28) stops a create; Zeke 12/11 BB4 items 1 and 4.
     // 12/11 pruning review: E6-ENY (E6.3, X07a-9) removed too: Zeke hand-ticks the creates box on X02-3 (item 4).
-    "E6-LV26": { step: "E6.9", edits: [
-      manual("Zeke's go-ahead (Azure): CR_BASE_URL to an unroutable address, read back; then part 2."),
-      hmEntered("HM-LV26"),
-      manual("Read the first run (lookup with no answer, temporary failure); restore CR_BASE_URL within 50 s, before the 60 s retry, and read back. The retry creates it once: success, External System ID = the HubSpot record ID (no Workday ID at create; 12/04). Read `e2e-check.sh E6-LV26`.")
-    ] },
+    // PHASE B (BT/RBT review): E6-LV26 (E6.9, the CR_BASE_URL window) and its record HM-LV26 are removed (LV-26 removed).
     // ---- E7 (spec 10.5: sub-pushes a to d) ----
     "E7-RULES-a": { step: "E7.1 a", edits: [
       labels("NYW", "setLabels", "bcba", [ASSOC.outgoingSupervising], "U-10", { note: "131308 = BCBA name + ' BCBA LBA'" }),
@@ -1474,8 +1820,7 @@ function buildPushes() {
       labels("NYW", "setLabels", "bt2", [ASSOC.outgoingBt2], "U-08", { note: "138092 = the two 236 names" }),
       labels("NYW", "addLabels", { handmade: "U-44" }, [ASSOC.outgoingBt2], "U-13", { note: "138092 = the two names, record-ID order, ', '" }),
       ed("NYW", "deal", { [ENTRY.deal]: "Insurance Card(s)" }, "U-20"),
-      // U-23: 12/11 pruning: Send to Onboarding is no longer blanked (no tick / untick tests); the mapped edit stays.
-      ed("NYW", "bcba", { gender_new: PATTERN_OPTIONS.bcba.gender_new[(0 + 2) % 3] }, "U-23"),
+      // FIX PASS M1: the U-23 edit removed (U-23 REMOVED, R7-B20).
       ed("NYW", "bcba", { medicaid_id__ny: tag("E7a") }, "WD-2"),
       ed("NYW", "bcba", { cr_billing_hold_label: "Yes" }, "WD-3"),
       ed("COW", "bcba", { lba_licensure__ny: "Grad Permit" }, "CO-5"),
@@ -1483,7 +1828,7 @@ function buildPushes() {
       ed("COW", "deal", { important_information: tag("E7a") }, "CO-5", { note: "131308 = BCBA 2 name" }),
       ed("COW", "bt1", { location: "Colorado;New York" }, "CO-20"),
       ed("COW", "deal", { service__street_address: "200 Service Rd, Unit 80202" }, "CO-29"),
-      ed("COW", "bcba", { location: "Colorado;New Mexico" }, "CO-22"),
+      // QT (ledger BC-R13b / R82): CO-22, the New Mexico edit, is removed; the CO-W BCBA keeps its U1 location after E7.1 a.
       ed("NJW", "bt1", { location: "New Jersey;New York" }, "NJ-7"),
       ed("NJW", "deal", { hubspot_owner_id: "" }, "NJ-16", { note: "12/04: owner removed, 138851 cleared" }),
       ed("NJW", "bcba", { hubspot_owner_id: "" }, "B11-3", { note: "12/04: owner removed, 140495 cleared" }),
@@ -1493,51 +1838,63 @@ function buildPushes() {
       labels("NYW", "setLabels", "bcba", [ASSOC.outgoingSub], "U-11"),
       labels("NYW", "setLabels", "bt1", [ASSOC.primaryBt1, ASSOC.outgoingBt1], "U-09", { note: "131313 one name" }),
       ed("COW", "bcba", { lba_licensure__ny: "Yes" }, "CO-7, CO-21"),
+      // FZ-5 = a (Zeke 12/11; ledger F-10): the sandbox Case -> BCBA Supervising 247 limit is 1 (read 2026-11-24); CO-4 and
+      // LV-05 put three BCBAs on 247 of the CO-W Case. The script raises it (Zeke's yes asked AT this step) and sets it back
+      // to 1 after part 5. Token scope NOT PROVEN: refused -> the two-Supervising legs are UNIT-ONLY (single-holder legs stay live).
+      manual(`FZ-5: ask Zeke for his yes now; then run \`node scripts/sandbox/create-test-records.mjs --assoc-limit raise ${FZ5_YES_FLAG} --write\` ` +
+        `(Supervising 247 limit 1 -> ${SUPERVISING_LIMIT.raised}, read back); refused -> CO-4 / LV-05 two-Supervising legs UNIT-ONLY; then part 2.`),
       labels("COW", "addLabels", "bcba2", [ASSOC.supervising], "CO-4"),
       labels("COW", "addLabels", { set: "NJW", record: "bcba" }, [ASSOC.supervising], "LV-05"),
       ed("NJW", "bcba", { lba_licensure__ny: "Grad Permit" }, "LV-05"),
-      manual("Run `node scripts/sandbox/create-test-records.mjs --grad-permit-link --set NJW --write`; then part 2."),
+      manual("Run `node scripts/sandbox/create-test-records.mjs --grad-permit-link --set NJW --write`; then part 3."),
       caseTag("COW", "E7b1", "LV-05", { note: "(i) 136052 both names, 131308 the union" }),
-      manual("Read `e2e-check.sh E7-RULES`; then part 3."),
+      // Ledger BC-R14: this mid-push read judges the CO-W Case LV-05 (i) lines only (136052, 131308). Every other row of the
+      // check describes the state after E7-RULES-d (the NJ-W BCBA holds Grad Permit here, so its BL4 is not judged now).
+      manual("Read `e2e-check.sh E7-RULES` and judge only the CO-W Case 136052 / 131308 (LV-05 (i)); every other row is judged at the E7-RULES read after E7-RULES-d (BC-R14: the NJ-W BCBA BL4 holds Grad Permit here); then part 4."),
       ed("NJW", "bcba", { lba_licensure__ny: "Yes" }, "LV-05"),
       caseTag("COW", "E7b2", "LV-05", { note: "(ii) 136052 and 131308 left out, warning grad_permit_mixed_supervising_bcba" }),
-      manual("Read the run; then part 4 removes the NJW BCBA and COW BCBA 2 from the COW Case."),
+      manual("Read the run; then part 5 removes the NJW BCBA and COW BCBA 2 from the COW Case."),
       labels("COW", "setLabels", { set: "NJW", record: "bcba" }, [], "LV-05"),
       labels("COW", "setLabels", "bcba2", [], "LV-05"),
-      caseTag("NYW", "E7b", "U-09, U-11"), caseTag("COW", "E7b3", "CO-4, CO-7")
+      caseTag("NYW", "E7b", "U-09, U-11"), caseTag("COW", "E7b3", "CO-4, CO-7"),
+      manual(`FZ-5: run \`node scripts/sandbox/create-test-records.mjs --assoc-limit restore --write\` (Supervising 247 limit back to ${SUPERVISING_LIMIT.restored}, read back).`)
     ] },
     "E7-RULES-c": { step: "E7.1 c", edits: [
       labels("NYW", "setLabels", "bcba", [ASSOC.sub, ASSOC.onLeave], "U-11, U-12", { note: "131308 = SUB name; On Leave never" }),
       labels("NYW", "addLabels", "bcba2", [ASSOC.outgoingSub, ASSOC.outgoingSupervising], "X02-4", { note: "131308 = the 217 name" }),
       labels("NYW", "removeLabels", "bcba", [ASSOC.sub], "X02-4", { note: "-> the 221 name" }),
       labels("NYW", "removeLabels", "bcba2", [ASSOC.outgoingSub], "X02-4", { note: "-> the 253 name" }),
-      // Review 12/04 (M1): the Paused stage 1344955718 with case_status Cold (NY-W is Cold since U1): In-Active Client +
-      // Paused 1052650, every other label of the 15-ID group removed.
-      ed("NYW", "deal", { dealstage: stage("paused"), important_information: tag("E7c1") }, "U-16", { note: "In-Active Client 1121488 + Paused 1052650; the rest of the stage group removed" }),
-      ed("NYW", "deal", { dealstage: before("E7-RULES-c") }, "U-16", { waitSeconds: 300 }),
-      // CO-W is Warm since U1. src Change 4 (Zeke 12/04: "do what Sara asked in the meta data sheet"; caseStageLabels.mjs
-      // forcesMainLabel): on Paused and Discharged the stage chooses the main label: In-Active Client whatever case_status
-      // says; a Warm case_status only logs case_status_stage_mismatch. CO-13 is the Warm + Paused and Warm + Discharged row.
-      ed("COW", "deal", { dealstage: stage("paused") }, "CO-13", { note: "In-Active Client 1121488 + Paused 1052650; Active Client 1125427 removed; warning case_status_stage_mismatch" }),
-      ed("COW", "deal", { dealstage: stage("discharged") }, "CO-13", { waitSeconds: 300, note: "In-Active Client 1121488 + Discharged 1052647; Active Client 1125427 removed; warning case_status_stage_mismatch" }),
-      ed("COW", "deal", { dealstage: before("E7-RULES-c") }, "CO-13", { waitSeconds: 300 }),
+      // PHASE B (BCBA review): U-16 (NY-W Case Paused and back) and CO-13 (CO-W Case Paused / Discharged and back) are
+      // removed: they put W-set Cases at Inactive stages before Active-expecting legs (stage-driven Inactive would reach
+      // the linked employees). The Paused / Discharged legs are proven on the SDI Cases (E7-SDI, SDI-C1 / SDI-C3) and the
+      // walk Case (WALK-C B7 / B8).
       ed("COW", "deal", { stateregion: "Brooklyn" }, "CO-31", { waitSeconds: 300 }),
       ed("COW", "deal", { stateregion: "Colorado" }, "CO-31", { waitSeconds: 300 }),
-      ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaPaused"), medicaid_id__co: tag("E7c1") }, "OBJ-021, BCBA-003"),
-      ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E7c2") }, "OBJ-021, BCBA-003", { waitSeconds: 300 }),
+      // N-03 (BCBA review): Paused then Hired, each with a mapped edit; the BCBA is isActive true before (E7-RULES-b read) and after.
+      // FIX PASS M5 / REBIND M8 (run sheet R7-B11 c): the CentralReach pre-read is a visible step; the N-03 part refuses without it.
+      manual("N-03 pre-read (M8): run `e2e-check.sh E7-PRE-N03` and `--e2e-status E7-PRE-N03` NOW (NY-W BCBA isActive true, HubSpot `inactive` blank); then the next part."),
+      ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaPaused"), medicaid_id__co: tag("E7c1") }, "OBJ-021, BCBA-003, N-03", { activePreRead: { pre: "N-03", legChecks: ["E7-RULES"] } }),
+      ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E7c2") }, "OBJ-021, BCBA-003, N-03", { waitSeconds: 300 }),
       ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: before("E7-RULES-c") }, "OBJ-021", { waitSeconds: 300 }),
       // U-38: 12/11 pruning: Send to Onboarding is no longer cleared (no tick / untick tests); the home_apt update stays. BR12: the old
       // entered_in_centralreach statuses (no longer read) neither stop the updates nor deactivate anyone.
       ed("NYW", "bt1", { home_apt: tag("E7c1") }, "U-38"),
       ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "Yes - Generic", home_apt: tag("E7c2") }, "BR12", { waitSeconds: 300 }),
-      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "No- Made Inactive", home_apt: tag("E7c3") }, "BR12", { waitSeconds: 300 }),
-      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "" }, "BR12", { waitSeconds: 300 }),
+      // Ledger R57 (pruning row 8): the "No- Made Inactive" edit also changes a label source (location Colorado -> Colorado;
+      // New Jersey): the update lands and the labels follow (CO Employee 1107687 kept, NJ Employee 1107686 added; RBT CO
+      // 1107692 kept, RBT NJ 1132651 added; TL1 / TL3 from the model). The last BR12 edit puts the location back and ends with
+      // the entry blank (R101: no activation leg while the record holds "No- Made Inactive").
+      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "No- Made Inactive", home_apt: tag("E7c3"), location: "Colorado;New Jersey" }, "BR12", { waitSeconds: 300,
+        note: "update lands; labels follow the new location: + NJ Employee 1107686, + RBT NJ 1132651; CO labels kept; nothing deactivated" }),
+      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "", location: before("E7-RULES-c") }, "BR12", { waitSeconds: 300 }),
       // NJ-19 / NJ-9 (the NJ-B BCBA / BT/RBT 1 Contact city): held in HELD-RECORD-FIRST (record first).
       // 12/02 Zeke: needs the NJ-B Case in CentralReach: runs only after E5-BACKUP passed (backup create after the wait).
       ed("NJB", "deal", { location_city: "Newark U2-6" }, "U2-6"),
-      ed("NJW", "deal", { case_status: { $caseStatus: "Warm" } }, "NJ-8", { workflowValue: { case_status: "10.5 c NJ-8 (only if G0-15 finds no workflow)" } }),
-      ed("NJW", "deal", { case_status: { $caseStatus: "Cold" } }, "NJ-8", { waitSeconds: 300, workflowValue: { case_status: "10.5 c NJ-8 (only if G0-15 finds no workflow)" } }),
-      caseTag("NYW", "E7c", "U-11, U-12, X02-4, U-16"), caseTag("COW", "E7c", "CO-13, CO-31"), caseTag("NJB", "E7c", "U2-6"), caseTag("NJW", "E7c", "NJ-8")
+      // QP 3.3 item 11: a script write of case_status (no stage move) holds until the next dealstage move, which 1925703301
+      // rewrites from the stage (caseStatusByStage); the verdict reads it back first.
+      ed("NJW", "deal", { case_status: { $caseStatus: "Warm" } }, "NJ-8", { workflowValue: { case_status: "10.5 c NJ-8 (C-R17: a script write after the last stage move; read back before the verdict)" } }),
+      ed("NJW", "deal", { case_status: { $caseStatus: "Cold" } }, "NJ-8", { waitSeconds: 300, workflowValue: { case_status: "10.5 c NJ-8 (C-R17: a script write after the last stage move; read back before the verdict)" } }),
+      caseTag("NYW", "E7c", "U-11, U-12, X02-4"), caseTag("COW", "E7c", "CO-31"), caseTag("NJB", "E7c", "U2-6"), caseTag("NJW", "E7c", "NJ-8")
     ] },
     "E7-RULES-d": { step: "E7.1 d", edits: [
       labels("NYW", "removeLabels", "bcba2", [ASSOC.outgoingSupervising], "U-14", { note: `131308 = 'Azure Test Supervising ${NYW_ROUND} U1 BCBA LBA'` }),
@@ -1547,112 +1904,227 @@ function buildPushes() {
       labels("NYW", "addLabels", "bcba2", [ASSOC.onLeave], "LV-06"),
       ed("NYW", "deal", { description: tag("E7d") }, "LV-06", { note: "unmapped Deal property: label-only change, intakePoller run, update, no mapped value changed" }),
       ed("NYW", "guardianContact", { location: "New York", state_dropdown: "New York" }, "U-48"),
-      // N10: written only when G0-15 shows no workflow owns case_status ($caseStatus); held while unread.
-      ed("NYW", "deal", { case_status: { $caseStatus: "Warm" } }, "LV-40", { waitSeconds: 180, workflowValue: { case_status: "10.5 d LV-40 NY (only if G0-15 finds no workflow)" } }),
-      ed("NYW", "deal", { case_status: { $caseStatus: "Cold" } }, "LV-40", { waitSeconds: 180, workflowValue: { case_status: "10.5 d LV-40 NY (only if G0-15 finds no workflow)" } }),
+      // N10 / C-R17: a script write of case_status ($caseStatus) holds until the next stage move (G0-15 "onStageMove");
+      // the verdict uses the value read back (--e2e-status); held while G0-15 is unread.
+      // QP 3.3 item 11: a script write of case_status (no stage move) holds until the next dealstage move, which 1925703301
+      // rewrites from the stage (caseStatusByStage); the verdict reads it back first.
+      ed("NYW", "deal", { case_status: { $caseStatus: "Warm" } }, "LV-40", { waitSeconds: 180, workflowValue: { case_status: "10.5 d LV-40 NY (C-R17: a script write after the last stage move; read back before the verdict)" } }),
+      ed("NYW", "deal", { case_status: { $caseStatus: "Cold" } }, "LV-40", { waitSeconds: 180, workflowValue: { case_status: "10.5 d LV-40 NY (C-R17: a script write after the last stage move; read back before the verdict)" } }),
       ed("COW", "guardianContact", { location: "New York", state_dropdown: "New York" }, "LV-40"),
       ed("COW", "guardianContact", { location: "Colorado", state_dropdown: "Colorado" }, "LV-40", { waitSeconds: 300 }),
-      ed("NJW", "deal", { case_status: { $caseStatus: "Warm" } }, "LV-40", { workflowValue: { case_status: "10.5 d LV-40 NJ (only if G0-15 finds no workflow)" } }),
-      ed("NJW", "deal", { case_status: { $caseStatus: "Cold" } }, "LV-40", { waitSeconds: 180, workflowValue: { case_status: "10.5 d LV-40 NJ (only if G0-15 finds no workflow)" } }),
-      { create: "X02-5-G2", row: "X02-5" },
-      labels("NYW", "addLabels", { created: "X02-5-G2" }, [ASSOC.parentGuardian], "X02-5"),
-      { created: "X02-5-G2", props: { phone: tag("E7d") }, row: "X02-5", crUnchanged: true },
+      ed("NJW", "deal", { case_status: { $caseStatus: "Warm" } }, "LV-40", { workflowValue: { case_status: "10.5 d LV-40 NJ (C-R17: a script write after the last stage move; read back before the verdict)" } }),
+      ed("NJW", "deal", { case_status: { $caseStatus: "Cold" } }, "LV-40", { waitSeconds: 180, workflowValue: { case_status: "10.5 d LV-40 NJ (C-R17: a script write after the last stage move; read back before the verdict)" } }),
+      // FIX PASS M1: the X02-5 second Guardian (create, association, edit) removed (X02-5 REMOVED, R7-C22).
       labels("COW", "addLabels", "bt2", [ASSOC.outgoingBt2], "X07b-1b"), caseTag("COW", "E7d1", "X07b-1b"),
       labels("COW", "removeLabels", "bt2", [ASSOC.outgoingBt2], "X07b-1b", { waitSeconds: 300 }), caseTag("COW", "E7d2", "X07b-1b"),
       labels("COW", "addLabels", "bcba2", [ASSOC.outgoingSupervising], "X07b-1b", { waitSeconds: 300 }), caseTag("COW", "E7d3", "X07b-1b"),
-      caseTag("NYW", "E7d", "U-14, U-48, X02-5"), caseTag("NJW", "E7d", "LV-40")
+      caseTag("NYW", "E7d", "U-14, U-48"), caseTag("NJW", "E7d", "LV-40")
     ] },
-    "E7-STAGE": { step: "E7.2", edits: W_SETS.map((s) => ed(s, "deal", { dealstage: stage("firstThreeDays") }, "X07b-3b, CO-10")) },
+    // QP 3.3 item 8: First Three Days is a Warm stage (1925703301): every W-set Case is Warm after this move, whatever
+    // case_status it held. PHASE B, ruling 10: a sandbox workflow (1925730309) moves Cases into First Three Days, so the
+    // route is its trigger property: the API move to Service Ready with Start Date (1342613895, the walk's A8 stage), then
+    // case_fail = "Success BT/RBT1" (the walk's A9 trigger); the workflow moves the Case about 1 minute later. case_fail is
+    // cleared after the read (segment R of the walk needs it blank, H8). The API route stays only as the walk's "back" step.
+    // PHASE C (matrix MC-T leg 2, poller on; rows K5, U-33, MIR-1): Contact edits on the workflow-made BT/RBT 1 Contacts.
+    "E7-MCT2": { step: "E7.1e", edits: [
+      ed("NYW", "bt1Contact", { address: `${employeeContactLeg1("NYW").address} U1` }, "MC-T leg 2, K5"),
+      ed("COW", "bt1Contact", { phone: "001 303 555 1123", zip: "80205" }, "MC-T leg 2, U-33"),
+      ed("NJW", "bt1Contact", { zip: "07108" }, "MC-T leg 2, MIR-1")
+    ] },
+    // FIX PASS M2 / M3 (matrix UNF-B, UNF-C; run sheet R7-B11 e, R7-C25): E7.1e, each one property, then put back by script.
+    "E7-UNFB": { step: "E7.1e (UNF-B)", edits: [ed("COW", "bcba", { personal_email: "zeke+bcba_personal_11_unf@optidge.com" }, "UNF-B",
+      { note: "Meta 138069 = the new address (else FAIL after the next 08:00 UTC sweep); webhook arrival and source recorded" })] },
+    "E7-UNFB-RESTORE": { step: "E7.1e (UNF-B restore)", edits: [ed("COW", "bcba", { personal_email: before("E7-UNFB") }, "restore UNF-B", { note: "source recorded" })] },
+    "E7-UNFC": { step: "E7.1e (UNF-C)", edits: [ed("NYW", "guardianContact", { other___hear_about_us_: "AzT 13 referral other UNF" }, "UNF-C",
+      { note: "read first: how_did_you_hear_about_us_ Other, other___hear_about_us_ blank; Client Meta 126222 = the new text; webhook arrival and source recorded" })] },
+    "E7-UNFC-RESTORE": { step: "E7.1e (UNF-C restore)", edits: [ed("NYW", "guardianContact", { other___hear_about_us_: before("E7-UNFC") }, "restore UNF-C")] },
+    "E7-STAGE": { step: "E7.2", edits: [
+      ...W_SETS.map((s) => ed(s, "deal", { dealstage: stage("srWithStartDate") }, "X07b-3b (route: the trigger stage)")),
+      manual("Read each W-set Case on Service Ready with Start Date (1342613895), case_fail blank, confirmed_start_date blank; else STOP (the workflow route cannot run). Then part 2."),
+      ...W_SETS.map((s) => ed(s, "deal", { case_fail: FIRST_THREE_DAYS_TRIGGER }, "X07b-3b, CO-10", { movesTo: "firstThreeDays", waitSeconds: 120,
+        note: `First Three Days, moved by ${STAGE_MOVE_WORKFLOWS.firstThreeDays} about 1 minute after the write; Warm after the move (1925703301): Active Client + Ongoing + First three days` })),
+      manual("Read `e2e-check.sh E7-STAGE` (dealstage First Three Days, set by the workflow); then part 3 clears case_fail."),
+      ...W_SETS.map((s) => ed(s, "deal", { case_fail: "" }, "X07b-3b (case_fail cleared, H8)", { crUnchanged: true,
+        expectsMissing: { fields: ["case_fail"], outcome: "the trigger value cleared; no stage move" } }))
+    ] },
     // Review 12/04 (S4): a stage with no workbook label, case_status set: the whole 15-ID stage group is removed and the
     // main label stays (from case_status). Held until GATE.stages.noLabelStage is read (--e2e-preflight lists them).
     "E7-STAGE-NOLABEL": { step: "E7.2b (12/04)", edits: [
       ed("NJW", "deal", { dealstage: stage("noLabelStage"), important_information: tag("E7n") }, "BR19 stage outside the label table",
-        { note: "no stage label (every label of the 15-ID group removed); main label from case_status kept" }),
+        { note: "no stage label (every label of the 15-ID group removed); case_status Warm after the move (1925703301: the stage is not in the Cold list), so Active Client, no warning" }),
       manual("Read `e2e-check.sh E7-STAGE-NOLABEL`; then part 2 moves the Case back."),
       ed("NJW", "deal", { dealstage: before("E7-STAGE-NOLABEL") }, "BR19 stage outside the label table (back)")
+    ] },
+    // FIX PASS M3 (matrix MCD-END, C20-BLANK, C27-MULTI; run sheet R7-C11): E7.2d on the NJ-W Case, read first, then put back.
+    "E7-2D": { step: "E7.2d", edits: [
+      ed("NJW", "deal", { referring_provider_medicaid_id: "AZTMCD006NY" }, "MCD-END", { note: "Meta 141233 = the ID with its state as sent" }),
+      ed("NJW", "deal", { hours_bt_work_schedule_1: "", bt_rbt_2_work_schedule: "" }, "C20-BLANK", { note: "Meta 134331 blank" }),
+      ed("NJW", "deal", { maladaptive_behaviors__parentguardian: "Aggression;Elopement" }, "C27-MULTI", { note: "Meta 126207 holds both values" })
+    ] },
+    "E7-2D-RESTORE": { step: "E7.2d restore", edits: [ed("NJW", "deal", { referring_provider_medicaid_id: before("E7-2D"), hours_bt_work_schedule_1: before("E7-2D"),
+      bt_rbt_2_work_schedule: before("E7-2D"), maladaptive_behaviors__parentguardian: before("E7-2D") }, "restore MCD-END, C20-BLANK, C27-MULTI")] },
+    // PHASE B (Case set R7-C16 as corrected by C-133; BCBA SDI-B*, BT/RBT SDI-T*; ruling 8: INS-C1 / INS-C2 rows reuse
+    // these records). Part 1 links and enters the SDI employees and makes INS-C1 / INS-C2-T; parts 2 to 6 move the SDI
+    // Cases by API; part 7 is the chain read; part 8 moves SDI-PAU back to Ongoing and edits its employees.
+    "E7-SDI": { step: "E7.S", edits: [
+      ...SDI_SETS.flatMap((x) => x.cases.flatMap((c) => [
+        hmCaseLabels("addLabels", c, `${x.set}-BCBA`, [ASSOC.supervising], `${x.caseRow} (set-up: Supervising)`),
+        hmCaseLabels("addLabels", c, `${x.set}-BT`, [ASSOC.primaryBt1], `${x.caseRow} (set-up: Primary BT 1)`)])),
+      ...SDI_SETS.filter((x) => x.set !== "SDI-DISQ").flatMap((x) => [hmEntered(`${x.set}-BCBA`), hmEntered(`${x.set}-BT`)]),
+      hmEntered("SDI-DISQ-BCBA"),
+      // M02 on the SDI-DISQ BT/RBT is UNIT-ONLY (q8SkipBadField.test.mjs:294): the script writes no employee Contact phone.
+      hmEntered("SDI-DISQ-BT"),
+      hm("INS-C2-T", { [STAGE_PROPERTY.bt]: stage("btTerminated") }, "INS-C2 (set-up: Terminated before the first run)", { crUnchanged: true,
+        expectsMissing: { fields: [CR_ID_PROPERTY.bt, UPDATES_BOX], outcome: "unlinked, Entered blank: nothing sent" } }),
+      manual("Read `--e2e-status E7-SDI-INSPRE` (INS-C2-T `inactive` = Inactive, flow 1925715567 in its history); if blank, wait and read again, never write it. " +
+        "Read `e2e-check.sh E7-SDI-1`: every SDI employee isActive true (INA-B0, SDI BT/RBTs with date 1). Then part 2."),
+      hmEntered("INS-C2-T"),
+      manual("Read `e2e-check.sh E7-SDI-INS` (INS-C2: one POST, then one PUT isActive false; GET false). Then part 3."),
+      ...SDI_SETS.flatMap((x) => x.cases.map((c, i) => [c, x.to[i], x.caseRow + (x.cases.length > 1 ? ` (${"ab"[i]})` : "")]))
+        .flatMap(([c, to, row], n, all) => [hm(c, { dealstage: stage(to) }, row, { note: SDI_CASE_NOTE[to] }),
+          ...(row.startsWith("SDI-C5 (a)") ? [manual("Read `e2e-check.sh E7-SDI-5a`: the SDI-2C BCBA and BT/RBT still isActive true (one Case still active). Then the (b) move.")] : [])]),
+      manual("SDI-C0 chain: read `e2e-check.sh E7-SDI-2` at about 10 minutes and again at about 20 minutes after the last move (dealstage, case_status Cold, the employees' `inactive` = Inactive, CentralReach isActive false). Then part 5."),
+      hm("SDI-PAU", { dealstage: stage("ongoing") }, "SDI-C6", { note: "back on Ongoing: the employees stay isActive false (never re-activated by a stage)" }),
+      hm("SDI-PAU-BCBA", { medicaid_id__ny: tag("E7S") }, "SDI-B6", { waitSeconds: 300, note: "a mapped edit lands; isActive still false" }),
+      hm("SDI-PAU-BT", { home_apt: tag("E7S") }, "SDI-T2R", { note: "a mapped edit lands; isActive still false" }),
+      manual("Read `e2e-check.sh E7-SDI-6` (SDI-C6, SDI-B6, SDI-T2R).")
     ] },
     "E7-RELABEL": { step: "E7.3", edits: [{ set: "NYW", record: "deal", row: "X01-2, BR17, STF-025, STF-052",
       hold: "Spec 10.6 E7-RELABEL (2) 'BCBA relabel [223] -> [229]' and its expectation '131314 blank, 144602 = BCBA name' contradict 10.5 E7-RULES a " +
         "('BCBA labels -> [253]': the BCBA holds no 223 after it) and 10.6 E8-SETUP ('BCBA 2 label [223] removed': BCBA 2 still holds 223, so 131314 cannot be blank). Which record is relabelled is not settled. UNBLOCKED BY: the plan worker's closed list for E7-RELABEL (which record, which labels before and after each of the five edits, and the 131314 / 144602 expectation of each), written into spec 10.6." }] },
-    "E7-RACE": { step: "E7.4", edits: [
-      caseTag("NYW", "E7r", "U-43", { beforePollTickSeconds: 90 }),
-      ed("NYW", "bt1", { home_apt: tag("E7r") }, "LV-33")
-    ] },
+    // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E7-RACE (E7.4) removed (U-43 and LV-33 REMOVED).
     // 12/04 (rule 3, as changed by Zeke later on 12/04: "only update the Care Coordinator based on what's read from
     // hubspot"): 138851 / 140495 mirror the record's hubspot_owner_id: the owner's first name, last name and email
     // (owners API); cleared only when the owner is removed (NJ-16, B11-3). There is no clear for a deactivated owner.
-    "E7-OWNER": { step: "E7.5", edits: [
-      ed("NYW", "bcba", { hubspot_owner_id: OWNER_CHANGE }, "B11-2", { note: "140495 = the new owner's three lines (owners API)" }),
+    // FINAL (SHOULD-FIX 8): parts 2 to 4 are the run sheet's E7-B11D (FZ-1, R7-B12); the push keeps its ID E7-OWNER.
+    "E7-OWNER": { step: "E7.5 (parts 2 to 4 = run sheet E7-B11D)", edits: [
+      // FIX PASS M1: the B11-2 BCBA owner write removed (B11-2 REMOVED, R7-B12); the C10 Case owner leg and FZ-1 stay.
       ed("NYW", "deal", { hubspot_owner_id: OWNER_CHANGE }, "C10 owner change", { note: "138851 = the new owner's three lines (owners API)" }),
-      manual("Read `e2e-check.sh E7-OWNER` (run `--e2e-readback --only NYW` first: it reads the planned owners). Deactivated owner (sandbox " +
-        "only, on Zeke's word at this step): part 2 puts the owner filled in GATE.open[\"E7-OWNER.deactivateOwner\"] on the NY-W Case and BCBA; " +
-        "confirm with Zeke first that it is not the login he runs the sandbox with; then part 2."),
-      ed("NYW", "bcba", { hubspot_owner_id: { $open: "E7-OWNER.deactivateOwner" } }, "B11 deactivated owner"),
-      ed("NYW", "deal", { hubspot_owner_id: { $open: "E7-OWNER.deactivateOwner" } }, "C10 deactivated owner"),
-      manual("Read the runs (that owner's three lines). Zeke deactivates that owner in the sandbox and reads back that GET /crm/v3/owners/<id> " +
-        "answers 404 (and 200 with ?archived=true); then part 3."),
+      manual("Read `e2e-check.sh E7-OWNER` (run `--e2e-readback --only NYW` first: it reads the planned owners); then part 2 (run sheet E7-B11D, FZ-1)."),
+      // FZ-1 = a (Zeke 12/11; ledger F-07d): the owner in GATE.open["E7-OWNER.deactivateOwner"] (53599323) is ALREADY a
+      // deactivated (archived) sandbox owner: no hand step deactivates or reactivates anyone. The script writes it on the
+      // NY-W Case and BCBA, reads it back (part 3's precondition), reads the owners API (--e2e-readback: GET 404 by default,
+      // 200 with ?archived=true), judges 138851 / 140495 = that owner's three lines, then part 4 puts the test owner back.
+      // HubSpot refuses the write, or the read-back does not hold it: the leg is UNIT-ONLY (careCoordinator unit tests plus
+      // the owners-API read), listed as an exception; never PASS.
+      ed("NYW", "bcba", { hubspot_owner_id: { $open: "E7-OWNER.deactivateOwner" } }, "B11 deactivated owner",
+        { note: "FZ-1: HubSpot refuses the write -> UNIT-ONLY (exception), no retry" }),
+      ed("NYW", "deal", { hubspot_owner_id: { $open: "E7-OWNER.deactivateOwner" } }, "C10 deactivated owner",
+        { note: "FZ-1: HubSpot refuses the write -> UNIT-ONLY (exception), no retry" }),
+      manual("Run `--e2e-readback --only NYW` (it reads that owner: GET /crm/v3/owners/<id> 404, then 200 with ?archived=true); then part 3."),
       // Review 12/04 (S2): read back first that HubSpot still holds the deactivated owner on the record (NOT PROVEN).
       ed("NYW", "bcba", { medicaid_id__ny: tag("E7od") }, "B11 deactivated owner", { note: DEACTIVATED_OWNER_NOTE, precondition: DEACTIVATED_OWNER_KEPT }),
       caseTag("NYW", "E7od", "C10 deactivated owner", { note: DEACTIVATED_OWNER_NOTE, precondition: DEACTIVATED_OWNER_KEPT }),
-      manual("Read `e2e-check.sh E7-OWNER` after `--e2e-readback --only NYW`; Zeke reactivates the owner.")
+      manual("Read `e2e-check.sh E7-OWNER` after `--e2e-readback --only NYW`; then part 4 puts the test owner back."),
+      // FZ-1: the test owner back right after the check (the owner E7-OWNER part 1 wrote).
+      ed("NYW", "bcba", { hubspot_owner_id: before("E7-OWNER") }, "B11 deactivated owner (test owner back)", { note: "140495 = the owner it held before part 1 (FIX PASS M1: B11-2 removed)" }),
+      ed("NYW", "deal", { hubspot_owner_id: OWNER_CHANGE }, "C10 deactivated owner (test owner back)", { note: "138851 = the test owner's three lines again" })
     ] },
     // ---- E8 / E9 ----
     "E8-SETUP": { step: "E8.1", edits: [
       labels("NYW", "removeLabels", "bcba2", [ASSOC.ia], "U-15", { note: "131314 changes only by the sweep" }),
       ed("NJW", "bt1", { first_name: "" }, "LV-42", { error: true, expectsMissing: { fields: ["first_name"], outcome: "dailySweep run ends error, no CR write" } })
     ] },
-    "E8-AT": { step: "E8.3", edits: [ed("COW", "bt1", { home_apt: tag("E8") }, "LV-04", { at: true })] },
+    // PHASE B: E8-AT (E8.3, LV-04) removed (BT/RBT review: LV-04 removed); the CO-W BT/RBT 2 label removal / restore with it.
+    // Ruling 3 / 4 (LV-03 KEEP): the NJ-W client label removal by the script's FZ-2 mode.
+    "E8-FZ2": { step: "E8.2", edits: [
+      manual(`FZ-2 (E8.2, LV-03): run \`node scripts/sandbox/create-test-records.mjs --fz2 E8.2 --write ${FZ2_STEP_FLAGS["E8.2"]}\` ` +
+        "(NJ-W client labels: GET, POST held minus NJ Client 1132647, GET; 3 calls / 1 write). The next sweep or update puts 1132647 back (LV-03).")
+    ] },
     "E9-RESTORE": { step: "E9.3", edits: [
-      manual("Zeke (CR screen) restores the CO-W BT/RBT 2 labels; then part 2."),
       ed("NJW", "bt1", { first_name: "Jane U1" }, "LV-42 restore", { expectsMissing: { fields: ["first_name"], outcome: "the restore itself fills it" } })
     ] },
     // ---- E10 / E11 ----
-    "E10-FAIL": { step: "E10.1", edits: [
-      manual("Zeke (CR screen) notes, then removes every label on the NJ-B client and on the NJ-B BT/RBT 1; then part 2."),
-      // 12/02 Zeke: needs the NJ-B Case in CentralReach: runs only after E5-BACKUP passed (backup create after the wait).
-      caseTag("NJB", "E10", "S8-3c", { error: true }),
-      ed("NJB", "bt1", { home_apt: tag("E10") }, "S8-3", { error: true }),
-      manual("Zeke restores both label sets as soon as 'Retries used up' shows, before the next poll (stop rule 13).")
+    // PHASE B (ruling 3): E10.1 (E10-FAIL, S8-3 / S8-3c label removal by hand) removed. E10.2 NJ-20 (MR-02) as a script edit:
+    // the NJ-B Guardian Contact gets location and state_dropdown = New Jersey in one edit; the Case update adds NJ Client 1132647.
+    "E10-NJ20": { step: "E10.2", edits: [
+      manual("Read the NJ-B Guardian Contact (location and state_dropdown blank) and `e2e-check.sh E10-NJ20` (the NJ-B client labels before); then part 2."),
+      ed("NJB", "guardianContact", { location: "New Jersey", state_dropdown: "New Jersey" }, "NJ-20, MR-02", { waitSeconds: 900,
+        note: "one Case update success: NJ Client 1132647 added, StateProvince NJ" }),
+      manual("Read `e2e-check.sh E10-NJ20` after 15 minutes.")
+    ] },
+    // PHASE B (BT/RBT review T-091): R89-H and R89-P before U-35 (INS-T1). REBIND (ruling 2; run sheet R7-T5): on U2-3b-T.
+    "E11-R89": { step: "E11.1 (R89)", edits: [
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess") }, "R89-H (set-up: Hiring In Process, counted)",
+        { note: "written only to reach the precondition stage; a no-op if the record is already there" }),
+      manual("Read U2-3b-T: hs_pipeline_stage = Hiring In Process 1263122062, and `--e2e-status E11-R89` (`inactive` blank, judged); else STOP. Then part 2."),
+      hm("U2-3b-T", { everified_submission_date: START_DATE_VALUE }, "R89-H", { waitSeconds: 120,
+        note: "the stage moves to Hired 1275661880 by workflow 1925710511" }),
+      manual("Read U2-3b-T: hs_pipeline_stage = Hired 1275661880 (workflow 1925710511), `inactive` blank. Then part 3."),
+      hm("U2-3b-T", { home_apt: tag("E11h") }, "R89-H", { note: "update sent; isActive true" }),
+      manual("Read `e2e-check.sh E11-R89` (R89-H: isActive true). Then part 4."),
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btPaused"), home_apt: tag("E11p8") }, "R89-P", { note: "Paused is not a Make Inactive stage: isActive true" }),
+      manual("Read `e2e-check.sh E11-R89` (R89-P: isActive true).")
     ] },
     "E11-ERR-A": { step: "E11.1", edits: [
+      manual(chainPreLine("E11-ERR-A")), // FINAL M9 (W-CHAIN-T)
       // U-24 and U-30 (WORKDAY_ID_MISMATCH) are held in HELD-WORKDAY-ESID (12/04); U-28 moved to E11-TERM (ruling a).
       // U-30 (WORKDAY_ID_MISMATCH) moved to HELD-WORKDAY-ESID (12/04: no test employee can hold a Workday ID as External System ID).
       ed("NYW", "deal", { ongoing_central_reach_provider_supplier: `Azure Test Supervising ${NYW_ROUND} BCBA` }, "U-14b"),
       ed("NJW", "guardianContact", { phone: "555-01" }, "C8 unreadable", { skip: true }),
       ed("NJW", "bcba", { personal_email: "azure-test-not-an-email" }, "B9", { skip: true }),
-      // U-39 (the NJ-W BT/RBT 1 Contact phone "12345"): held in HELD-RECORD-FIRST (record first).
-      ed("COW", "bt2", { test_record: "true" }, "U-29", { crUnchanged: true, expectsMissing: { fields: ["test_record"], outcome: "skipped test_record" } }),
+      // PHASE C (MC-T leg 3; ledger R48): U-39 on the workflow-made NJ-W BT/RBT 1 Contact: skipped, CentralReach keeps the phone.
+      ed("NJW", "bt1Contact", { phone: "12345" }, "U-39 (MC-T leg 3)", { skip: true }),
+      ed("COW", "bt2", { test_record: "true", home_apt: tag("E11") }, "U-29", { ...chainPre("E11-ERR-A"), crUnchanged: true, expectsMissing: { fields: ["test_record"], outcome: "skipped test_record" } }),
       ed("COW", "bcba", { test_record: "true" }, "U-29", { crUnchanged: true, expectsMissing: { fields: ["test_record"], outcome: "skipped test_record" } }),
       ed("COW", "deal", { test_record: "true", important_information: tag("E11") }, "U-29b", { crUnchanged: true, expectsMissing: { fields: ["test_record"], outcome: "skipped test_record" } }),
-      ed("COW", "bt1", { [STAGE_PROPERTY.bt]: stage("btTerminated"), home_apt: tag("E11") }, "U-35"),
-      manual("Read the skip runs (C8 on the NJ-W Case, B9 on the NJ-W BCBA: status success, last_sync_error names the property, CentralReach keeps its value); then part 2 writes one good edit on each of them while the bad value is still there."),
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btTerminated"), home_apt: tag("E11") }, "U-35, INS-T1", { note: "isActive false (CentralReach GET); REBIND ruling 2: on U2-3b-T" }),
+      manual("Read the skip runs (C8 on the NJ-W Case, B9 on the NJ-W BCBA: status success, last_sync_error names the property, CentralReach keeps its value); then the next part writes one good edit on each of them while the bad value is still there."),
       caseTag("NJW", "E11p", "C8 paired good edit"),
-      ed("NJW", "bcba", { medicaid_id__nj: tag("E11p") }, "B9 paired good edit")
+      ed("NJW", "bcba", { medicaid_id__nj: tag("E11p") }, "B9 paired good edit"),
+      ed("NJW", "bt1", { home_apt: tag("E11p") }, "U-39 paired good edit (Q8-PAIR)"),
+      // FIX PASS M2 (matrix NAME-B; run sheet R7-B14): a blank first name is never sent; the script puts it back in this push.
+      manual("Read the paired runs; then the next part (NAME-B on the NJ-W BCBA)."),
+      ed("NJW", "bcba", { first_name: "" }, "NAME-B", { error: true,
+        expectsMissing: { fields: ["first_name"], outcome: "error \"Missing required field: first_name\", no CentralReach call" } }),
+      manual("Read `--e2e-status E11-NAMEB` (error, no CentralReach call); then the next part puts the name back."),
+      ed("NJW", "bcba", { first_name: before("E11-ERR-A") }, "restore NAME-B", { note: "success" })
     ] },
     "E11-RESTORE-A": { step: "E11.1 restore", edits: [
+      manual(chainPreLine("E11-RESTORE-A")), // FINAL M9 (W-CHAIN-T)
       ed("NYW", "deal", { ongoing_central_reach_provider_supplier: before("E11-ERR-A") }, "restore U-14b"),
       ed("NJW", "guardianContact", { phone: before("E11-ERR-A") }, "restore C8"),
       ed("NJW", "bcba", { personal_email: before("E11-ERR-A") }, "restore B9"),
-      ed("COW", "bt2", { test_record: "" }, "restore U-29", { expectsMissing: { fields: ["test_record"], outcome: "the restore clears it" } }),
+      ed("NJW", "bt1Contact", { phone: before("E11-ERR-A") }, "restore U-39 (MC-T leg 3)"),
+      ed("COW", "bt2", { test_record: "" }, "restore U-29", { ...chainPre("E11-RESTORE-A"), expectsMissing: { fields: ["test_record"], outcome: "the restore clears it" } }),
       ed("COW", "bcba", { test_record: "" }, "restore U-29", { expectsMissing: { fields: ["test_record"], outcome: "the restore clears it" } }),
       ed("COW", "deal", { test_record: "" }, "restore U-29b", { expectsMissing: { fields: ["test_record"], outcome: "the restore clears it" } }),
-      ed("COW", "bt1", { [STAGE_PROPERTY.bt]: stage("btResigned"), home_apt: tag("E11r") }, "X01-1, X07b-2")
+      // PHASE B (BT/RBT review): X01-1 (a) an edit while Terminated, then INS-T2 Hired (flow 1925710999 clears `inactive`), then X01-1 (b).
+      hm("U2-3b-T", { home_apt: tag("E11ta") }, "X01-1 (a)", { note: "an edit in Terminated: update sent, isActive false" }),
+      manual("Read `e2e-check.sh E11-RESTORE-A` (X01-1 (a): isActive false). Then part 3."),
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btHired"), home_apt: tag("E11t2") }, "INS-T2", { note: "flow 1925710999 clears `inactive`; the integration never re-activates: isActive false" }),
+      manual("Read `e2e-check.sh E11-RESTORE-A` (INS-T2: isActive false). Then part 4."),
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btResigned"), home_apt: tag("E11r") }, "X01-1 (b), X07b-2")
     ] },
     // Ruling a (R4-9): U-28 after E11-RESTORE-A (test_record blank again), so its run is not skipped. Order: the
     // Terminated move first, read; back to the stage it held; read; then the X01-1 BCBA Resigned move from that
     // active stage. Each move starts from an active stage, so each row proves its own requirement.
     "E11-TERM": { step: "E11.1b", edits: [
-      ed("COW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaTerminated"), medicaid_id__co: tag("E11t") }, "U-28"),
-      manual("Read `e2e-check.sh E11-TERM` (U-28: the Terminated move sent as an update); then part 2 moves the BCBA back."),
-      ed("COW", "bcba", { [STAGE_PROPERTY.bcba]: before("E11-TERM") }, "restore U-28"),
-      manual("Read the run (back on its earlier stage); then part 3."),
-      ed("COW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaResigned"), medicaid_id__co: tag("E11r") }, "X01-1, X07b-2", { waitSeconds: 300 })
+      // REBIND (ruling 3; run sheet R7-B14, R7-C28): U-28, the X01-1 BCBA leg and INS-B2 run on PH-NY-B (no Case
+      // association; Active since INA-B3 at E4.9). M8: the CentralReach pre-read is a visible step; U-28 refuses without it.
+      manual("U-28 pre-read (M8): run `e2e-check.sh E11-PRE-TERM` and `--e2e-status E11-PRE-TERM` NOW (PH-NY-B isActive true, HubSpot `inactive` blank); then the next part."),
+      hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: stage("bcbaTerminated"), medicaid_id__co: tag("E11t") }, "U-28", { activePreRead: { pre: "U-28", legChecks: ["E11-TERM"] } }),
+      manual("Read `e2e-check.sh E11-TERM` (U-28: the Terminated move sent as an update); then part 3 moves PH-NY-B back."),
+      hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: before("E11-TERM") }, "restore U-28"),
+      manual("Read the run (back on its earlier stage); then part 4."),
+      hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: stage("bcbaResigned"), medicaid_id__co: tag("E11r") }, "X01-1, X07b-2", { waitSeconds: 300 }),
+      // PHASE B (BCBA review E11.1b): INS-B2 after U-28 / X01-1; INS-X1 / INS-X2 on PH-CO-B.
+      manual("Read `e2e-check.sh E11-TERM` (X01-1); then part 5."),
+      hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11h") }, "INS-B2", { waitSeconds: 300,
+        note: "the flow clears `inactive`; the integration never re-activates: isActive false" }),
+      manual("Read `e2e-check.sh E11-TERM` (INS-B2: isActive false); then part 6."),
+      hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaDisqualified"), medicaid_id__co: tag("E11x1") }, "INS-X1 (1)", { note: "ONE PUT with the edit and isActive false" }),
+      manual("Read `e2e-check.sh E11-PH` (INS-X1 (1): one PUT, isActive false); then part 7."),
+      hm("PH-CO-B", { ucaba_email_address: PH_CO_VALID_UCA }, "INS-X1 (2)", { note: "ONE PUT: primaryEmail = the UCA, isActive false" }),
+      manual("Read `e2e-check.sh E11-PH` (INS-X1 (2)); then part 8."),
+      hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11x2") }, "INS-X2", { note: "isActive false" }),
+      manual("Read `e2e-check.sh E11-PH` (INS-X2: isActive false).")
     ] },
     "E11-ERR-B": { step: "E11.2", edits: [
-      // 12/04 (rule 5.4): the checklist error is removed: a tick with a blank Workday ID is a success with the Q-070 line.
-      ed("COW", "bcba", { [CHECKLIST.bcba]: CHECKLIST_WORKDAY, workday_id: "" }, "U-25", { note: `${CHECKLIST_TICK_NOTE}; 148668 kept (a blank is not sent)`,
-        expectsMissing: { fields: ["workday_id"], outcome: "success, update sent, 148668 kept, Q-070 info line (12/04: was the checklist error)" } }),
-      ed("NJW", "bt1", { [CHECKLIST.bt]: CHECKLIST_WORKDAY }, "U-31", { note: CHECKLIST_TICK_NOTE }),
+      // RR-1 (ruling 11): U-25 is ONLY the "blank `workday_id` never clears 148668" leg: no checklist tick (no set-up needs one).
+      ed("COW", "bcba", { workday_id: "" }, "U-25", { note: "success, update sent; 148668 kept (a blank workday_id is never sent); External System ID unchanged",
+        expectsMissing: { fields: ["workday_id"], outcome: "success, update sent, 148668 kept" } }),
+      // PHASE B: U-31 (the BT/RBT checklist tick) REMOVED 12/14 (Zeke 12/11: no tick / untick tests; R41 UNIT-ONLY).
       // 12/04 (rule 7): an off-format Workday ID is sent to 148668 with the warning workday_id_unexpected_format (was an error).
       ed("COW", "bt1", { workday_id: "651237" }, "U-34", { note: "success; 148668 = 651237; warning workday_id_unexpected_format (no value in the log)",
         expectsMissing: { fields: ["workday_id"], outcome: "off-format, sent with a warning (12/04: was the 7-digit error)" } }),
@@ -1660,35 +2132,27 @@ function buildPushes() {
       ed("NJW", "bt2", { first_name: "" }, "X04-3", { error: true, expectsMissing: { fields: ["first_name"], outcome: "error: missing first name (update leg)" } })
     ] },
     "E11-RESTORE-B": { step: "E11.2 restore", edits: [
-      ed("COW", "bcba", { [CHECKLIST.bcba]: "", workday_id: WORKDAY("COW", "bcba") }, "restore U-25", { expectsMissing: { fields: ["workday_id"], outcome: "the restore fills it" } }),
-      ed("NJW", "bt1", { [CHECKLIST.bt]: "" }, "restore U-31"),
+      ed("COW", "bcba", { workday_id: WORKDAY("COW", "bcba") }, "restore U-25", { expectsMissing: { fields: ["workday_id"], outcome: "the restore fills it" } }),
       ed("COW", "bt1", { workday_id: WORKDAY("COW", "bt1") }, "restore U-34", { expectsMissing: { fields: ["workday_id"], outcome: "the restore fills it" } }),
       ed("NYW", "deal", { ongoing_central_reach_provider_supplier: `Azure Test Supervising ${NYW_ROUND} U1` }, "restore U-14c"),
       ed("NJW", "bt2", { first_name: "Jill U1" }, "restore X04-3", { expectsMissing: { fields: ["first_name"], outcome: "the restore fills it" } })
     ] },
-    "E11-FORCED-LV08": { step: "E11.3", edits: [
-      manual("Zeke's go-ahead (forced): remove the custom-object read scope from the sandbox private app; other pushes paused; then part 2."),
-      caseTag("NYW", "E11v8", "LV-08", { error: true }),
-      ed("NYW", "bt1", { home_apt: tag("E11v8") }, "LV-08", { error: true }),
-      manual("Read the runs (error, no CR write); Zeke restores the scope and reads it back (stop rule 13).")
-    ] },
-    "E11-FORCED-LV16": { step: "E11.3", edits: [
-      manual("Zeke's go-ahead (Azure): HUBSPOT_CR_CONTACT_ID_PROPERTY = azt_missing_cr_id; read back; then part 2."),
-      caseTag("COW", "E11v16", "LV-16", { error: true }),
-      manual("Read the run; restore HUBSPOT_CR_CONTACT_ID_PROPERTY and read back (stop rule 13).")
-    ] },
+    // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E11-FORCED-LV08 (app-scope change) and E11-FORCED-LV16 (Azure setting) removed (LV-08, LV-16 REMOVED).
     "E11-FORCED-LV18": { step: "E11.3", edits: [
       ed("COW", "bcba", { date_of_birth: "02/30/1990" }, "BCBA-110", { skip: true }),
       // BT-084 (Zeke 12/04: the BT/RBT date of birth is on the record): an unreadable date is skipped on an update (Q8, 12/09): status success, CentralReach keeps its date.
       ...(BTRBT_DOB_VIA_CONTACT ? [] : [ed("NJW", "bt1", { date_of_birth: "01/05/90" }, "BT-084", { skip: true })]),
-      // BT-088 (CO-W BT/RBT 2 Contact gender): held in HELD-RECORD-FIRST.
+      // PHASE C (MC-T leg 4): BT-088 on the workflow-made CO-W BT/RBT 2 Contact: an unreadable gender is skipped (held
+      // until G0-18 gives GATE.g018.contactGender).
+      ed("COW", "bt2Contact", { gender: { $g018: "contactGender" } }, "BT-088 (MC-T leg 4)", { skip: true }),
       ed("NJW", "deal", { phi_gender: { $g018: "caseGender" } }, "CASE-045", { skip: true }),
       ed("NJW", "bcba", { gender_new: { $g018: "bcbaGender" } }, "BCBA-098", { skip: true }),
       ed("COW", "guardianContact", { email: { $g018: "guardianEmail" } }, "CASE-050", { skip: true }),
       ed("NYW", "deal", { hours_bt_work_schedule_1: { $g018: "caseHoursText" } }, "CASE-112", { skip: true }),
-      manual("Read the skip runs (status success, last_sync_error names the property, CentralReach keeps its value); then part 2 writes one good edit on each of those records while the bad value is still there."),
+      manual("Read the skip runs (status success, last_sync_error names the property, CentralReach keeps its value); then part 2 writes one good edit on each of those records while the bad value is still there. " + chainPreLine("E11-FORCED-LV18")),
       ed("COW", "bcba", { medicaid_id__co: tag("E11q") }, "BCBA-110 paired good edit"),
       ...(BTRBT_DOB_VIA_CONTACT ? [] : [ed("NJW", "bt1", { home_apt: tag("E11q") }, "BT-084 paired good edit")]),
+      ed("COW", "bt2", { home_apt: tag("E11q") }, "BT-088 paired good edit (MC-T leg 4)", chainPre("E11-FORCED-LV18")),
       caseTag("NJW", "E11q", "CASE-045 paired good edit"),
       ed("NJW", "bcba", { medicaid_id__nj: tag("E11q") }, "BCBA-098 paired good edit"),
       caseTag("COW", "E11q", "CASE-050 paired good edit"),
@@ -1699,9 +2163,10 @@ function buildPushes() {
     // (status success, last_sync_error names the property, CentralReach keeps its email) and the rest of the record is sent,
     // so a paired good edit is written while the bad value is still there (D-2026-12-09-18).
     "E11-FORCED-LV18-MAL": { step: "E11.3", edits: [
+      manual(chainPreLine("E11-FORCED-LV18-MAL")), // FINAL M9 (W-CHAIN-T)
       // 12/02 Zeke (Q-058): the BCBA primary-email source is `ucaba_email_address` (BCBA-102 leg and its restore).
       ed("NYW", "bcba", { ucaba_email_address: "azure-test-not-an-email" }, "BCBA-102", { skip: true }),
-      ed("NYW", "bt2", { email: "azure-test-not-an-email" }, "BT-078", { skip: true }),
+      ed("NYW", "bt2", { email: "azure-test-not-an-email" }, "BT-078", { ...chainPre("E11-FORCED-LV18-MAL"), skip: true }),
       manual("Read the two skip runs (Q8: status success, last_sync_error names the property, CentralReach keeps its email); the paired good edits follow while the bad email is still there."),
       ed("NYW", "bcba", { medicaid_id__ny: tag("E11q") }, "BCBA-102 paired good edit"),
       ed("NYW", "bt2", { home_apt: tag("E11q") }, "BT-078 paired good edit"),
@@ -1710,22 +2175,17 @@ function buildPushes() {
       ed("NYW", "bt2", { email: before("E11-FORCED-LV18-MAL") }, "restore BT-078", { optionalBefore: true })
     ] },
     "E11-FORCED-LV19": { step: "E11.3", edits: [{ set: "COW", record: "deal", row: "LV-19",
-      hold: "Run sheet E11.3 (line 264) names 'five property archives one at a time; CO-W records' but neither it nor spec 10.6 lists the five properties or the edit made in each window. UNBLOCKED BY: the five property names (object and internal name), the CO-W record and the one edit per window, and Zeke's go-ahead for each archive and its restore." }] },
+      hold: "DROPPED 12/09 (matrix LV-19: new test records only); nothing is written. Earlier hold: Run sheet E11.3 (line 264) names 'five property archives one at a time; CO-W records' but neither it nor spec 10.6 lists the five properties or the edit made in each window. UNBLOCKED BY: the five property names (object and internal name), the CO-W record and the one edit per window, and Zeke's go-ahead for each archive and its restore." }] },
     "E11-FORCED-LV25": { step: "E11.3", edits: [{ set: "COW", record: "bcba", row: "LV-25",
-      hold: "Run sheet E11.3 (line 264) runs LV-25 on 'the U-29 records' (test_record true), but spec 10.6 E11-RESTORE-A (line 457) sets test_record back to blank before E11.3 (10.7 line 477), so nothing would be skipped by test_record. The records and their test_record state are not settled. UNBLOCKED BY: a ruling naming the LV-25 records and when test_record is set true and back (for example: LV-25 runs between E11-ERR-A and E11-RESTORE-A on the U-29 records), written into the run sheet E11.3 and spec 10.6." }] },
-    "E11-FORCED-LV35": { step: "E11.3", edits: [
-      manual("Zeke's go-ahead (Azure): SYNC_UPDATE_GATE_PROPERTY = none; read back; then part 2."),
-      caseTag("NYW", "E11v35a", "LV-35"),
-      manual("Read the run; set SYNC_UPDATE_GATE_PROPERTY back, then SYNC_RECORD_GATE_PROPERTY = azt_missing_gate; read back; then part 3."),
-      caseTag("NYW", "E11v35b", "LV-35", { error: true }),
-      manual("Read the run (fail closed); restore SYNC_RECORD_GATE_PROPERTY = sandbox_test_field and read back (stop rule 13).")
-    ] },
+      hold: "DROPPED 12/09 (matrix LV-25: new test records only); nothing is written. Earlier hold: Run sheet E11.3 (line 264) runs LV-25 on 'the U-29 records' (test_record true), but spec 10.6 E11-RESTORE-A (line 457) sets test_record back to blank before E11.3 (10.7 line 477), so nothing would be skipped by test_record. The records and their test_record state are not settled. UNBLOCKED BY: a ruling naming the LV-25 records and when test_record is set true and back (for example: LV-25 runs between E11-ERR-A and E11-RESTORE-A on the U-29 records), written into the run sheet E11.3 and spec 10.6." }] },
+    // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E11-FORCED-LV35 (Azure settings) removed (LV-35 REMOVED).
     // ---- E12 to E15 ----
     "E12-RESTORE": { step: "E12.1", edits: [
       ed("COW", "bcba", { date_of_birth: before("E11-FORCED-LV18") }, "restore BCBA-110"),
       ...(BTRBT_DOB_VIA_CONTACT ? [] : [ed("NJW", "bt1", { date_of_birth: before("E11-FORCED-LV18") }, "restore BT-084")]),
       ed("NJW", "deal", { phi_gender: before("E11-FORCED-LV18") }, "restore CASE-045", { optionalBefore: true }),
       ed("NJW", "bcba", { gender_new: before("E11-FORCED-LV18") }, "restore BCBA-098", { optionalBefore: true }),
+      ed("COW", "bt2Contact", { gender: before("E11-FORCED-LV18") }, "restore BT-088 (MC-T leg 4)", { optionalBefore: true }),
       ed("COW", "guardianContact", { email: before("E11-FORCED-LV18") }, "restore CASE-050", { optionalBefore: true }),
       ed("NYW", "deal", { hours_bt_work_schedule_1: before("E11-FORCED-LV18") }, "restore CASE-112", { optionalBefore: true }),
       labels("NYW", "addLabels", "bcba", [ASSOC.supervising], "X01-2", { note: "247 leg: 131308 = BCBA name + ' BCBA LBA'" }),
@@ -1737,20 +2197,16 @@ function buildPushes() {
       ed("NJW", "deal", { dealstage: stage("cleanup3") }, "CO-12, CASE-164", { expectsMissing: { fields: ["dealstage"], outcome: "skipped excluded_stage" } }),
       // Coverage fix 12/11 (must-fix 3): the fourth Cleanup stage, update leg (Start-here Requirement 2: four stages).
       ed("NYW", "deal", { dealstage: stage("cleanup4") }, "CO-12, CASE-164", { waitSeconds: 300, expectsMissing: { fields: ["dealstage"], outcome: "skipped excluded_stage (1332962645)" } }),
-      manual("Read the four runs (skipped excluded_stage; NY-W twice: 1383894301, then 1332962645); then part 2 moves each Case back."),
+      manual("Read the four runs (skipped excluded_stage; NY-W twice: 1383894301, then 1332962645); then part 2 moves each Case back. " + chainPreLine("E12-LINKED")),
       ...W_SETS.map((s) => ed(s, "deal", { dealstage: before("E12-LINKED") }, "CO-12", { expectsMissing: { fields: ["dealstage"], outcome: "moved back out of Cleanup" } })),
-      ed("COW", "bt1", { [CHECKLIST.bt]: "Medicaid ID Claim Settings" }, "X04-4", { waitSeconds: 300 }),
-      ed("COW", "bt1", { [CHECKLIST.bt]: `Medicaid ID Claim Settings;${CHECKLIST_WORKDAY}` }, "X04-1, X07a-3, CO-14", { waitSeconds: 300, note: CHECKLIST_TICK_NOTE }),
-      ed("COW", "bt1", { apartment__work: tag("E12") }, "CO-14", { waitSeconds: 300 }),
-      ed("COW", "bt1", { [CHECKLIST.bt]: "Medicaid ID Claim Settings" }, "CO-14", { waitSeconds: 300 }),
-      ed("NYW", "bcba", { [CHECKLIST.bcba]: CHECKLIST_WORKDAY }, "NY-WD", { note: CHECKLIST_TICK_NOTE }),
-      ed("NYW", "bcba", { medicaid_id__ny: tag("E12") }, "NY-WD", { waitSeconds: 300, note: CHECKLIST_TICK_NOTE }),
-      ed("NYW", "bcba", { [CHECKLIST.bcba]: "" }, "WD-1", { waitSeconds: 300 }),
+      // PHASE B (BT/RBT review R7-T8): the BT/RBT checklist pushes X04-1, X04-4, X07a-3 and the CO-14 tick / untick are removed
+      // (no tick / untick tests; R41 UNIT-ONLY); CO-14 is the workday_id leg of E4-WD only.
+      // RR-1 (ruling 11): the NY-WD tick, the edit while ticked and the WD-1 untick are removed (no tick / untick tests).
       ed("COW", "bcba", { lba_licensure__ny: "Grad Permit" }, "X06-1"),
       ed("COW", "bcba", { lba_licensure__ny: "Yes" }, "X06-1", { waitSeconds: 300 }),
       ed("NJW", "bt2", { location: "" }, "X06-2"),
       ed("NJW", "bt2", { location: before("E12-LINKED") }, "X06-2", { waitSeconds: 300 }),
-      ed("NYW", "bt1", { workday_id: "" }, "U-37", { note: "success; 148668 kept (a blank Workday ID is never sent, 12/04)", expectsMissing: { fields: ["workday_id"], outcome: "148668 kept, External System ID unchanged" } }),
+      ed("NYW", "bt1", { workday_id: "" }, "U-37", { ...chainPre("E12-LINKED"), note: "success; 148668 kept (a blank Workday ID is never sent, 12/04)", expectsMissing: { fields: ["workday_id"], outcome: "148668 kept, External System ID unchanged" } }),
       ed("NYW", "bt1", { workday_id: WORKDAY("NYW", "bt1") }, "U-37", { waitSeconds: 300, expectsMissing: { fields: ["workday_id"], outcome: "the restore fills it" } }),
       ed("NYW", "deal", { [ENTRY.deal]: "", specific_home_location: PATTERN_OPTIONS.deal.specific_home_location[2] }, "U-18"),
       ed("NYW", "deal", { [ENTRY.deal]: "Insurance Card(s)" }, "U-18", { waitSeconds: 300 }),
@@ -1776,7 +2232,18 @@ function buildPushes() {
       caseTag("COW", "E12u", "LV-09", { crUnchanged: true, expectsMissing: { fields: ["client_id_number"], outcome: "found by record ID, CR ID and link written back, update, no create POST" } }),
       manual("Read the runs of the clear and the edit (LV-09: found by record ID, CR ID and link written back, no create POST).")
     ] },
-    "E13-BLANK-a": { step: "E13.1 a", edits: [ed("NYW", "deal", { home_apt: "", service__postal_code: "" }, "X07b-4")] },
+    // PHASE C (12/14, ledger R37; matrix NJ-WD (BT/RBT 1)): after E12.3 is read; the plan expects the value from here on.
+    // FIX PASS M4 (matrix NJ-WD, run sheet R7-B15): the NJ-W BCBA Workday ID is written by the script too (no hand step).
+    "E12-NJWD": { step: "E12.4", edits: [
+      ed("NJW", "bcba", { workday_id: MANUAL_WORKDAY_VALUES["NJW.bcba"] }, "NJ-WD", { note: WD_UPDATE }),
+      ed("NJW", "bt1", { workday_id: MANUAL_WORKDAY_VALUES["NJW.bt1"] }, "NJ-WD (BT/RBT 1)", { note: WD_UPDATE })
+    ] },
+    // FIX PASS M2 (matrix WDF-B; run sheet R7-B15): an off-format Workday ID on the NJ-W BCBA after NJ-WD, then put back.
+    "E12-WDF": { step: "E12.4 (WDF-B)", edits: [ed("NJW", "bcba", { workday_id: WDF_VALUE }, "WDF-B",
+      { note: "success, warning workday_id_unexpected_format (no value in the log); Meta 148668 = the value sent; External System ID unchanged" })] },
+    "E12-WDF-RESTORE": { step: "E12.4 (WDF-B restore)", edits: [ed("NJW", "bcba", { workday_id: MANUAL_WORKDAY_VALUES["NJW.bcba"] }, "restore WDF-B", { note: WD_UPDATE })] },
+    // FINAL (SHOULD-FIX 8): X07b-4 is REMOVED 12/14 (matrix: folded into U2-1 / U2-2, whose clears run live at E13.1).
+    "E13-BLANK-a": { step: "E13.1 a", edits: [ed("NYW", "deal", { home_apt: "", service__postal_code: "" }, "U2-1, U2-2 (clears; X07b-4 folded in, REMOVED 12/14)")] },
     "E13-BLANK-b": { step: "E13.1 b", edits: [
       ed("NYW", "deal", { phi_gender: "", street_address: "", location_city: "", postal_code: "" }, "U2-1"),
       ed("NYW", "guardianContact", { email: "", phone: "", lastname: "" }, "U2-1"),
@@ -1788,6 +2255,15 @@ function buildPushes() {
       ed("NYW", "bcba", { personal_email: "" }, "U2-7a", { waitSeconds: 300, note: "Meta 138069 kept, not cleared, no error (11/26 Zeke)" })
       // U2-7b (the NY-W BCBA Contact apartment blank): held in HELD-RECORD-FIRST (record first).
     ] },
+    // FIX PASS M2 (matrix U2-3 on the NY-W BCBA, its `email` leg; run sheet R7-B16): the script's U2-3-B record is not made.
+    "E13-U23B": { step: "E13.1 b (U2-3)", edits: [
+      ed("NYW", "bcba", { ucaba_email_address: "", medicaid_id__nj: tag("E13s") }, "U2-3", { expectsMissing: { fields: ["ucaba_email_address"],
+        outcome: "update sent; CentralReach primaryEmail = the held UCA value (BCBA-104); `email` not sent" } }),
+      manual("Read `e2e-check.sh E13-U23B` (primaryEmail kept); then part 2 (the `email` leg)."),
+      ed("NYW", "bcba", { email: U23_EMAIL }, "U2-3 (email leg)", { crUnchanged: true, expectsMissing: { fields: ["ucaba_email_address"], outcome: "run noop, no PUT" } }),
+      manual("Read the run (noop, no PUT); then part 3 puts both back."),
+      ed("NYW", "bcba", { ucaba_email_address: before("E13-U23B"), email: before("E13-U23B") }, "restore U2-3")
+    ] },
     "E13-BLANK-c": { step: "E13.1 c", edits: [
       ed("NJW", "deal", { phi_first_name__cloned_: "" }, "X02-2", { error: true, expectsMissing: { fields: ["phi_first_name__cloned_"], outcome: "error, no CR call" } }),
       manual("Read the X02-2 run (error, no CR call); then part 2 restores it."),
@@ -1796,7 +2272,9 @@ function buildPushes() {
     "E13-BLANK-d": { step: "E13.1 d", edits: [
       ed("NJW", "deal", { stateregion: "New Jersey", postal_code: "07103" }, "X02-6"),
       ed("NJW", "deal", { phi_date_of_birth: "" }, "LV-13", { waitSeconds: 300 }),
-      ed("NJW", "deal", { case_status: { $caseStatus: "" } }, "LV-34", { waitSeconds: 300, workflowValue: { case_status: "10.6 E13-BLANK d LV-34 (only if G0-15 finds no workflow; N10)" },
+      // QP 3.3 item 11: a script write of case_status (no stage move) holds until the next dealstage move, which 1925703301
+      // rewrites from the stage (caseStatusByStage); the verdict reads it back first.
+      ed("NJW", "deal", { case_status: { $caseStatus: "" } }, "LV-34", { waitSeconds: 300, workflowValue: { case_status: "10.6 E13-BLANK d LV-34 (LB-07: after the NJ-W Case's last stage move; read back blank before the verdict; N10)" },
         note: `12/04: main label and stage labels held unchanged (not managed), warning ${CASE_STATUS_BLANK_WARNING}` }),
       ed("NJW", "deal", { specific_home_location: "Other Location", service__stateregion_2: "New Jersey" }, "LV-39", { waitSeconds: 300 })
     ] },
@@ -1811,36 +2289,40 @@ function buildPushes() {
     "E13-BLANK-SRC": { step: "E13.1 b, e (source)", edits: [
       hmCaseLabels("addLabels", "LV-31-C", "LV-31-T", [ASSOC.primaryBt1], "LV-31", { note: "drives active_cases_count (BT - Active Cases Sync)" }),
       manual("Wait 2 minutes for BT - Active Cases Sync; then part 2 (the script reads back that LV-31-T active_cases_count is set by the workflow before Entered)."),
-      // U2-3-B and U2-3b-T carry Send to Onboarding = true in their create body (created at --e2e-handmade); LV-31-T
+      // U2-3b-T carries Send to Onboarding = true in their create body (created at --e2e-handmade); LV-31-T
       // keeps it blank until the workflow has set active_cases_count (read back first).
       ...(BTRBT_DOB_VIA_CONTACT ? [hmEntered("U2-3b-T")] : []),
       hmEntered("LV-31-T", { precondition: { property: "active_cases_count", want: "set" } }),
-      manual("Read `e2e-check.sh E13-SRC` (three creates, success); wait until each is linked (employee_id and the updates box set by the promote workflow); then part 3."),
+      manual(`Read \`e2e-check.sh E13-SRC\` (${BTRBT_DOB_VIA_CONTACT ? "two creates (U2-3b-T, LV-31-T)" : "one create (LV-31-T; U2-3b-T was created and Entered at E2.2)"}, success); ` +
+        "wait until it is linked (employee_id and the updates box set by the promote workflow); then part 3."),
       // 12/02 Zeke (Q-058): the BCBA primary-email source is `ucaba_email_address`, so U2-3 blanks that (not `email`).
-      hm("U2-3-B", { ucaba_email_address: "" }, "U2-3 (the record ucaba_email_address blanked; record first)", { note: "CentralReach keeps its primary email (BCBA-104)" }),
       hm("U2-3b-T", { email: "" }, "U2-3b (the record email blanked; record first)", { note: "CentralReach keeps its primary email (BT-077)" }),
       hmCaseLabels("removeLabels", "LV-31-C", "LV-31-T", [ASSOC.primaryBt1], "LV-31 (source: the Case association)"),
       manual("Wait 2 minutes for Active Cases Sync; then part 4 (the script reads the LV-31 blank back and its workflow source before it writes)."),
-      hm("U2-3-B", { medicaid_id__nj: tag("E13s") }, "U2-3", { note: "CentralReach keeps its primary email (BCBA-104)" }),
       hm("U2-3b-T", { home_apt: tag("E13s") }, "U2-3b", { note: "CentralReach keeps its primary email (BT-077)" }),
       hm("LV-31-T", { home_apt: tag("E13s") }, "LV-31", { precondition: { property: "active_cases_count", want: "blank" }, note: "Meta 147882 cleared (BT-106)" }),
       manual("Read `e2e-check.sh E13-SRC-BLANK`; then part 5 restores the sources."),
-      hm("U2-3-B", { ucaba_email_address: before("E13-BLANK-SRC") }, "restore U2-3"), // 12/02 Zeke (Q-058)
       hm("U2-3b-T", { email: before("E13-BLANK-SRC") }, "restore U2-3b"),
       hmCaseLabels("addLabels", "LV-31-C", "LV-31-T", [ASSOC.primaryBt1], "restore LV-31")
     ] },
-    "E15-P2": { step: "E15.1", edits: [
-      manual("Zeke (HS screen) ticks centralreach_updates_only on U-44, LV-15 and LV-45R first (LV-45R made with --e2e-handmade --only LV-45R --write after E3); then part 2."),
-      ed("COW", "deal", { client_id_number: { $readFrom: { set: "NYW", record: "deal" }, property: "client_id_number" } }, "CO-9, X07a-4",
-        { error: true, expectsMissing: { fields: ["client_id_number"], outcome: "error CASE_CLIENT_ID_MISMATCH (the poller's run is X07a-4)" } }),
-      manual("Read the CO-9 run; then part 3 restores the CO-W client ID."),
-      ed("COW", "deal", { client_id_number: before("E15-P2") }, "CO-9"),
-      hm("U-44", { employee_id: { $readFrom: { set: "NYW", record: "bt1" }, property: "employee_id", suffix: "x" } }, "U-44", { error: true, expectsMissing: { fields: ["employee_id"], outcome: "error (digits), no CR call" } }),
-      hm("LV-15", { client_id_number: { $readFrom: { set: "NYW", record: "deal" }, property: "client_id_number", suffix: "x" } }, "LV-15", { error: true, expectsMissing: { fields: ["client_id_number"], outcome: "error (digits), no CR call" } }),
-      ed("COW", "bcba", { employee_id: before("E12-UNLINK") }, "LV-10 (c)", { optionalBefore: true, expectsMissing: { fields: ["employee_id"], outcome: "the typed CR ID links it" } }),
-      ed("NYW", "bt1", { employee_id: before("E12-UNLINK") }, "LV-10 (c)", { optionalBefore: true, expectsMissing: { fields: ["employee_id"], outcome: "the typed CR ID links it" } }),
-      hm("LV-45R", { employee_id: { $readFrom: { set: "NJW", record: "bt2" }, property: "employee_id" } }, "LV-45R", { expectsMissing: { fields: ["employee_id"], outcome: "first run update with every mapped field, values unchanged in CR" } })
+    // FIX PASS M2 (matrix MAN-B7 leg 4, U2-7b): after E13.1, the NY-W BCBA Contact apartment cleared (address line 2 blank).
+    "E13-MANB7": { step: "E13.1 (MAN-B7 leg 4)", edits: [ed("NYW", "bcbaContact", { apartment: "" }, "MAN-B7 leg 4, U2-7b", { note: "CentralReach address line 2 blank" })] },
+    // PHASE B (BT/RBT review; ruling 11 PENDING ZEKE WH-503): INS-X1 / INS-X2 on the NJ-B BT/RBT 1. Every edit carries
+    // pendingZeke: refused unless the PENDING_ZEKE_FLAGS flag is passed (off by default).
+    // PHASE C (12/14, ledger R52; matrix T6-BLANK): after E13.1 is read, ONE edit blanks the five work-address properties
+    // of the NJ-W BT/RBT 2 together (Meta 133819 sent blank, CentralReach shows it cleared); read; then E13-T6RESTORE.
+    "E13-T6BLANK": { step: "E13.2", edits: [ed("NJW", "bt2", Object.fromEntries(WORK_ADDRESS_PROPERTIES.map((p) => [p, ""])), "T6-BLANK",
+      { note: "success, no error; Meta 133819 blank in CentralReach; isActive stays false (NJW-T2 an Inactive placeholder all run; REBIND ruling 1)" })] },
+    "E13-T6RESTORE": { step: "E13.2 restore", edits: [ed("NJW", "bt2", Object.fromEntries(WORK_ADDRESS_PROPERTIES.map((p) => [p, before("E13-T6BLANK")])), "restore T6-BLANK")] },
+    "E13-SIG": { step: "E13.3", edits: [
+      ed("NJB", "bt1", { [STAGE_PROPERTY.bt]: stage("btDisqualified") }, "INS-X1 (BT/RBT, set-up)", { pendingZeke: "WH-503" }),
+      manual("Read `--e2e-status E13-SIG-INA` (the NJ-B BT/RBT 1 `inactive` = Inactive, flow 1925715567 in its history; else STOP); then part 2."),
+      ed("NJB", "bt1", { final_confirmed_start_date_1: START_DATE_VALUE }, "INS-X1 (BT/RBT)", { pendingZeke: "WH-503", note: "a start date in a Make Inactive stage: isActive false" }),
+      manual("Read `e2e-check.sh E13-SIG` (INS-X1: isActive false); then part 3."),
+      ed("NJB", "bt1", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess"), home_apt: tag("E13s") }, "INS-X2 (BT/RBT)", { pendingZeke: "WH-503", note: "isActive false" }),
+      manual("Read `e2e-check.sh E13-SIG` (INS-X2: isActive false).")
     ] },
+    // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E15-P2 (E15.1) and the LV-15 record removed (R7-C20, R7-C22; LV-15 REMOVED; no tick hand step).
     // Record first (Zeke 2026-11-25): every leg that changed an employee value on the script's employee Contact and
     // has no writable property on the record. Held here, in their own push, so they block nothing else.
     "HELD-RECORD-FIRST": { step: "held (record first, Zeke 2026-11-25)", edits: [
@@ -1853,10 +2335,9 @@ function buildPushes() {
       ]),
       heldLeg("NJB", "bcba", "NJ-19", 'the BCBA Contact city + " E7c" (E7-RULES-c)'),
       heldLeg("NJB", "bt1", "NJ-9", 'the BT/RBT 1 Contact city + " E7c" (E7-RULES-c)'),
-      heldLeg("NJW", "bt1", "U-39, restore U-39", 'the BT/RBT 1 Contact phone "12345" (E11-ERR-A, a skip row) and its restore (E11-RESTORE-A)'),
+      // PHASE C: U-39 (MC-T leg 3) and BT-088 (MC-T leg 4) are live pushes on the workflow-made Contact (E11-ERR-A, E11-FORCED-LV18).
       ...(BTRBT_DOB_VIA_CONTACT ? [heldLeg("NJW", "bt1", "BT-084, restore BT-084", 'the BT/RBT 1 Contact date of birth "01/05/90" (E11-FORCED-LV18, a skip row) and its restore (E12-RESTORE)')] : []),
-      heldLeg("COW", "bt2", "BT-088, restore BT-088", "an unmappable BT/RBT 2 Contact gender (GATE.g018.contactGender; E11-FORCED-LV18, a skip row) and its restore (E12-RESTORE)"),
-      heldLeg("NYW", "bcba", "U2-7b", "the BCBA Contact apartment blanked (E13-BLANK-b)")
+      // FIX PASS M2: U2-7b is live (E13-MANB7).
     ] },
     // 12/04: the WORKDAY_ID_MISMATCH rows (the only rule 5.4 error left) need a CentralReach employee holding a Workday ID
     // as its External System ID. Held here, in their own push, so they block nothing else.
@@ -1865,9 +2346,8 @@ function buildPushes() {
       { ...ed("NYW", "bt1", { workday_id: "6512374" }, "U-30, WD-4", { error: true, note: "error WORKDAY_ID_MISMATCH, no update sent" }), hold: WORKDAY_ESID_HOLD },
       { ...ed("NJW", "bcba", { employee_id: "", [LINK_PROPERTY.bcba]: "", workday_id: WORKDAY("COW", "bcba") }, "LV-11",
         { error: true, note: "error CONFLICTING_EXTERNAL_IDS: the record-ID lookup and the Workday-ID lookup find two CentralReach employees" }), hold: WORKDAY_ESID_HOLD },
-      manual("Read the runs; restore U-24 on the CO-W BCBA (the matrix step writes the restore); then part 2."),
-      { ...ed("COW", "bcba", { employee_id: "", [LINK_PROPERTY.bcba]: "" }, "LV-10 (b)",
-        { crUnchanged: true, note: "waiting \"A CentralReach employee already holds this Workday ID.\", no write: found by Workday ID only, no HubSpot holder" }), hold: WORKDAY_ESID_HOLD }
+      // FINAL (SHOULD-FIX 8): the LV-10 (b) BCBA leg is DROPPED 12/14 (matrix LV-10; ledger drop list): its held edit is removed.
+      manual("Read the runs; restore U-24 on the CO-W BCBA (the matrix step writes the restore).")
     ] }
   };
 }
@@ -1895,8 +2375,13 @@ export function pushParts(pushId) {
 }
 export const targetKey = (e) => (e.set ? `${e.set}.${e.record}` : e.handmade ? `HM.${e.handmade}` : e.created ? `HM.${e.created}` : null);
 // Record first (Zeke 2026-11-25): the only Contact of a set the script creates is the Guardian.
+// PHASE C (12/14, ledger R44 / R45 / R46 / R48; matrix MC-T): bt1Contact / bt2Contact name the workflow-made Contact of
+// the BT/RBT (flow BTRBT_CONTACT_WORKFLOW). The script never MAKES it; a push EDITS it, found at write time through the
+// BT/RBT's Contact association (create-test-records resolveEmployeeContacts).
+// FIX PASS M2: bcbaContact (MAN-B7, B7-C) names the workflow-made Contact of the BCBA the same way.
+export const EMPLOYEE_CONTACT_OWNER = Object.freeze({ bt1Contact: "bt1", bt2Contact: "bt2", bcbaContact: "bcba" });
 export const objectOfRecord = (record) => ({ deal: "deal", bcba: "bcba", bcba2: "bcba", bt1: "bt", bt2: "bt",
-  guardianContact: "contact" })[record];
+  guardianContact: "contact", bt1Contact: "contact", bt2Contact: "contact", bcbaContact: "contact" })[record];
 export function objectOfEdit(e) {
   if (e.set) return objectOfRecord(e.record);
   if (e.handmade) return HANDMADE[e.handmade]?.object;
@@ -1973,7 +2458,12 @@ export const pushHolds = (pushId, gate = GATE) => pushParts(pushId).flat().flatM
 
 // ---- Checks (run sheet "check" commands) ----
 const R = (setId, record) => ({ set: setId, record });
+// FIX PASS M5: a pre-read record (check-cr-record judges only CentralReach isActive; `want` "record" = recorded only).
+const pre = (setId, record, row, want, legChecks) => ({ ...R(setId, record), pre: { row, want, legChecks } });
+const preHM = (key, row, want, legChecks) => ({ ...HM(key, "exists"), pre: { row, want, legChecks } }); // REBIND: a hand-made pre-read record
 const HM = (key, cr = "absent") => ({ handmade: key, cr });
+// PHASE B: a hand-made record that must exist in CentralReach with isActive read by a GET (check-cr-record compares `core`).
+const hmActive = (key, active, core = {}) => ({ ...HM(key, "exists"), expect: { core: { isActive: String(active), ...core } } });
 const recordsOf = (setIds, records = null) => setIds.flatMap((s) => (records ?? pushedRecords(s)).filter((r) => pushedRecords(s).includes(r)).map((r) => R(s, r)));
 const H = Object.freeze({
   createdByWorkflow: { kind: "createsByWorkflow" },
@@ -1991,7 +2481,22 @@ const H = Object.freeze({
   // less than EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES after it, which no backup create can do. Employees only.
   createAfterTick: { kind: "createAfterTick", only: ["bcba", "bt1", "bt2"] },
   // A status with the exact last_sync_error text (written out here, not imported from src/; the test compares them).
-  statusReason: (value, reason) => ({ kind: "statusReason", value, reason })
+  statusReason: (value, reason) => ({ kind: "statusReason", value, reason }),
+  // FIX PASS (NAME-B): the same on a linked record (its CR ID stays).
+  statusReasonLinked: (value, reason) => ({ kind: "statusReason", value, reason, linked: true }),
+  // FIX PASS (review SHOULD-FIX 7): the HubSpot `inactive` value, judged.
+  inactive: (want, only) => ({ kind: "inactive", want, ...(only ? { only } : {}) }),
+  // REBIND N1: the Case case_status read back must be `want` (LB13-COLD Cold; CO-W U1 Warm); otherwise the row is
+  // NOT RUN (recorded) and check-cr-record judges no label of that Case (caseStatusGate).
+  caseStatusRead: (want, row, set) => ({ kind: "caseStatusRead", want, row, set, only: ["deal"] }),
+  // FIX PASS M5: the HubSpot `inactive` pre-read: Inactive = NOT PROVEN (set-up changed), recorded for the leg's checks.
+  inactivePre: (legChecks, { recordOnly = false } = {}) => ({ kind: "inactive", want: "", pre: true, legChecks, ...(recordOnly ? { recordOnly: true } : {}) }),
+  // FIX PASS M2 (B4-DIFF): the property history of these properties since the run start, RECORDED (not judged):
+  // whether the named workflow changed them.
+  historyRecord: (properties, workflow, row, only) => ({ kind: "historyRecord", properties, workflow, row, ...(only ? { only } : {}) }),
+  // FIX PASS M2 / M3 (LOOP-B, LOOP-C): hs_lastmodifieddate read after the first writing run, at minute 15 and minute 30
+  // (one read per call, saved); PASS when the minute-15 and minute-30 values are equal.
+  loopReads: (row) => ({ kind: "loopReads", property: "hs_lastmodifieddate", row })
 });
 // The create timing judges (pure; create-test-records.mjs judge() calls them). tickIso: when centralreach_creates_only
 // first became true; crIso: when the CR ID was first written. "webhook": created after the tick and less than the employee
@@ -2036,12 +2541,12 @@ export function skipNoteProblems(props) {
   return problems;
 }
 // statusReason (pure): status, the exact last_sync_error and no CR ID.
-export function statusReasonProblems(props, { value, reason }, crIdProperty) {
+export function statusReasonProblems(props, { value, reason, linked = false }, crIdProperty) {
   const p = props ?? {};
   const problems = [];
   if ((p.last_sync_status || "blank") !== value) problems.push(`last_sync_status ${p.last_sync_status || "blank"}, expected ${value}`);
   if (String(p.last_sync_error ?? "").trim() !== reason) problems.push("last_sync_error differs");
-  if (String(p[crIdProperty] ?? "").trim()) problems.push("a CR ID is present");
+  if (!linked && String(p[crIdProperty] ?? "").trim()) problems.push("a CR ID is present");
   return problems;
 }
 // nothingWritten (pure): the employee backup create not due: the integration wrote nothing on the record.
@@ -2059,22 +2564,79 @@ export const CHECKS = Object.freeze({
   // The NY-W smoke (E3-ENTER-W --only NYW): the same check on the four NY-W records only.
   "E3-NYW": { step: "create", records: recordsOf(["NYW"]), hubspot: [H.createdByWorkflow, H.promote, H.createStatus, H.createAfterTick], kql: { since: "3h" } },
   "E3-HM": { step: "E3-ENTER-HM", records: [...["CO-30", "X02-1", "X04-3a", "X04-3b", "X01-4", "X01-4b", "X01-4c", "X01-4d", "NJ-5", "Q8-4b", "Q8-4b-T", "X03-1a", "X03-1b", "DOB-B", "DOB-T"].map((k) => HM(k)),
-    HM("LV-32a", "exists"), HM("LV-32b", "exists")], hubspot: [H.status("error", "skipped")], kql: { since: "2h" } },
+    HM("LV-32a", "exists")], hubspot: [H.status("error", "skipped")], kql: { since: "2h" } },
   "E3-CR400": { step: "E3-CR400", records: ["CR-400-B", "CR-400-T", "CR-400-B2", "CR-400-T2"].map((k) => HM(k)), hubspot: [H.status("error")], kql: { since: "2h" } },
   // Coverage fix 12/11 (must-fix 6 b): the create with an unreadable optional value (one CentralReach employee).
   "E3-Q8OPT": { step: "E3-Q8OPT", records: [HM("Q8-OPT-B", "exists")], hubspot: [H.createdByWorkflow, H.status("success")], kql: { since: "2h" } },
-  "E3-LV30": { step: "E3-LV30", records: [HM("HM-LV30", "exists")], hubspot: [H.status("error", "success")], kql: { since: "2h" } },
+  // ---- PHASE B: every Active / Inactive verdict is a CentralReach GET of isActive (HM expect core; set rows in expected()) ----
+  "E3-PH": { step: "E3-ENTER-HM", records: [hmActive("PH-NY-B", false), { ...hmActive("PH-CO-B", false) }, ...PHASE_B_NEGATIVES.map((k) => HM(k))],
+    // FIX PASS (review SHOULD-FIX 5): by record: the two PH records success (PH-CO-B with the skip sentence, INA-B1m), the negatives error.
+    hubspot: [{ ...H.status("success"), only: ["PH-NY-B", "PH-CO-B"] }, H.skipNote(null, "PH-CO-B"), { ...H.status("error"), only: [...PHASE_B_NEGATIVES] }], kql: { since: "2h" } },
+  "E4-ACT": { step: "E4-ACT", records: [R("NYW", "bt1"), hmActive("U2-3b-T", true), hmActive("LV-32a", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  // FIX PASS M5: the pre-reads before an Active-expecting leg. CentralReach isActive (want true: else NOT PROVEN, set-up
+  // changed, recorded in e2e-preread.json for the leg's checks; want "record": created Inactive, recorded only) and HubSpot `inactive`.
+  // REBIND M8: renamed so a step wildcard (E4-ACT*, E7-RULES*, E11-TERM*) never runs a pre-read after the leg.
+  "E4-PRE-ACT": { step: "E4-ACT", records: [pre("NYW", "bt1", "INA-T3a", "record", ["E4-ACT"]), preHM("U2-3b-T", "INA-T3b", "record", ["E4-ACT"]),
+    preHM("LV-32a", "INA-T3c", "record", ["E4-ACT"])], hubspot: [H.inactivePre(["E4-ACT"])], kql: null },
+  "E7-PRE-N03": { step: "E7-RULES-c", records: [pre("NYW", "bcba", "N-03", true, ["E7-RULES"])], hubspot: [H.inactivePre(["E7-RULES"])], kql: null },
+  // FINAL M9: the W-CHAIN-T pre-reads (CentralReach isActive and HubSpot `inactive`, RECORDED; Inactive saves NOT PROVEN for the leg's checks).
+  ...Object.fromEntries(Object.entries(W_CHAIN_T_PRE).map(([pushId, x]) => [x.check, { step: pushId,
+    records: [pre(x.set, x.record, wChainTRow(pushId), "chain", x.legChecks)], hubspot: [H.inactivePre(x.legChecks, { recordOnly: true })], kql: null }])),
+  "E11-PRE-TERM": { step: "E11-TERM", records: [preHM("PH-NY-B", "U-28", true, ["E11-TERM"])], hubspot: [H.inactivePre(["E11-TERM"])], kql: null },
+  // FIX PASS M2 / M3 (12/14 BCBA and Case scripted legs).
+  "E4-LB13": { step: "E4-LB13", records: [R("COW", "deal")], hubspot: [H.status("success"), H.caseStatusRead("Cold", "LB13-COLD", "COW")], kql: { since: "30m" } }, // REBIND N1
+  "E4-BL6U2": { step: "E4-BL6U2", records: [R("NJW", "bcba")], hubspot: [H.status("success")], kql: { since: "30m" } },
+  "E4-BL6U2-RESTORE": { step: "E4-BL6U2-RESTORE", records: [R("NJW", "bcba")], hubspot: [H.status("success")], kql: { since: "30m" } },
+  "E4-B4DIFF": { step: "E4-BL6U2-RESTORE", records: W_SETS.map((s) => R(s, "bcba")),
+    hubspot: [H.status("success"), H.historyRecord(["email", "personal_email", "ucaba_email_address"], BCBA_WORK_EMAIL_WORKFLOW, "B4-DIFF")], kql: { since: "1h" } },
+  "E4-CREDRM": { step: "E4-CREDRM", records: [R("NYW", "bcba"), R("COW", "bcba")], hubspot: [H.status("success")], kql: { since: "30m" } },
+  "E4-CREDADD": { step: "E4-CREDADD", records: [R("NYW", "bcba")], hubspot: [H.status("success"), H.workflowSource("ny_insurance_labels", "payorFlow")], kql: { since: "30m" } },
+  "E4-MANB7": { step: "E4-MANB7", records: W_SETS.map((s) => R(s, "bcba")), hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E4-MANB7P": { step: "E4-MANB7P", records: [R("NYW", "bcba")], hubspot: [H.skipNote("NYW", "bcba")], kql: { since: "30m" } },
+  "E5-LOOPB": { step: "E5-LOOPB", records: [R("NYW", "bcba")], hubspot: [H.status("success"), H.loopReads("LOOP-B")], kql: { since: "45m" } },
+  "E5-LOOPB-RESTORE": { step: "E5-LOOPB-RESTORE", records: [R("NYW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E5-LOOPC": { step: "E5-LOOPC", records: [R("NYW", "deal")], hubspot: [H.status("success"), H.loopReads("LOOP-C")], kql: { since: "45m" } },
+  "E5-LOOPC-RESTORE": { step: "E5-LOOPC-RESTORE", records: [R("NYW", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-UNFB": { step: "E7-UNFB", records: [R("COW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-UNFB-RESTORE": { step: "E7-UNFB-RESTORE", records: [R("COW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-UNFC": { step: "E7-UNFC", records: [R("NYW", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-UNFC-RESTORE": { step: "E7-UNFC-RESTORE", records: [R("NYW", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-2D": { step: "E7-2D", records: [R("NJW", "deal")], hubspot: [H.status("success")], kql: { since: "30m" } },
+  "E7-2D-RESTORE": { step: "E7-2D-RESTORE", records: [R("NJW", "deal")], hubspot: [H.status("success")], kql: { since: "30m" } },
+  "E11-NAMEB": { step: "E11-ERR-A", records: [R("NJW", "bcba")], hubspot: [H.statusReasonLinked("error", "Missing required field: first_name")], kql: { since: "30m" } },
+  "E13-U23B": { step: "E13-U23B", records: [R("NYW", "bcba")], hubspot: [H.status("success", "noop")], kql: { since: "1h" } },
+  "E13-MANB7": { step: "E13-MANB7", records: [R("NYW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  ...Object.fromEntries(PH_LEGS.map((leg) => [`E4-PH-${leg.leg}`, { step: "E4-PH", records: [hmActive("PH-NY-B", Boolean(leg.active),
+    leg.primaryEmail ? { primaryEmail: leg.primaryEmail } : {})], hubspot: [leg.skip ? H.skipNote(null, "PH-NY-B") : H.status("success")], kql: { since: "30m" } }])), // FIX PASS (SHOULD-FIX 4): the skip leg judged by its note
+  "E7-SDI-1": { step: "E7-SDI", records: SDI_SETS.flatMap((x) => [hmActive(`${x.set}-BCBA`, true), hmActive(`${x.set}-BT`, true)]), hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E3-SIGCB-PRE": { step: "E3-ENTER-HM", records: [HM("SIG-C-B")], hubspot: [H.inactive("Inactive")], kql: null },
+  "E3-SIGCB": { step: "E3-ENTER-HM", records: [hmActive("SIG-C-B", false)], hubspot: [H.status("success"), H.inactive("Inactive")], kql: { since: "1h" } },
+  "E7-SDI-INS": { step: "E7-SDI", records: [hmActive("INS-C2-T", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  // REBIND SHOULD-FIX 7: INS-C2 set-up, scripted: INS-C2-T `inactive` = Inactive after the Terminated move, and flow 1925715567 in its history.
+  "E7-SDI-INSPRE": { step: "E7-SDI", records: [HM("INS-C2-T", "exists")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-C2")], kql: null },
+  "E7-SDI-5a": { step: "E7-SDI", records: [hmActive("SDI-2C-BCBA", true), hmActive("SDI-2C-BT", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-SDI-2": { step: "E7-SDI", records: [...SDI_SETS.flatMap((x) => x.cases.map((c) => HM(c, "exists"))),
+    ...SDI_SETS.flatMap((x) => [hmActive(`${x.set}-BCBA`, false), hmActive(`${x.set}-BT`, false)])],
+    // REBIND SHOULD-FIX 7: SDI-C0 link 3, each linked employee's HubSpot `inactive` = Inactive, judged; who wrote it is RECORDED
+    // from the property history (the matrix: which workflow writes link 3 is NOT PROVEN, recorded).
+    hubspot: [H.status("success"), H.inactive("Inactive", SDI_EMPLOYEES), H.historyRecord(["inactive"], "(recorded from the history)", "SDI-C0 link 3", SDI_EMPLOYEES)], kql: { since: "1h" } },
+  "E7-SDI-6": { step: "E7-SDI", records: [HM("SDI-PAU", "exists"), hmActive("SDI-PAU-BCBA", false), hmActive("SDI-PAU-BT", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E11-R89": { step: "E11-R89", records: [hmActive("U2-3b-T", true)], hubspot: [H.status("success"), H.inactive("")], kql: { since: "1h" } }, // REBIND ruling 2; SHOULD-FIX 7: `inactive` blank judged
+  "E11-PH": { step: "E11-TERM", records: [hmActive("PH-CO-B", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E13-SIG": { step: "E13-SIG", records: [R("NJB", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  // REBIND SHOULD-FIX 7: E13-SIG part 1, scripted: the NJ-B BT/RBT 1 `inactive` = Inactive after the Disqualified move (flow 1925715567).
+  "E13-SIG-INA": { step: "E13-SIG", records: [R("NJB", "bt1")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-X1 (BT/RBT)")], kql: null },
   "E4-BASE": { step: "create", records: recordsOf(["NYW"], ["deal", "bcba", "bt1"]), unmapped: "save", hubspot: [], kql: null },
   "E4-META": { step: "E4-META", records: recordsOf(["NYW"], ["deal", "bcba", "bt1"]), unmapped: "compare", hubspot: [H.status("success")], kql: { since: "1h" } },
   "E4-U1W": { step: "E4-U1W", records: W_ALL, unmappedRecords: recordsOf(["NYW"], ["deal", "bcba", "bt1"]), unmapped: "compare",
     // Record first (Zeke 2026-11-25): the U1 email is written by the script on the record, so no "mirror" source check.
-    hubspot: [H.status("success"), H.workflowSource("ny_insurance_labels", "payor")], kql: { since: "3h" } },
+    // REBIND N1 / ruling 4: the CO-W U1 writes Warm; its Case labels are judged only on a Warm read back (R2-11).
+    hubspot: [H.status("success"), H.workflowSource("ny_insurance_labels", "payor"), H.caseStatusRead("Warm", "R2-11", "COW")], kql: { since: "3h" } },
   // 12/04: every Workday ID set by update ends success, 148668 = the value, External System ID still the HubSpot ID.
   "E4-WD": { step: "E4-WD", records: [R("NYW", "bcba"), R("NYW", "bt1"), R("COW", "bcba"), R("COW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
   // 12/04 (rule 9): error ANOTHER_HUBSPOT_RECORD_LINKED, no CentralReach employee.
   "E4-DUPWD": { step: "E4-DUPWD", records: [HM("HM-DUPWD-B"), HM("HM-DUPWD-T")], hubspot: [H.statusReason("error", ANOTHER_HUBSPOT_RECORD_LINKED_TEXT)], kql: { since: "1h" } },
-  "E4-LV07": { step: "E4-LV07", records: [R("COW", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
-  "E5-POLLON": { step: "E4-LV07", records: W_ALL, hubspot: [H.promote, H.status("success")], kql: { since: "1h" } },
+  "E5-POLLON": { step: "E4-MCT1", records: W_ALL, hubspot: [H.promote, H.status("success")], kql: { since: "1h" } },
   // 12/02, 12/04 Zeke: backup creates only after the waiting time. Read BEFORE the waits (E5_BACKUP_WAIT_TEXT b): the
   // NJ-B Case, BCBA and BT/RBT 1 are NOT created yet: creates box ticked, no CR ID, no create run (skipped
   // backup_create_not_due is acceptable); the two employees show nothing written by the integration (the employee
@@ -2091,52 +2653,59 @@ export const CHECKS = Object.freeze({
     kql: { since: sinceHours(Math.max(CASE_BACKUP_CREATE_WAIT_MINUTES, EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) + 60) } },
   // 12/02 Zeke: the retry read comes after the restore (E5.4), so its window covers the wait plus five hours.
   "E5-RETRY": { step: "E5-BACKUP", records: [...recordsOf(W_SETS, ["deal", "bcba", "bt1"]), R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1")], hubspot: [H.status("success", "error")], kql: { since: sinceHours(CASE_BACKUP_CREATE_WAIT_MINUTES + 300) } },
-  "E5-UNTICK": { step: "E5-UNTICK", records: [R("NYW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E6-NEG": { step: "E6-U45", records: [HM("G-4"), HM("G-5"), HM("U-45a-C"), HM("U-45a-B"), HM("U-45a-T")],
     hubspot: [{ kind: "createsTickedNoCrId", only: ["U-45a-C", "U-45a-B", "U-45a-T"] }], kql: { since: "3h" } },
-  "E6-LV26": { step: "E6-LV26", records: [HM("HM-LV26", "exists")], hubspot: [H.status("success")], kql: { since: "1h" } },
   // 12/02, 12/04 Zeke: the NJ-B Case, BCBA and BT/RBT 1 here and in E10-FAIL exist once E5-BACKUP passed (the backup
   // creates after the waits); these windows cover their own steps' runs, which come after it.
   "E7-RULES": { step: "E7-RULES-d", records: [...W_ALL, R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1")], hubspot: [H.status("success")], kql: { since: "4h" } },
   "E7-STAGE": { step: "E7-STAGE", records: recordsOf(W_SETS, ["deal"]), hubspot: [H.workflowSource("staffing_status", "stageDetail")], kql: { since: "1h" } },
   "E7-STAGE-NOLABEL": { step: "E7-STAGE-NOLABEL", records: [R("NJW", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E7-RELABEL": { step: "E7-RELABEL", records: [R("NYW", "deal")], hubspot: [], kql: { since: "2h" } },
-  "E7-RACE": { step: "E7-RACE", records: [R("NYW", "deal"), R("NYW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
   // 12/04: the Care Coordinator follows hubspot_owner_id (owners API); compared in CentralReach on C10 / B11.
   "E7-OWNER": { step: "E7-OWNER", records: [R("NYW", "bcba"), R("NYW", "deal")], hubspot: [H.status("success")], kql: { since: "2h" } },
-  "E9-SWEEP": { step: "E8-AT", records: [R("NYW", "deal"), R("NJW", "deal"), R("COW", "bt2"), R("COW", "bt1"), R("NJW", "bt1"), R("NYW", "bcba")], hubspot: [H.status("success", "error")], kql: { since: "30h" } },
-  "E9-0500": { step: "E8-AT", records: recordsOf(W_SETS, ["deal"]), hubspot: [H.workflowSource("staffing_status", "dailyCounter")], kql: { since: "6h" } },
+  "E9-SWEEP": { step: "E8-FZ2", records: [R("NYW", "deal"), R("NJW", "deal"), R("COW", "bt2"), R("COW", "bt1"), R("NJW", "bt1"), R("NYW", "bcba")], hubspot: [H.status("success", "error")], kql: { since: "30h" } },
+  "E9-0500": { step: "E8-FZ2", records: recordsOf(W_SETS, ["deal"]), hubspot: [H.workflowSource("staffing_status", "dailyCounter")], kql: { since: "6h" } },
   "E9-RESTORE": { step: "E9-RESTORE", records: [R("NJW", "bt1"), R("COW", "bt2")], hubspot: [H.status("success")], kql: { since: "2h" } },
-  "E10-FAIL": { step: "E10-FAIL", records: [R("NJB", "deal"), R("NJB", "bt1")], hubspot: [H.status("error")], kql: { since: "8h" } },
-  "E11-ERR-A": { step: "E11-ERR-A", records: [R("NYW", "bcba"), R("NYW", "bt1"), R("NYW", "deal"), R("NJW", "deal"), R("NJW", "bcba"), R("NJW", "bt1"), R("COW", "bt2"), R("COW", "bcba"), R("COW", "deal"), R("COW", "bt1")], hubspot: [H.status("skipped", "success"), H.skipNote("NJW", "deal"), H.skipNote("NJW", "bcba")], kql: { since: "2h" } },
-  "E11-RESTORE-A": { step: "E11-RESTORE-A", records: recordsOf(["NYW", "NJW", "COW"]), hubspot: [H.status("success")], kql: { since: "2h" } },
-  "E11-TERM": { step: "E11-TERM", records: [R("COW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E10-NJ20": { step: "E10-NJ20", records: [R("NJB", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E11-ERR-A": { step: "E11-ERR-A", records: [R("NYW", "bcba"), R("NYW", "bt1"), R("NYW", "deal"), R("NJW", "deal"), R("NJW", "bcba"), R("NJW", "bt1"), R("COW", "bt2"), R("COW", "bcba"), R("COW", "deal"), hmActive("U2-3b-T", false)], hubspot: [H.status("skipped", "success"), H.skipNote("NJW", "deal"), H.skipNote("NJW", "bcba"), H.skipNote("NJW", "bt1")], kql: { since: "2h" } },
+  "E11-RESTORE-A": { step: "E11-RESTORE-A", records: [...recordsOf(["NYW", "NJW", "COW"]), hmActive("U2-3b-T", false)], hubspot: [H.status("success")], kql: { since: "2h" } },
+  "E11-TERM": { step: "E11-TERM", records: [hmActive("PH-NY-B", false)], hubspot: [{ ...H.status("success"), only: ["PH-NY-B"] }], kql: { since: "1h" } }, // REBIND ruling 3
   // Q8 skip rows (BCBA-110, BT-084, CASE-045, BCBA-098, CASE-050, CASE-112): success plus the skip sentence on each record.
-  "E11-FORCED-LV18": { step: "E11-FORCED-LV18", records: [R("COW", "bcba"), ...(BTRBT_DOB_VIA_CONTACT ? [] : [R("NJW", "bt1")]), R("NJW", "deal"), R("NJW", "bcba"), R("COW", "deal"), R("NYW", "deal")],
-    hubspot: [H.status("success"), H.skipNote("COW", "bcba"), ...(BTRBT_DOB_VIA_CONTACT ? [] : [H.skipNote("NJW", "bt1")]), H.skipNote("NJW", "deal"), H.skipNote("NJW", "bcba"), H.skipNote("COW", "deal"), H.skipNote("NYW", "deal")], kql: { since: "2h" } },
+  "E11-FORCED-LV18": { step: "E11-FORCED-LV18", records: [R("COW", "bcba"), ...(BTRBT_DOB_VIA_CONTACT ? [] : [R("NJW", "bt1")]), R("NJW", "deal"), R("NJW", "bcba"), R("COW", "deal"), R("NYW", "deal"), R("COW", "bt2")],
+    hubspot: [H.status("success"), H.skipNote("COW", "bcba"), H.skipNote("COW", "bt2"), ...(BTRBT_DOB_VIA_CONTACT ? [] : [H.skipNote("NJW", "bt1")]), H.skipNote("NJW", "deal"), H.skipNote("NJW", "bcba"), H.skipNote("COW", "deal"), H.skipNote("NYW", "deal")], kql: { since: "2h" } },
   "E11-FORCED-MAL": { step: "E11-FORCED-LV18-MAL", records: [R("NYW", "bcba"), R("NYW", "bt2")], hubspot: [H.status("success"), H.skipNote("NYW", "bcba"), H.skipNote("NYW", "bt2")], kql: { since: "2h" } },
   "E11-ERR-B": { step: "E11-ERR-B", records: [R("COW", "bcba"), R("NJW", "bt1"), R("COW", "bt1"), R("NYW", "deal"), R("NJW", "bt2")], hubspot: [H.status("error", "success")], kql: { since: "2h" } },
   "E11-RESTORE-B": { step: "E11-RESTORE-B", records: [R("COW", "bcba"), R("NJW", "bt1"), R("COW", "bt1"), R("NYW", "deal"), R("NJW", "bt2")], hubspot: [H.status("success")], kql: { since: "2h" } },
-  "E11-FORCED": { step: "E11-FORCED-LV35", records: recordsOf(["NYW", "COW", "NJW"]), hubspot: [H.status("error", "success")], kql: { since: "6h" } },
+  "E11-FORCED": { step: "E11-FORCED-LV25", records: recordsOf(["NYW", "COW", "NJW"]), hubspot: [H.status("error", "success")], kql: { since: "6h" } },
   "E12-RESTORE": { step: "E12-RESTORE", records: W_ALL, hubspot: [H.status("success")], kql: { since: "2h" } },
+  // PHASE C (12/14): the scripted BT/RBT rows MC-T, LOOP-T, NJ-WD (BT/RBT 1), T6-BLANK; T3 / T4 live from E4-MCT1 on.
+  "E4-MCT1": { step: "E4-MCT1", records: W_SETS.map((s) => R(s, "bt1")), hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E5-LOOP": { step: "E5-LOOP", records: [R("NYW", "bt2")], hubspot: [H.status("success")], kql: { since: "45m" } },
+  "E5-LOOP-RESTORE": { step: "E5-LOOP-RESTORE", records: [R("NYW", "bt2")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-MCT2": { step: "E7-MCT2", records: W_SETS.map((s) => R(s, "bt1")), hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E12-NJWD": { step: "E12-NJWD", records: [R("NJW", "bcba"), R("NJW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E12-WDF": { step: "E12-WDF", records: [R("NJW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E12-WDF-RESTORE": { step: "E12-WDF-RESTORE", records: [R("NJW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E13-T6BLANK": { step: "E13-T6BLANK", records: [R("NJW", "bt2")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E13-T6RESTORE": { step: "E13-T6RESTORE", records: [R("NJW", "bt2")], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E12-LINKED": { step: "E12-LINKED", records: [...recordsOf(W_SETS, ["deal"]), R("COW", "bt1"), R("NYW", "bcba"), R("NYW", "bt1"), R("COW", "bcba"), R("NJW", "bt2"), R("NJW", "bt1")], hubspot: [], kql: { since: "3h" } },
   "E12-UNLINK": { step: "E12-UNLINK", records: [R("NJW", "bcba"), R("NJW", "bt1"), R("NYW", "bt1"), R("COW", "deal")], hubspot: [], kql: { since: "3h" } }, // 12/11 pruning review: the NJ-W Case and the CO-W BCBA left with LV-12
   "E13-BLANK": { step: "E13-BLANK-e", records: [R("NYW", "deal"), R("NYW", "bcba"), R("NYW", "bt1"), R("NJW", "deal"), R("COW", "deal"), R("COW", "bt1")], unmappedRecords: [R("NYW", "bcba")], unmapped: "compare", hubspot: [H.status("success", "error")], kql: { since: "3h" } },
   // M5 source-driven blanks: the dedicated records created and linked, then the blanks read in CentralReach.
-  "E13-SRC": { step: "E13-BLANK-SRC", records: [HM("U2-3-B", "exists"), HM("U2-3b-T", "exists"), HM("LV-31-T", "exists")], hubspot: [H.status("success")], kql: { since: "2h" } },
+  "E13-SRC": { step: "E13-BLANK-SRC", records: [HM("U2-3b-T", "exists"), HM("LV-31-T", "exists")], hubspot: [H.status("success")], kql: { since: "2h" } },
   "E13-SRC-BLANK": { step: "E13-BLANK-SRC", records: [
-    { ...HM("U2-3-B", "exists"), expect: { core: { primaryEmail: "kept" } } },
     { ...HM("U2-3b-T", "exists"), expect: { core: { primaryEmail: "kept" } } },
     { ...HM("LV-31-T", "exists"), expect: { meta: { 147882: "" } } }], hubspot: [H.status("success")], kql: { since: "2h" } },
   "E14-HISTORYLOG": { step: "E13-BLANK-e", records: [], hubspot: [{ kind: "historyLog" }], kql: null },
-  "E15-P2": { step: "E15-P2", records: [R("COW", "deal"), HM("U-44"), HM("LV-15"), R("COW", "bcba"), R("NYW", "bt1"), HM("LV-45R", "exists")], hubspot: [H.status("error", "success")], kql: { since: "3h" } }
 });
+export const isPreReadCheck = (id) => (CHECKS[id]?.records ?? []).some((r) => r.pre);
 export function checkIds(pattern) {
   if (!pattern.endsWith("*")) {
     if (!CHECKS[pattern]) throw new Error(`Unknown check ${pattern}. Known: ${Object.keys(CHECKS).join(", ")}`);
     return [pattern];
   }
-  const ids = Object.keys(CHECKS).filter((id) => id.startsWith(pattern.slice(0, -1)));
+  // REBIND M8: a wildcard never runs a pre-read check (it must be read before its leg, by its own name).
+  const ids = Object.keys(CHECKS).filter((id) => id.startsWith(pattern.slice(0, -1)) && !isPreReadCheck(id));
   if (!ids.length) throw new Error(`No check matches ${pattern}.`);
   return ids;
 }
@@ -2187,7 +2756,20 @@ export function stateAt(setId, step, { resolved = {} } = {}) {
         const value = resolveValue(raw, `${pushId}#${e.idx}.${prop}`, resolved);
         if (value === undefined) { unknown.set(key, `value resolved at push time (${pushId}) and not in e2e-pushes.json`); continue; }
         unknown.delete(key);
-        state[e.record][prop] = value;
+        (state[e.record] ??= {})[prop] = value; // PHASE C: a bt1Contact / bt2Contact holds only what MC-T wrote
+        // FIX PASS M2 (CRED-RM, BL6-U2): a script write of a credential property is the option list the labels follow.
+        if (e.record === "bcba" && CREDENTIAL_PROPERTIES.includes(prop)) state.credentials = { ...state.credentials, [prop]: optionList(value) };
+      }
+      // FIX PASS M2 (BL6-U4): the options a payor flow adds after the edit (read back by the check).
+      if (e.credentialsAfter && !e.error && !e.skip) state.credentials = { ...state.credentials, ...structuredClone(e.credentialsAfter) };
+      // QP 3.3 item 6: a stage move makes 1925703301 rewrite case_status after the PATCH (the stage rule wins over a
+      // case_status written in the same PATCH); the model follows it. Label verdicts still use the value read back.
+      // PHASE B (ruling 10): a workflow-moved stage (movesTo) is modelled like an API move once the push ran.
+      if (e.movesTo && !e.error && !e.skip) { state[e.record].dealstage = STAGES[e.movesTo]; unknown.delete(`${e.record}.dealstage`); }
+      if (e.record === "deal" && (e.movesTo || (e.props && "dealstage" in e.props)) && !e.error && !e.skip && caseStatusFollowsStage()) {
+        const moved = state.deal.dealstage;
+        if (typeof moved === "string" && !unknown.has("deal.dealstage")) { state.deal.case_status = caseStatusByStage(moved); unknown.delete("deal.case_status"); }
+        else unknown.set("deal.case_status", `rewritten by 1925703301 on the ${pushId} stage move to an unresolved stage`);
       }
       if (e.props?.$payorU1) state.credentials = CREDENTIAL_PLAN_U1(setId);
     }
@@ -2196,7 +2778,8 @@ export function stateAt(setId, step, { resolved = {} } = {}) {
 }
 function resolveValue(raw, key, resolved) {
   if (raw && typeof raw === "object") {
-    if ("$caseStatus" in raw) return GATE.caseStatusSetByWorkflow === false ? raw.$caseStatus : resolved[key];
+    // Written by the script unless a workflow owns it outright (true); "onStageMove": the write holds until the next move.
+    if ("$caseStatus" in raw) return GATE.caseStatusSetByWorkflow === true ? resolved[key] : raw.$caseStatus;
     return resolved[key];
   }
   return raw;
@@ -2283,7 +2866,11 @@ function coordinatorRows(roundFile, ownerId, record, fieldId) {
   const c = roundFile?.owners?.[String(ownerId).trim()];
   if (!c) return skip(`owner ${ownerId} is not in the round file's owner read-back (run --e2e-readback); compare by hand (hash only)`);
   if (c.status === "owner" && c.testNames && c.emailHash) return [meta(fieldId, `${COORDINATOR_TEST_NAME.first}\n${COORDINATOR_TEST_NAME.last}\nsha256:${c.emailHash}`, src, "coordinator")];
-  if (c.status === "owner") return skip(`owner ${ownerId} is not the test owner (names not saved): compare the three lines by hand (hash only)`);
+  // Ledger F-07d (FZ-1 leg): the read-back saves a SHA-256 of the full three-line value (valueHash) for every owner.
+  // PHASE C: check-cr-record.mjs compares the SHA-256 of the whole CentralReach value with it (kind "coordinatorHash";
+  // only hashes printed, never a name or an address).
+  if (c.status === "owner" && /^[0-9a-f]{64}$/.test(String(c.valueHash ?? ""))) return [meta(fieldId, `sha256:${c.valueHash}`, src, "coordinatorHash")];
+  if (c.status === "owner") return skip(`owner ${ownerId} is not the test owner and its full-value hash is not saved: run --e2e-readback, then check again`);
   // 12/04 as built: an owner ID unknown to HubSpot on both reads is left out (care_coordinator_not_ready, owner_not_found):
   // never cleared, so CentralReach keeps what it holds.
   return skip(`owner ${ownerId} was not found by the owners API (${c.status}): the field is left out (warning care_coordinator_not_ready, owner_not_found), never cleared; CentralReach keeps its value: compare by hand`);
@@ -2319,9 +2906,14 @@ const isInactiveOnly = (stageId) => INACTIVE_ONLY_STAGES.includes(trimmed(stageI
 // The case_status the main label follows: the stage's on a forced stage (Paused, Discharged), else case_status itself.
 export const mainLabelStatus = (stageId, caseStatus) => (isBlank(caseStatus) ? ""
   : STAGE_FORCED_MAIN[trimmed(stageId)] ?? (INACTIVE_ONLY_FORCES_MAIN && isInactiveOnly(stageId) ? "Cold" : trimmed(caseStatus)));
-// The staffing label expected: none on a rule-8 stage with a filled case_status, else the staffing_status label.
+// src rule 9 (caseStageLabels.mjs NO_STAFFING_LABEL_STAGE_IDS; Zeke QAA a 12/11; ledger SW-X4 / X-5): Paused, Discharged,
+// Disqualified and Closed Lost send no staffing label, whatever case_status holds (blank included) and whatever
+// staffing_status holds; the held staffing label is removed (the staffing group is always managed).
+export const NO_STAFFING_LABEL_STAGES = Object.freeze([STAGES.paused, STAGES.discharged, ...INACTIVE_ONLY_STAGES]);
+export const isNoStaffingLabelStage = (stageId) => NO_STAFFING_LABEL_STAGES.includes(trimmed(stageId));
+// The staffing label expected: none on a rule-9 stage (any case_status), else the staffing_status label (none when unmapped).
 export const expectedStaffingLabels = (stageId, caseStatus, staffingValue) =>
-  (!isBlank(caseStatus) && isInactiveOnly(stageId)) || !LABELS.staffing[trimmed(staffingValue)] ? [] : [LABELS.staffing[trimmed(staffingValue)]];
+  isNoStaffingLabelStage(stageId) || !LABELS.staffing[trimmed(staffingValue)] ? [] : [LABELS.staffing[trimmed(staffingValue)]];
 export function expectedStageLabels(stageId, caseStatus) {
   if (isBlank(caseStatus)) return null;
   return [...(CASE_STAGE_LABELS[trimmed(stageId)] ?? [])];
@@ -2339,14 +2931,20 @@ export function medicaidIdWithState(id, state) {
   return `${i} ${st}`;
 }
 // case_status / staffing_status as HubSpot holds them (written by workflows; read by --e2e-status and
-// saved in e2e-hubspot-state.json, spec 5.2). Falls back to the model only when no workflow owns it.
+// saved in e2e-hubspot-state.json, spec 5.2). Falls back to the model only when no workflow writes it (G0-15 false).
+// G0-15 "onStageMove" (ledger LB-06, C-R17): workflows rewrite case_status at create and on every stage move, so every
+// main-label and stage-label verdict is judged on the value read back; without the read the rows are SKIP (NOT PROVEN).
+export const CASE_STATUS_READ_SKIP = "case_status is written by workflows at create and on every stage move (G0-15; 1925703301, 1925723767): " +
+  "run --e2e-status for this check first (it saves the HubSpot value); the verdict is judged on the value read back (LB-06, C-R17)";
 function heldValue(ctx, record, prop, modelled) {
   const v = ctx.hubspotState?.[record]?.[prop];
   if (v !== undefined) return { value: v };
-  if (prop === "case_status" && GATE.caseStatusSetByWorkflow === false) return { value: modelled };
+  if (prop === "case_status" && (GATE.caseStatusSetByWorkflow === false || (ctx.historyModel && caseStatusFollowsStage()))) return { value: modelled };
   return null;
 }
 
+// C36: src optionOrOtherText(referral_source, referral_other): Other sends the "Referral - Other" text, else "Other".
+const referralText = (referral, other) => (referral.toLowerCase() === "other" ? (other || "Other") : referral);
 function caseRows(state, ctx) {
   const d = state.deal;
   const g = state.guardianContact;
@@ -2424,8 +3022,14 @@ function caseRows(state, ctx) {
     C33: [meta(144793, diagnosis, ["deal.phi_diagnosis", "deal.diagnosis_other"])],
     C34: [meta(131195, metaDate(d.most_recent_asd_diagnosis_date_1), ["deal.most_recent_asd_diagnosis_date_1"]), meta(138701, metaDate(d.most_recent_asd_diagnosis_date_medicaid), ["deal.most_recent_asd_diagnosis_date_medicaid"])],
     C35: [meta(138090, d.policy_holder_name, ["deal.policy_holder_name"]), meta(137667, metaDate(d.phi__policy_holder_dob), ["deal.phi__policy_holder_dob"])],
-    C36: !referral ? skip("the Guardian's how_did_you_hear_about_us_ is blank: the Case referral_source may hold an older value; compare by hand")
-      : [meta(126222, referral.toLowerCase() === "other" ? (referralOther || "Other") : referral, ["guardianContact.how_did_you_hear_about_us_", "guardianContact.other___hear_about_us_"])],
+    // Ledger F-31: the blank Guardian referral is compared too: on the create the fresh Case holds none (126222 blank);
+    // later the Case referral_source may hold an older value, so the row is judged on the Case value read back
+    // (--e2e-status saves referral_source / referral_other); without the read it is SKIP (NOT PROVEN).
+    C36: referral ? [meta(126222, referralText(referral, referralOther), ["guardianContact.how_did_you_hear_about_us_", "guardianContact.other___hear_about_us_"])]
+      : ctx.isCreate ? [meta(126222, "", ["guardianContact.how_did_you_hear_about_us_"])]
+      : ctx.hubspotState?.deal?.referral_source !== undefined
+        ? [meta(126222, trimmed(ctx.hubspotState.deal.referral_source) ? referralText(trimmed(ctx.hubspotState.deal.referral_source), trimmed(ctx.hubspotState.deal.referral_other)) : "", ["guardianContact.how_did_you_hear_about_us_"])]
+        : skip("the Guardian's how_did_you_hear_about_us_ is blank: the Case referral_source may hold an older value: run --e2e-status for this check first (it saves referral_source)"),
     C37: ctx.ids?.deal ? [meta(138702, recordLink(TYPES.deal, ctx.ids.deal), [])] : skip("no HubSpot ID"),
     C38: skip("open (O-19)"),
     CL1: [labelRow(stateLabel ? [stateLabel] : [], [LABELS.client.NY, LABELS.client.CO, LABELS.client.NJ], ["guardianContact.location"])],
@@ -2434,11 +3038,12 @@ function caseRows(state, ctx) {
     CL3: caseStatus ? [isBlank(caseStatus.value) ? keptLabels([LABELS.client.active, LABELS.client.inactive], ["deal.case_status"])
       : labelRow(mainLabelStatus(d.dealstage, caseStatus.value) === "Warm" ? [LABELS.client.active] : mainLabelStatus(d.dealstage, caseStatus.value) === "Cold" ? [LABELS.client.inactive] : [],
         [LABELS.client.active, LABELS.client.inactive], ["deal.case_status", "deal.dealstage"])]
-      : skip("case_status is set by a workflow (or G0-15 not read): run --e2e-status for this check first (it saves the HubSpot value)"),
-    CL4: staffing && (caseStatus || !isInactiveOnly(d.dealstage))
-      ? [labelRow(expectedStaffingLabels(d.dealstage, caseStatus?.value, staffing.value), LABELS.staffingGroup, [])]
-      : skip(staffing ? "case_status not read on a Disqualified / Closed Lost Case (rule 8): run --e2e-status for this check first"
-        : "staffing_status is set by the Stage Detail workflow: run --e2e-status for this check first (it saves the HubSpot value)"),
+      : skip(CASE_STATUS_READ_SKIP),
+    // Rule 9 (QAA a): on Paused / Discharged / Disqualified / Closed Lost no staffing label whatever case_status and
+    // staffing_status hold, so the row needs no read there; elsewhere the label follows the staffing_status read back.
+    CL4: isNoStaffingLabelStage(d.dealstage) || staffing
+      ? [labelRow(expectedStaffingLabels(d.dealstage, caseStatus?.value, staffing?.value), LABELS.staffingGroup, [])]
+      : skip("staffing_status is set by the Stage Detail workflow: run --e2e-status for this check first (it saves the HubSpot value)"),
     CL5: [labelRow([], ctx.handLabels ? LABELS.funding.filter((id) => id !== 1082497) : LABELS.funding, [])],
     CL6: [labelRow([LABELS.client.all], [LABELS.client.all], [])],
     // 12/04: the Case stage labels (Docs CL-06 to CL-24), one group of 15 IDs, from dealstage; while case_status is
@@ -2446,7 +3051,7 @@ function caseRows(state, ctx) {
     "BR19 (Case stage labels, Docs CL-06 to CL-24)": caseStatus
       ? [isBlank(caseStatus.value) ? keptLabels(CASE_STAGE_LABEL_GROUP, ["deal.case_status"])
         : labelRow(expectedStageLabels(d.dealstage, caseStatus.value), CASE_STAGE_LABEL_GROUP, ["deal.dealstage", "deal.case_status"])]
-      : skip("case_status is set by a workflow (or G0-15 not read): run --e2e-status for this check first (it saves the HubSpot value)")
+      : skip(CASE_STATUS_READ_SKIP)
   };
   rows.C16 = [rows.C11[0], rows.C14[0]];
   if (ctx.handLabels) {
@@ -2481,7 +3086,7 @@ function bcbaRows(state, ctx) {
     B4: [core("primaryEmail", b.ucaba_email_address, ["bcba.ucaba_email_address"], "ci")],
     B5: [core("dateOfBirth", dob, ["bcba.date_of_birth"], "date")],
     B6: [core("gender", genderWord(b.gender_new), ["bcba.gender_new"], "gender")],
-    B7: c ? [core("addressLine1", c.address, ["bcbaContact.address"]), core("addressLine2", c.apartment, ["bcbaContact.apartment"]), core("city", c.city, ["bcbaContact.city"]),
+    B7: c && B7_CONTACT_PROPERTIES.every((p) => c[p] !== undefined) ? [core("addressLine1", c.address, ["bcbaContact.address"]), core("addressLine2", c.apartment, ["bcbaContact.apartment"]), core("city", c.city, ["bcbaContact.city"]),
       core("stateProvince", stateCodeOf(c.state_dropdown) ?? "", ["bcbaContact.state_dropdown"], "state"), core("zipPostalCode", c.zip, ["bcbaContact.zip"]),
       core("phoneCell", phoneDigits(c.phone), ["bcbaContact.phone"], "digits")] : skip(CONTACT_SYNCED_SKIP),
     B8: [meta(126216, b.medicaid_id__ny, ["bcba.medicaid_id__ny"]), meta(138112, b.medicaid_id__nj, ["bcba.medicaid_id__nj"]), meta(138113, b.medicaid_id__co, ["bcba.medicaid_id__co"])],
@@ -2496,7 +3101,6 @@ function bcbaRows(state, ctx) {
     B13: [meta(134444, "", []), meta(134445, "", []), meta(134446, "", []), meta(134466, "", [])],
     BL1: [labelRow([LABELS.employee.bcba], [LABELS.employee.bcba], [])],
     BL2: [labelRow(codes.map((s) => LABELS.employee[s]), [LABELS.employee.NY, LABELS.employee.CO, LABELS.employee.NJ], ["bcba.location"])],
-    BL3: skip("deferred (Zeke 2026-11-23): no New Mexico label"),
     BL4: [labelRow([assign.includes("Assign CO") && LABELS.bcbaColorado, assign.includes("Assign NJ") && LABELS.bcbaLbaNj,
       trimmed(b.lba_licensure__ny) === "Yes" && LABELS.bcbaLbaNy, trimmed(b.lba_licensure__ny) === "Grad Permit" && LABELS.gradStudentLbaNy].filter(Boolean),
     [LABELS.bcbaColorado, LABELS.bcbaLbaNj, LABELS.bcbaLbaNy, LABELS.gradStudentLbaNy], ["bcba.assign_states", "bcba.lba_licensure__ny"])],
@@ -2519,17 +3123,21 @@ function btRows(key) {
     const allRoles = [...Object.values(LABELS.role.BT), ...Object.values(LABELS.role.RBT)];
     const workAddress = join([join([t.street_address__work_, t.apartment__work, t.city__work_], ", "), join([t.state__work_, t.postal_code__work_], " ")], ", ");
     // 12/04 (rule 4): the date on the record (switch off) or the one --e2e-contact-dob wrote on its Contact; no placeholder.
-    const dob = c ? textDateToIso(c.date_of_birth) ?? "" : textDateToIso(t.date_of_birth ?? state.employeeContactDob?.[key]) ?? "";
+    // PHASE C: an E2E Contact (MC-T) holds only the pushed fields: each row group uses it only when it holds them.
+    const cDob = c?.date_of_birth !== undefined;
+    const cGender = c?.gender !== undefined;
+    const cMail = Boolean(c) && ["address", "city", "state_dropdown", "zip", "phone"].every((p) => c[p] !== undefined);
+    const dob = cDob ? textDateToIso(c.date_of_birth) ?? "" : textDateToIso(t.date_of_birth ?? state.employeeContactDob?.[key]) ?? "";
     const src = (p) => `${key}.${p}`;
     const csrc = (p) => `${key}Contact.${p}`;
     const count = ctx.hubspotState?.[key]?.active_cases_count ?? (ctx.isCreate ? ctx.roundFile?.report?.[key]?.activeCasesCount : undefined);
     return {
       T1: screen("contact form: CR screen"),
       T2: [core("externalSystemId", ctx.externalId, []), core("firstName", t.first_name, [src("first_name")]), core("lastName", t.last_name, [src("last_name")]),
-        core("primaryEmail", t.email, [src("email")], "ci"), core("dateOfBirth", dob, [c ? csrc("date_of_birth") : t.date_of_birth !== undefined ? src("date_of_birth") : `employeeContactDob.${key}`], "date")],
+        core("primaryEmail", t.email, [src("email")], "ci"), core("dateOfBirth", dob, [cDob ? csrc("date_of_birth") : t.date_of_birth !== undefined ? src("date_of_birth") : `employeeContactDob.${key}`], "date")],
       "T2 (Workday ID 148668)": [meta(148668, trimmed(t.workday_id), [src("workday_id")])],
-      T3: c ? [core("gender", genderWord(c.gender), [csrc("gender")], "gender")] : skip(CONTACT_SYNCED_SKIP),
-      T4: c ? [core("addressLine1", c.address, [csrc("address")]), core("city", c.city, [csrc("city")]),
+      T3: cGender ? [core("gender", genderWord(c.gender), [csrc("gender")], "gender")] : skip(CONTACT_SYNCED_SKIP),
+      T4: cMail ? [core("addressLine1", c.address, [csrc("address")]), core("city", c.city, [csrc("city")]),
         core("stateProvince", stateCodeOf(c.state_dropdown) ?? "", [csrc("state_dropdown")], "state"),
         core("zipPostalCode", c.zip, [csrc("zip")]), core("phoneCell", phoneDigits(c.phone), [csrc("phone")], "digits")] : skip(CONTACT_SYNCED_SKIP),
       T5: [core("addressLine2", t.home_apt, [src("home_apt")])],
@@ -2537,10 +3145,11 @@ function btRows(key) {
       T7: count !== undefined && count !== null ? [meta(147882, String(count), [])]
         : skip("active_cases_count is set by the Active Cases Sync workflow (G0-14): run --e2e-status for this check first"),
       T8: ctx.ids?.[key] ? [meta(138703, recordLink(TYPES.bt, ctx.ids[key]), [])] : skip("no HubSpot ID"),
-      T9: skip("held (Zeke 2026-11-23): BT/RBT personal email (O-51)"),
+      // Ledger R24 (BT/RBT tab R8 11/26 "Leave it out for Phase I"): Personal Email 138069 is never sent for a BT/RBT, so a
+      // CentralReach employee the run created holds none (an assertion like B11-5).
+      T9: [meta(138069, "", [])],
       "B11-5 (no 140495 on a BT/RBT)": [meta(140495, "", [], "coordinator")],
       TL1: [labelRow(codes.map((s) => LABELS.employee[s]), [LABELS.employee.NY, LABELS.employee.CO, LABELS.employee.NJ], [src("location")])],
-      TL2: skip("deferred (Zeke 2026-11-23): no Virginia label"),
       TL3: [labelRow(roles, LABELS.role[type] ? allRoles : [], [src("location"), src("bt_rbt_type")])],
       // 12/02 Zeke (Q-052): header label 1131825 on every BT/RBT.
       TL4: [labelRow([LABELS.employee.all, LABELS.employee.btRbt, LABELS.employee.clinical], [LABELS.employee.all, LABELS.employee.btRbt, LABELS.employee.clinical], [])],
@@ -2605,12 +3214,15 @@ export function expected(setId, record, step, ctx = {}) {
     }
   }
   // Blank case_status (12/04): the main label and the stage labels stay as the last step that managed them left them.
+  // The read (hubspotState) is today's value, so the earlier steps use the model (G0-15 "onStageMove": the stage rule
+  // plus the script writes after the last move), never today's read.
+  const historyCtx = { ...ctx, historyModel: true, hubspotState: { ...ctx.hubspotState, deal: { ...ctx.hubspotState?.deal, case_status: undefined } } };
   for (const [id, list] of Object.entries(rows)) {
     if (!Array.isArray(list) || !list[0]?.keepFromBefore) continue;
     const steps = ["create", ...(target === "create" ? [] : RUN_ORDER.slice(0, RUN_ORDER.indexOf(target)).filter((p) => flatEdits(p).some((e) => e.set === setId)))];
     let held = [];
     for (const st of steps) {
-      const earlier = rowsAtStep(setId, record, st, ctx).rows[id];
+      const earlier = rowsAtStep(setId, record, st, historyCtx).rows[id];
       const row = Array.isArray(earlier) ? earlier[0] : earlier;
       if (row?.type === "labels" && !row.keepFromBefore) held = row.want;
       else if (row?.type !== "labels") held = null; // that step's labels are unknown (a value resolved at push time)
@@ -2618,6 +3230,10 @@ export function expected(setId, record, step, ctx = {}) {
     rows[id] = held === null ? [skip(`labels held unchanged (case_status blank), but an earlier step's labels are unknown; compare with the last read by hand`)]
       : [{ ...list[0], want: [...held] }];
   }
+  // PHASE B: every Active / Inactive verdict is the CentralReach GET `isActive` (never a log code; BCBA / BT/RBT rows).
+  if (record !== "deal") rows[`${record === "bcba" ? "B4" : "T2"} isActive (${ACTIVE_ROW[record]})`] = [isActiveRowAt(setId, record, target)];
+  // PHASE B (workbook review W-034 / W-036 corrected): CAT-NONE at every scripted label read.
+  rows[`${record === "deal" ? "C11" : record === "bcba" ? "B4" : "T2"} CAT-NONE`] = [catNoneRow(setId, record, target)];
   const later = laterChanges(setId, target, ctx.applied ?? []);
   for (const [id, list] of Object.entries(rows)) {
     if (!Array.isArray(list)) continue;
@@ -2631,6 +3247,153 @@ export function expected(setId, record, step, ctx = {}) {
     });
   }
   return rows;
+}
+
+// ---- PHASE B: CentralReach `isActive` per set employee (rows INA-B0, INA-T0 / T1 / T3a-c, INA-X1, M05, R89, INS-*) ----
+// The value after each push (RUN_ORDER), from the create on. "chain" = W-CHAIN-B (BCBA review): after a W-set Case
+// Cold write the linked BCBA is recorded, not judged. check-cr-record.mjs reads a `core` row with findField (no edit there).
+export const ACTIVE_ROW = Object.freeze({ bcba: "INA-B0 / W-CHAIN-B / INS-B1", bt1: "INA-T1 / M05 / INA-T3 / W-CHAIN-T", bt2: "INA-T0 / W-CHAIN-T" });
+export const ACTIVE_TIMELINE = Object.freeze({
+  // FINAL M9 (W-CHAIN-T, the BT/RBT twin of W-CHAIN-B): a set BT/RBT linked to a Case written Cold is recorded from then on.
+  NYW: { bcba: [["create", true], ["E7-RULES-d", "chain"]], bt1: [["create", false], ["E4-ACT", true], ["E7-RULES-d", "chain"]], bt2: [["create", true], ["E7-RULES-d", "chain"]] },
+  // FIX PASS M5 (matrix W-CHAIN-B): CO-W at E4.4 LB13-COLD, NJ-W at E4.4 U-17, NY-W at E7.1 d LV-40.
+  // REBIND (rulings 1 to 3): COW-T and NJW-T2 stay Inactive placeholders all run; U-28 runs on PH-NY-B (the CO-W BCBA keeps its chain).
+  COW: { bcba: [["create", true], ["E4-LB13", "chain"]],
+    bt1: [["create", false]], bt2: [["create", true], ["E4-LB13", "chain"]] },
+  NJW: { bcba: [["create", true], ["E4-U1W", "chain"]], bt1: [["create", false]], bt2: [["create", false]] },
+  NJB: { bcba: [["create", true]], bt1: [["create", false]], bt2: [["create", false]] }
+});
+const W_CHAIN_SKIP = "W-CHAIN-B (BCBA review): a W-set Case was written Cold before this step; the linked BCBA's isActive is recorded, not judged";
+const W_CHAIN_T_SKIP = "W-CHAIN-T (final re-review M9): a W-set Case was written Cold before this step; the linked BT/RBT's isActive is recorded, not judged";
+export function activeAt(setId, record, target) {
+  const order = (step) => (step === "create" ? -1 : RUN_ORDER.indexOf(step));
+  let value = null;
+  for (const [step, want] of ACTIVE_TIMELINE[setId]?.[record] ?? []) if (order(step) <= order(target)) value = want;
+  return value;
+}
+export const isActiveRow = (want, src = []) => ({ type: "core", field: "isActive", want: String(want), kind: "ci", src });
+// FIX PASS M5: Active-expecting legs. The pre-read file (sandbox-rounds) and why an isActive row is NOT PROVEN instead of
+// judged (pure). entry: the saved pre-read of this record; hubspotInactive: the HubSpot `inactive` --e2e-status saved.
+// always: this check is one of the leg's own checks (a pass there proves nothing either).
+export const PREREAD_FILE = "e2e-preread.json";
+export const isInactiveValue = (v) => /^inactive$/i.test(String(v ?? "").trim());
+export function activeDowngrade({ entry, hubspotInactive, checkId }) {
+  if (entry) return { always: (entry.legChecks ?? []).includes(checkId), reason: `NOT PROVEN (set-up changed): the ${entry.source} pre-read before ${entry.row} showed Inactive` };
+  if (isInactiveValue(hubspotInactive)) return { always: false, reason: "NOT PROVEN (set-up changed): HubSpot `inactive` = Inactive (--e2e-status)" };
+  return null;
+}
+// The verdict of one isActive row under a downgrade (pure): "PASS" / "FAIL" when judged, "NOT PROVEN" otherwise.
+export function activeVerdict(pass, want, downgrade) {
+  if (!downgrade) return pass ? "PASS" : "FAIL";
+  if (downgrade.always) return "NOT PROVEN";
+  return !pass && String(want) === "true" ? "NOT PROVEN" : pass ? "PASS" : "FAIL";
+}
+// FIX PASS M2 / M3 (LOOP-B, LOOP-C): null until three hs_lastmodifieddate reads are saved (right after the first writing
+// run, minute 15, minute 30); then whether the minute-15 and minute-30 values are equal (and not blank).
+// REBIND N2: the verdict uses the saved times: the minute-15 read is the first read at least 15 minutes after read 1,
+// the minute-30 read the first one at least 30 minutes after it (a later, different read). Reads taken too early are
+// kept but never judged; null = no verdict yet (read again at loopReadsDue).
+export const LOOP_READ_MINUTES = Object.freeze([15, 30]);
+function loopTimedReads(reads) {
+  const list = (Array.isArray(reads) ? reads : []).filter((r) => Number.isFinite(Date.parse(r?.at ?? "")));
+  if (!list.length) return { first: null };
+  const t0 = Date.parse(list[0].at);
+  const after = (min, not) => list.find((r) => r !== not && Date.parse(r.at) - t0 >= min * 60000) ?? null;
+  const r15 = after(LOOP_READ_MINUTES[0]);
+  return { first: list[0], r15, r30: r15 ? after(LOOP_READ_MINUTES[1], r15) : null };
+}
+export function loopReadsVerdict(reads) {
+  const { r15, r30 } = loopTimedReads(reads);
+  if (!r15 || !r30) return null;
+  return r15.value !== "" && r15.value === r30.value;
+}
+export function loopReadsDue(reads) {
+  const { first, r15 } = loopTimedReads(reads);
+  if (!first) return null;
+  return new Date(Date.parse(first.at) + (r15 ? LOOP_READ_MINUTES[1] : LOOP_READ_MINUTES[0]) * 60000).toISOString();
+}
+// REBIND M8: the CentralReach pre-read must be run, visibly, before each pre-read leg. check-cr-record logs every pre-read
+// (row -> { at, verdict }); create-test-records refuses the leg without an entry newer than the last push write before
+// the part (pure). "NOT PROVEN" in the log: the leg is not written (set-up changed).
+export const PREREAD_LOG_FILE = "e2e-preread-log.json";
+// REBIND N1 (pure): a check with H.caseStatusRead judges no label of the Case whose case_status read back (saved by
+// --e2e-status) is not `want`: NOT RUN (recorded). An unsaved read is NOT RUN too (read --e2e-status first).
+export function caseStatusGate(check, r, heldRecord) {
+  const exp = (check?.hubspot ?? []).find((h) => h.kind === "caseStatusRead" && h.set === r?.set);
+  if (!exp || r?.record !== "deal") return null;
+  const got = heldRecord?.case_status;
+  if (got === exp.want) return null;
+  return { row: exp.row, text: `case_status read back ${got === undefined ? "not saved (run --e2e-status first)" : got ? JSON.stringify(got) : "blank"}, not ${exp.want}: NOT RUN (recorded); no label judged` };
+}
+// REBIND SHOULD-FIX 10 (pure): QF / N-01: a trigger write (send_to_onboarding / send_to_credentialing) on an employee
+// must land on the same US/Eastern day as that record's own hs_createdate, also on a continued run. null = fine.
+export const SAME_DAY_TRIGGER_PROPERTIES = Object.freeze(["send_to_onboarding", "send_to_credentialing"]);
+export function triggerSameDayProblem(props, createdAt, now = Date.now()) {
+  const trigger = SAME_DAY_TRIGGER_PROPERTIES.filter((k) => String(props?.[k] ?? "").trim() !== "");
+  if (!trigger.length) return null;
+  if (!Number.isFinite(Date.parse(createdAt ?? ""))) return `${trigger.join(", ")}: the record's hs_createdate is not readable (same-day rule QF / N-01)`;
+  const made = nyDate(createdAt);
+  const today = nyDate(now);
+  return made === today ? null : `${trigger.join(", ")}: the record was created on ${made} (US/Eastern), not today ${today}: QF / N-01 needs the same day; NOT RUN`;
+}
+export function lastPushWriteAt(log) {
+  return (log?.entries ?? []).map((x) => x.at).filter(Boolean).sort().at(-1) ?? null;
+}
+export function preReadGate(logEntry, lastWriteAt, row) {
+  if (!logEntry?.at) return { refuse: `${row}: no CentralReach pre-read logged (run the pre-read check named in the manual line first)` };
+  if (lastWriteAt && logEntry.at < lastWriteAt) return { refuse: `${row}: the CentralReach pre-read (${logEntry.at}) is older than the last push write (${lastWriteAt}): run it again now` };
+  if (logEntry.verdict === "NOT PROVEN") return { notProven: `${row}: the CentralReach pre-read showed Inactive (set-up changed)` };
+  return {};
+}
+export const preReadEntry = ({ push, row, source, legChecks, at = new Date().toISOString() }) => ({ push, row, source, legChecks: [...(legChecks ?? [])], at });
+function isActiveRowAt(setId, record, target) {
+  const want = activeAt(setId, record, target);
+  if (want === null) return skip(`isActive: no planned value for ${setId}/${record}`);
+  return want === "chain" ? skip(/^bt/.test(record) ? W_CHAIN_T_SKIP : W_CHAIN_SKIP) : isActiveRow(want);
+}
+
+// ---- PHASE B: CAT-NONE (workbook review W-034 corrected text; the 56 catalog labels outside the sendable list) ----
+export const CAT_NONE_IDS = Object.freeze([
+  // Top-level labels
+  1052531, 1052541, 1052545, 1052548, 1052612, 1052613, 1052614, 1052615, 1052616, 1108700, 1119435, 1138957, 1156741, 1158184,
+  // Funding Source
+  1052532, 1052533, 1052534, 1052620, 1082497, 1082498, 1107648, 1124247, 1124248, 1124249, 1132951,
+  1052621, 1052622, // Employment Status
+  1052547, 1056433, // On-boarding, Job Title
+  1052640, 1052641, 1052642, // Departments
+  1052654, 1052688, 1052655, // Client Service Type; Service Location School, Clinic
+  1052549, // All Employees: Admin
+  1129264, 1132641, // Paused sub-labels
+  1108702, 1108704, 1108705, 1110810, 1123201, 1123202, 1123203, 1123204, 1123206, 1123208, // Learning Tree
+  1119436, 1119438, 1119439, // Case Owner sub-labels
+  1158185, 1158186, 1158187, 1158188, 1158189 // Referring Provider (RP-NONE)
+]);
+export const CAT_NONE_ADMIN = 1052549; // exception (1): set on a BCBA by the CentralReach contact form "Admin"
+// Exception (2): the run's FZ-2 set-up writes (E4.1) on records the run created, from that push on.
+export const FZ2_LABELS = Object.freeze({
+  "E4.1 BL-CLIENT": { set: "NYW", record: "deal", add: [1052688, 1052655, 1082497, 1156747], row: "R7-C6 (HAND-L, R1F-5, CL4 X 97153)" },
+  "E4.1 HAND-T": { set: "NYW", record: "bt1", add: [1052655], row: "HAND-T (R84)" },
+  "E4.1 BL-ALL": { set: "NYW", record: "bcba", add: "$BL-ALL", row: "BL-ALL (SH-09)" },
+  "E8.2 LV-03": { set: "NJW", record: "deal", remove: [1132647], row: "LV-03" }
+});
+// BL-ALL never touches these (BCBA review: managed / never-sent IDs).
+export const BL_ALL_NEVER = Object.freeze([1052612, 1052545, 1052613, 1052541, 1052621, 1157030, 1157031, 1131825]);
+const CAT_NONE_TRACE = "a held listed ID is traced before FAIL (CAT-NONE: the integration cannot send it; an ID CentralReach adds itself is recorded as CentralReach's, kept under the 11/24 rule)";
+// PHASE C: every allowed ID is a NAMED exception, printed in the row note (Admin; each FZ-2 set-up label with its row).
+export function catNoneRow(setId, record, target, gate = GATE) {
+  const order = (step) => (step === "create" ? -1 : RUN_ORDER.indexOf(step));
+  const afterFz2 = order(target) >= RUN_ORDER.indexOf("E4-FZ2");
+  const allowed = new Map(record === "bcba" ? [[CAT_NONE_ADMIN, "Admin (the BCBA contact form)"]] : []);
+  for (const w of Object.values(FZ2_LABELS)) {
+    if (!afterFz2 || w.set !== setId || w.record !== record || !w.add) continue;
+    if (w.add === "$BL-ALL") {
+      const id = Number(gate.open?.["BL-ALL"]);
+      if (!id) return skip("CAT-NONE: the BL-ALL label ID is not filled (GATE.open[\"BL-ALL\"]); compare by hand, leaving that ID out");
+      allowed.set(id, `${w.row}, FZ-2 E4.1`);
+    } else w.add.forEach((id) => allowed.set(id, `${w.row}, FZ-2`));
+  }
+  const exceptions = [...allowed].map(([id, why]) => `${id} (${why})`).join("; ");
+  return { ...labelRow([], CAT_NONE_IDS.filter((id) => !allowed.has(id)), ["CAT-NONE"]), note: `${CAT_NONE_TRACE}${exceptions ? `; named exceptions: ${exceptions}` : ""}` };
 }
 
 // ---- The push log (sandbox-rounds/e2e-pushes.json), read by both scripts ----
@@ -2672,8 +3435,7 @@ export function expectedLegacy(round, record, ctx = {}) {
 // Seven since ruling d: LV-29's 5163947 is no longer set (approved exception). 12/04: the Workday IDs now live in
 // CentralReach field 148668; 7354186 and 6512374 are only on the held HELD-WORKDAY-ESID legs, 5284617 was LV-12 (b)
 // (removed by the 12/11 pruning; no push writes it now, the SU-9 read of it is kept). Nine since 12/09:
-// 12/04 rows NJ-WD and NJ-WD (BT/RBT 1): typed by hand at E12.4, set by no push.
-export const MANUAL_WORKDAY_VALUES = Object.freeze({ "NJW.bcba": "1938204", "NJW.bt1": "2847316" });
+// MANUAL_WORKDAY_VALUES: defined next to WD_UPDATE (PHASE C: push E12-NJWD writes the BT/RBT 1 value).
 export const SU9_WORKDAY_VALUES = Object.freeze([...new Set([
   ...SETS.flatMap((s) => Object.values(s.workday)), ...Object.values(MANUAL_WORKDAY_VALUES), "7354186", "6512374", "5284617"
 ])]);
@@ -2784,8 +3546,8 @@ export function crIdBinding({ crId, runFile, setFiles = {}, handmadeIds = {}, hu
 export const INTEGRATION_WRITTEN = Object.freeze(["integration_last_write", "client_id_number", "employee_id", ...Object.values(LINK_PROPERTY)]);
 export const APPROVED_SCRIPT_WRITES = Object.freeze({
   integration_last_write: { pushes: ["E5-BACKUP"], source: "sandbox-test-matrix.md:764 (LV-37: tester sets it one day ahead by script); run sheet E5.3 (e), line 367" },
-  client_id_number: { pushes: ["E12-UNLINK", "E15-P2", "HELD-WORKDAY-ESID"], source: "E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md:463 (E12-UNLINK) and :469 (E15-P2)" },
-  employee_id: { pushes: ["E12-UNLINK", "E15-P2", "HELD-WORKDAY-ESID"], source: "E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md:463 (E12-UNLINK) and :469 (E15-P2)" },
+  client_id_number: { pushes: ["E12-UNLINK", "HELD-WORKDAY-ESID"], source: "E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md:463 (E12-UNLINK); E15-P2 removed (FIX PASS M1)" },
+  employee_id: { pushes: ["E12-UNLINK", "HELD-WORKDAY-ESID"], source: "E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md:463 (E12-UNLINK); E15-P2 removed (FIX PASS M1)" },
   ...Object.fromEntries(Object.values(LINK_PROPERTY).map((p) => [p, { pushes: ["E12-UNLINK", "HELD-WORKDAY-ESID"], source: "E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md:463 (E12-UNLINK: the link cleared with the CR ID)" }]))
 });
 // S7: properties no workflow may own for the script's stage moves; --e2e-preflight FAILs if a read flow sets one.

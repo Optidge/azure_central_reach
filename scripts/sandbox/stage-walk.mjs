@@ -1,68 +1,138 @@
-// Stage walk (c121de9 label rules): moves ONE sandbox test Case through every Case stage of the label
-// table (src/mappings/client/caseStageLabels.mjs CASE_STAGE_LABELS: the stages with a row on the
-// workbook's Client dashboard labels sheet) and, after each move, prints the labels the real mapper
-// (buildClientMetadata) expects for the Case's case_status beside the labels CentralReach holds,
-// with PASS / FAIL per stage. Judged: Active Client, In-Active Client and the 15-ID stage group;
-// state, Home and staffing labels follow their own sources and are not judged.
+// Stage walk (QP 3.1; stage-walk plan section 2, chat 10 2026-12-11): walks ONE sandbox test Case through a
+// planned segment of Case stages and, after each step, judges the labels CentralReach holds against the
+// labels the real mapper (buildClientMetadata) requires for the Case's read-back dealstage, case_status and
+// staffing_status. Three segments (WALK_PLANS), each step with its route:
+//   case          (A) the walk Case WALK-C, Intake Complete -> Ongoing (10 steps; step 1 is the create stage);
+//   after-ongoing (B) WALK-C after Ongoing: B1-B6, then B7-B10 (API in, read, API back to Ongoing, read);
+//   restaffing    (R) the staffed CO-W Case, from First Three Days through R1-R4 and back.
+// API = a PATCH of dealstage; WORKFLOW = a PATCH of the step's trigger properties, after which a sandbox workflow
+// moves the stage (the script polls until it lands, about 10 minutes at most: a timeout is FAIL).
+// Judged: Active Client, In-Active Client, the 15-ID stage group and the staffing labels (the four sent and the
+// two retired, remove-only). State and Home labels follow their own sources and are not judged. case_status is
+// judged against workflow 1925703301 (Cold on Paused / Disqualified / Discharged / Closed Lost / Lost in the
+// Shuffle, else Warm: P.caseStatusByStage) and staffing_status against the plan; a dealstage other than the step's
+// (a hijack, plan 2.4) is a FAIL that stops the walk.
 //
 // SANDBOX ONLY, AND CENTRALREACH IS READ ONLY.
-// - HubSpot: the token's portal must be sandbox 52311591 (production 50317927 refused) before any
-//   other call. The one write is a PATCH of `dealstage` on the one Case given with --case, to a
-//   walk stage or its starting stage, and only after a GET shows it is a planned test record of
-//   this run: its ID in this run's set or hand-made files, the "Azure Test" marker, created on or
-//   after the run start and sandbox_test_field true (create-test-records.mjs targetRefusals), and
-//   the same-day rule passes (writeDayProblem). Every write also passes that script's write door.
-// - CentralReach is production: every call goes through check-cr-record.mjs (guardedFetch: GET
-//   only; its one POST is the token request). The client is found by External System ID = the
-//   Case ID and must carry the "Azure Test" marker before its labels are read.
-// - HUBSPOT_PRIVATE_APP_TOKEN and the CR_* settings are read from local.settings.json only in
-//   --live (the same loaders as the other sandbox scripts), never printed.
-// Dry run by default: prints the walk and the expected labels for Warm and Cold; no network call,
-// no settings read. --live walks: move, wait (--wait, default 300 s: the run sheet's 5-minute wait
-// for a stage move, E7.2b-IA; a CentralReach label read can lag the run's label call by ~150 s),
-// read, judge. The starting stage is restored at the end and on error, also past midnight New York
-// (the restore skips the same-day rule only). A case_status change mid-walk stops the walk (stop
-// rule 15). Ctrl-C does not restore: put dealstage back to the starting stage by hand.
+// - HubSpot: the token's portal must be sandbox 52311591 (production 50317927 refused) before any other call.
+//   The writes are PATCHes of the one Case given with --case, and only after a GET shows it is a planned test
+//   record of this run (create-test-records.mjs targetRefusals) and the segment's preconditions hold (the
+//   hijack guards H1-H9: a failed one stops with no write, NOT RUN). Each PATCH holds exactly dealstage (an API
+//   step, to a plan stage or the segment-R start) or exactly the step's trigger / set-up properties (a WORKFLOW
+//   step or the R4 set-up). case_status and staffing_status are never written. The same-day rule
+//   (writeDayProblem) and that script's write door apply to every write. Reads: the one Case and the property
+//   definitions of the plan's trigger properties (to pick "any option" values).
+// - CentralReach is production: every call goes through check-cr-record.mjs (guardedFetch: GET only; its one
+//   POST is the token request). The client is found by External System ID = the Case ID and must carry the
+//   "Azure Test" marker before its labels are read.
+// - HUBSPOT_PRIVATE_APP_TOKEN and the CR_* settings are read from local.settings.json only in --live, never printed.
+// Dry run by default: prints the plan with the routes and the expected labels; no network call, no settings read.
+// --live --walk <segment> walks it. Segments A and B are never moved back (Intake Complete re-arms H1-H4 and
+// 1925715582 / 1925725488 enrol once per record): on an error the Case stays where it is. Segment R ends back on
+// its start and its set-up date is cleared; on an error the start is restored (also past midnight New York: the
+// restore skips the same-day rule only). Ctrl-C does not restore: put dealstage back by hand.
 //
 // Usage (repo root; NODE_USE_ENV_PROXY=1 when the sandbox needs the proxy):
-//   node scripts/sandbox/stage-walk.mjs [--case <HubSpot Case ID>] [--dry-run]
-//   node scripts/sandbox/stage-walk.mjs --case <HubSpot Case ID> --live [--wait <seconds>]
+//   node scripts/sandbox/stage-walk.mjs [--walk case|after-ongoing|restaffing] [--case <HubSpot Case ID>] [--dry-run]
+//   node scripts/sandbox/stage-walk.mjs --walk <segment> --case <HubSpot Case ID> --live [--wait <seconds>]
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CASE_STAGE_LABELS, CASE_STAGE_LABEL_GROUP_IDS } from "../../src/mappings/client/caseStageLabels.mjs";
+import { CASE_STAGE_LABEL_GROUP_IDS } from "../../src/mappings/client/caseStageLabels.mjs";
 import { buildClientMetadata } from "../../src/mappings/client/buildClientMetadata.mjs";
-import { CENTRAL_REACH_CLIENT_LABELS as CL, CENTRAL_REACH_CLIENT_STAGE_LABELS as SL } from "../../src/constants/centralReach.mjs";
+import {
+  CENTRAL_REACH_CLIENT_LABELS as CL, CENTRAL_REACH_CLIENT_STAGE_LABELS as SL,
+  CENTRAL_REACH_CLIENT_STAFFING_LABELS as STAFFING, CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS
+} from "../../src/constants/centralReach.mjs";
 import * as P from "./e2e-plan.mjs";
 import * as CR from "./check-cr-record.mjs";
 import { ROUNDS_DIR, allowedPushIds, targetRefusals, writeDayProblem, writeDoorProblems } from "./create-test-records.mjs";
 
 export const DEFAULT_WAIT_SECONDS = 300;
-// The walk: the stages of the mapper's table, in the table's key order.
-export const WALK_STAGE_IDS = Object.freeze(Object.keys(CASE_STAGE_LABELS));
-export const JUDGED_LABEL_IDS = Object.freeze([CL.ACTIVE_CLIENT, CL.IN_ACTIVE_CLIENT, ...CASE_STAGE_LABEL_GROUP_IDS]);
+// A WORKFLOW step: poll the Case until the workflow moved it (QP 3.1 item 11: about 10 minutes, then FAIL).
+export const MOVE_TIMEOUT_SECONDS = 600;
+export const POLL_SECONDS = 30;
+export const STAFFING_LABEL_IDS = Object.freeze([...Object.values(STAFFING), ...CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS]);
+export const JUDGED_LABEL_IDS = Object.freeze([CL.ACTIVE_CLIENT, CL.IN_ACTIVE_CLIENT, ...CASE_STAGE_LABEL_GROUP_IDS, ...STAFFING_LABEL_IDS]);
 const CASE_TYPE = P.TYPES.deal;
-const CASE_PROPERTIES = ["dealname", "dealstage", "case_status", P.RECORD_GATE, "createdate", "hs_createdate"];
-const LABEL_NAMES = Object.fromEntries(Object.entries({ ...CL, ...SL }).map(([name, id]) => [id, name]));
+// Never written by the walk (QP 3.1 item 9): workflows own them.
+export const NEVER_WRITTEN = Object.freeze(["case_status", "staffing_status"]);
+const OUTGOING_NAMES = Object.freeze(["outgoing_btrbt_1_name", "outgoing_btrbt_2_name", "outgoing_supervising_bcba_name"]);
+// The Case properties each read asks for (QP 3.1 item 6): the judged values and every precondition field.
+export const CASE_PROPERTIES = Object.freeze(["dealname", "dealstage", "case_status", "staffing_status", P.RECORD_GATE, "createdate", "hs_createdate",
+  "case_fail", "case_startfail_status_bt2", "supervising_bcba_name", "current_primary_bt", "current_primary_bt_2", "btrbt_countparent",
+  "confirmed_start_date", "confirmed_start_date_2", "confirmed_reassessment_start_date", "initial_auth_tracks", ...OUTGOING_NAMES, ...P.WALK_C_BLANKS]);
+const LABEL_NAMES = Object.fromEntries([...Object.entries({ ...CL, ...SL }), ...Object.entries(STAFFING).map(([name, id]) => [name.replace(/\s+/g, "_").toUpperCase(), id])]
+  .map(([name, id]) => [id, name]));
+for (const id of CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS) LABEL_NAMES[id] ??= "RETIRED_STAFFING";
 
 const judged = (ids) => [...new Set(ids)].filter((id) => JUDGED_LABEL_IDS.includes(id)).sort((a, b) => a - b);
 const named = (ids) => ids.map((id) => `${id} ${LABEL_NAMES[id] ?? "?"}`).join(", ");
 const sameIds = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
+const blank = (v) => String(v ?? "").trim() === "";
 
-// The stage's group, for the printed lines only, from the fields CASE_STAGE_LABELS rows hold
-// (caseStatus, labelIds, forcesMainLabel): "ia" (sends Active Client IA), "paused" / "discharged"
-// (a rule-7 stage, named by its stage label), "active" (any other table row).
-export function stageGroupOf(stageId) {
-  const row = CASE_STAGE_LABELS[stageId];
-  if (!row) return "no table row";
-  if (row.labelIds.includes(SL.ACTIVE_CLIENT_IA)) return "ia";
-  if (row.forcesMainLabel) return String(LABEL_NAMES[row.labelIds[0]] ?? "forced main label").toLowerCase();
-  return "active";
-}
+// ---- The plan (QP 3.1 item 4; stage-walk plan 2.1-2.3) ----
+// A step: { n, stageKey (P.STAGES key), route "API" | "WORKFLOW", workflowKey (P.STAGE_MOVE_WORKFLOWS key), props (the
+// trigger properties; "$any" = an option / a date picked from the property definition at run time), setup (written
+// before the move, R4), cleanup (written after the segment's move back, R4), expectStaffing (the staffing_status
+// Stage Detail writes there), note, row }. case_status is expected from P.caseStatusByStage (workflow 1925703301).
+const api = (n, stageKey, expectStaffing, row, extra = {}) => ({ n, stageKey, route: "API", expectStaffing, row, ...extra });
+const wf = (n, stageKey, props, expectStaffing, row, extra = {}) => ({ n, stageKey, route: "WORKFLOW", workflowKey: stageKey, props, expectStaffing, row, ...extra });
+const STAFFED = "Staffed 97153";
+const X97153 = "X 97153";
+const back = (n) => api(n, "ongoing", STAFFED, "back on Ongoing (Active Client + Ongoing + Staffed 97153)", { back: true });
+export const WALK_PLANS = Object.freeze({
+  case: Object.freeze({ segment: "A", start: "intakeComplete", label: "the walk Case WALK-C, Intake Complete to Ongoing", steps: Object.freeze([
+    api("A1", "intakeComplete", "Pending 97151 Services", "WALK-C create (QO), ST-EIGHT, CL3, CL4-P97151", { note: "the create stage: read only; case_status Warm is the create value (QO)" }),
+    api("A2", "initialAssessment", "97151 Services", "ST-01, CL4"),
+    api("A3", "pendingIaAuth", "97151 Services", "ST-02, CL4"),
+    wf("A4", "iaInProcess", { initial_assessment_bcba_assigned_date: "$any" }, "97151 Services", "ST-03, CL4"),
+    api("A5", "pendingOngoingAuth", "97151 Services", "ST-05, CL4"),
+    wf("A6", "iaComplete", { ia_signed_by_parentguardian: "Yes" }, "Starting 97153 Services", "ST-04, CL4 (retired value: no staffing label)",
+      { note: "the workflow enrols once per record and notifies the owner user" }),
+    wf("A7", "serviceReady", { crentered_ongoing_auth: "Yes" }, "Pending 97153 Services", "ST-06, CL4 (retired value)", { note: "route A; the supplier is filled at create" }),
+    api("A8", "srWithStartDate", "Starting 97153 Services", "ST-EIGHT, CL4 (retired value)", { note: "case_fail blank and confirmed_start_date not set (H8)" }),
+    wf("A9", "firstThreeDays", { case_fail: "Success BT/RBT1" }, STAFFED, "ST-09, CL4", { note: "the workflow moves the Case about 1 minute after the write" }),
+    wf("A10", "ongoing", { n1st_day_check_in: "$any", n2nd_day_check_in: "$any", day_3_check_in: "$any", btrbt_3_days_session_note_tracker: "$any" }, STAFFED,
+      "ST-08, CL4", { note: "btrbt_countparent 1 and current_primary_bt_2 blank, else the workflow goes to Ongoing-2nd BT Needed" })
+  ]) }),
+  "after-ongoing": Object.freeze({ segment: "B", start: "ongoing", label: "the walk Case WALK-C after Ongoing", steps: Object.freeze([
+    api("B1", "ongoing2ndBt", STAFFED, "ST-10, CL4"),
+    api("B2", "restaffingBcbaNeeded", STAFFED, "ST-11, CL4 (stable on a bare Case)"),
+    wf("B3", "reassessment", { confirmed_reassessment_start_date: "$any" }, X97153, "ST-12, CL4 (underlying stage on a bare Case: X 97153)"),
+    api("B4", "restaffingPausedNoBt", X97153, "ST-07, CL4 (stable on a bare Case)"),
+    api("B5", "restaffingBcbaBt", X97153, "ST-EIGHT (stable: no BCBA or BT name)"),
+    api("B6", "restaffingNewBcbaSr", STAFFED, "ST-EIGHT"),
+    api("B7", "paused", "", "SW-B7, U-16, CL4 (no staffing label, QAA a)"), back("B7 back"),
+    api("B8", "discharged", "", "SW-B8, DIS-COLD, CL4 (no staffing label)"), back("B8 back"),
+    api("B9", "disqualified", "", "SW-B9, ST-DISQ, CL4 (no staffing label)"), back("B9 back"),
+    api("B10", "closedLost", "", "SW-B10, ST-CLOSEDLOST, CL4 (no staffing label)"), back("B10 back")
+  ]) }),
+  restaffing: Object.freeze({ segment: "R", start: "firstThreeDays", label: "the staffed CO-W Case, Restaffing stages", steps: Object.freeze([
+    api("R1", "restaffingBtReplaced", STAFFED, "SW-R1, ST-EIGHT"),
+    api("R2", "restaffingSr", X97153, "SW-R2, ST-EIGHT"),
+    api("R3", "restaffingF3d", STAFFED, "SW-R3, ST-EIGHT"),
+    // FLAG 1 / ledger SW-R4 (Zeke QAB b): the date is set first so the restaffing flow (H5) does not move the Case on; the
+    // Zapier flow may fire on it (accepted: test records only). Which record holds the stage is NOT PROVEN live.
+    api("R4", "restaffingSrStart", X97153, "SW-R4, ST-EIGHT", { setup: { confirmed_start_date: "$any" }, cleanup: { confirmed_start_date: "" },
+      note: "confirmed_start_date set first (H5); the Zapier flow may fire (Zeke QAB b: test records only); the date is cleared after the move back" }),
+    api("R back", "firstThreeDays", STAFFED, "back on First Three Days", { back: true })
+  ]) })
+});
+export const WALK_NAMES = Object.freeze(Object.keys(WALK_PLANS));
+export const stageIdOf = (stageKey) => String(P.STAGES[stageKey]);
+export const expectedCaseStatusOf = (step) => P.caseStatusByStage(stageIdOf(step.stageKey));
+// The stages an API PATCH may name (QP 3.1 item 10): every API stage of the plan and the segment-R start.
+export const ALLOWED_API_STAGES = Object.freeze([...new Set([...Object.values(WALK_PLANS).flatMap((w) => w.steps.filter((s) => s.route === "API").map((s) => stageIdOf(s.stageKey))),
+  stageIdOf(WALK_PLANS.restaffing.start)])]);
+// The trigger and set-up properties a step may write (QP 3.1 item 9).
+export const stepWriteNames = (step) => (step.route === "WORKFLOW" ? Object.keys(step.props) : ["dealstage"]);
+export const TRIGGER_PROPERTIES = Object.freeze([...new Set(Object.values(WALK_PLANS).flatMap((w) => w.steps.flatMap((s) => [
+  ...(s.route === "WORKFLOW" ? Object.keys(s.props) : []), ...Object.keys(s.setup ?? {})])))]);
 
-// The judged labels the real mapper requires for a Case on `stageId` with `caseStatus`.
-export function expectedLabels(stageId, caseStatus) {
-  const { requiredLabelIds } = buildClientMetadata({ deal: { properties: { dealstage: stageId, case_status: caseStatus } } });
+// The judged labels the real mapper requires for a Case on `stageId` with `caseStatus` and `staffingStatus`.
+export function expectedLabels(stageId, caseStatus, staffingStatus = "") {
+  const { requiredLabelIds } = buildClientMetadata({ deal: { properties: { dealstage: stageId, case_status: caseStatus, staffing_status: staffingStatus } } });
   return judged(requiredLabelIds);
 }
 
@@ -74,31 +144,85 @@ export function portalProblem(account) {
   return null;
 }
 
-// Why the Case may not be walked ([] = it may): the other sandbox scripts' planned-test-record check.
-export function caseRefusals(caseId, record, { allowedIds, started }) {
+// The segment's preconditions (QP 3.1 item 8; plan 2.1-2.4, hijack guards H1-H9): [] = the walk may start.
+export function segmentPreconditionProblems(walk, props) {
+  const p = props ?? {};
+  const plan = WALK_PLANS[walk];
+  const out = [];
+  const mustBlank = (names, why) => { for (const n of names) if (!blank(p[n])) out.push(`${n} is filled (${why}): must be blank`); };
+  if (String(p.dealstage ?? "") !== stageIdOf(plan.start)) out.push(`dealstage is ${p.dealstage || "blank"}: segment ${plan.segment} starts on ${plan.start} ${stageIdOf(plan.start)}`);
+  if (walk === "case") {
+    mustBlank(P.WALK_C_BLANKS, "hijack guard H1-H4 / H8");
+    mustBlank(["supervising_bcba_name", "current_primary_bt"], "a bare walk Case: no staff associations");
+    if (!["", "1"].includes(String(p.btrbt_countparent ?? "").trim())) out.push(`btrbt_countparent is ${p.btrbt_countparent}: blank or 1 (step A10)`);
+    if (String(p.initial_auth_tracks ?? "").trim() !== "Prior Authorization Required") out.push("initial_auth_tracks is not Prior Authorization Required (step A6)");
+  } else if (walk === "after-ongoing") {
+    mustBlank(["supervising_bcba_name", "current_primary_bt", "current_primary_bt_2", ...OUTGOING_NAMES], "a bare walk Case (H5, H7, H9)");
+    mustBlank(["confirmed_reassessment_start_date", "confirmed_start_date"], "H10 fires only at B3; H5");
+  } else {
+    for (const n of ["supervising_bcba_name", "current_primary_bt"]) if (blank(p[n])) out.push(`${n} is blank: segment R needs a staffed Case (H6)`);
+    mustBlank(["current_primary_bt_2", ...OUTGOING_NAMES, "case_fail", "case_startfail_status_bt2", "confirmed_start_date", "confirmed_start_date_2"], "H5, H8, H9");
+    if (String(p.btrbt_countparent ?? "").trim() !== "1") out.push(`btrbt_countparent is ${p.btrbt_countparent || "blank"}: must be 1 (H7)`);
+  }
+  return out;
+}
+
+// Why the Case may not be walked ([] = it may): the other sandbox scripts' planned-test-record check, the
+// blank case_status refusal (rule 6: nothing to judge) and the segment's preconditions.
+export function caseRefusals(caseId, record, { allowedIds, started, walk }) {
   const p = record?.properties ?? {};
   return [
     !allowedIds.has(String(caseId)) && `Case ${caseId} is not in this run's set or hand-made files (fresh test records only)`,
-    ...targetRefusals("deal", p, { created: p.hs_createdate ?? p.createdate ?? record?.createdAt, started, recordGate: "true" })
+    ...targetRefusals("deal", p, { created: p.hs_createdate ?? p.createdate ?? record?.createdAt, started, recordGate: "true" }),
+    blank(p.case_status) && "case_status is blank: the main and stage labels are not managed (caseStageLabels.mjs rule 6), so there is nothing to judge",
+    ...(walk ? segmentPreconditionProblems(walk, p).map((x) => `precondition (NOT RUN): ${x}`) : [])
   ].filter(Boolean);
 }
 
-// The HubSpot door: why a request is refused (null = allowed). s: { caseId, portalConfirmed,
-// caseVerified, allowedStages, dayProblem, restoring }. The restore to the starting stage skips only
-// the same-day rule, so a walk that crosses midnight New York can still put its Case back.
+// The HubSpot door: why a request is refused (null = allowed). s: { caseId, portalConfirmed, caseVerified,
+// allowedStages, write: { names } (the property names the current step's definition writes: stepWriteNames, or its
+// set-up / clean-up; never taken from the body), dayProblem, restoring }.
 export function hubspotRequestProblem(method, path, body, s) {
   if (path === "/account-info/v3/details") return method === "GET" ? null : "account-info is read only";
   if (!s.portalConfirmed) return "the sandbox portal is not confirmed yet";
   const casePath = `/crm/v3/objects/${CASE_TYPE}/${s.caseId}`;
-  if (method === "GET") return path.split("?")[0] === casePath ? null : "only the one Case is read";
+  if (method === "GET") {
+    if (path.split("?")[0] === casePath) return null;
+    const def = path.match(new RegExp(`^/crm/v3/properties/${CASE_TYPE}/([a-z0-9_]+)$`));
+    return def && TRIGGER_PROPERTIES.includes(def[1]) ? null : "only the one Case and the plan's trigger property definitions are read";
+  }
   if (method !== "PATCH" || path !== casePath) return "the only write is a PATCH of the one Case";
   if (!s.caseVerified) return "the Case is not verified as a planned test record";
-  const names = Object.keys(body?.properties ?? {});
-  if (names.length !== 1 || names[0] !== "dealstage") return "the only property written is dealstage";
-  if (!s.allowedStages.has(String(body.properties.dealstage))) return `stage ${body.properties.dealstage} is not a walk stage or the starting stage`;
+  const names = Object.keys(body?.properties ?? {}).sort();
+  const never = names.filter((n) => NEVER_WRITTEN.includes(n));
+  if (never.length) return `${never.join(", ")} is never written (workflows own it)`;
+  const foreign = names.filter((n) => n !== "dealstage" && !TRIGGER_PROPERTIES.includes(n));
+  if (foreign.length) return `${foreign.join(", ")} is not dealstage or a plan trigger / set-up property`;
+  const want = [...(s.write?.names ?? [])].sort();
+  if (!want.length || names.join() !== want.join()) return `this step writes exactly [${want.join(", ")}], not [${names.join(", ")}]`;
+  if (names.includes("dealstage")) {
+    if (names.length !== 1) return "dealstage is written alone";
+    if (!s.allowedStages.has(String(body.properties.dealstage))) return `stage ${body.properties.dealstage} is not a plan API stage or the segment-R start`;
+  }
   const door = writeDoorProblems(method, path, body);
   if (door.length) return door.join("; ");
   return s.restoring ? null : s.dayProblem() ?? null;
+}
+
+// The value of a "$any" trigger property from its definition: the first option (an enumeration), today (a date),
+// now (a datetime), else a marked text.
+export function anyValueOf(def, now = new Date()) {
+  if (def?.type === "enumeration") {
+    const option = (def.options ?? []).find((o) => !o.hidden && !blank(o.value));
+    if (!option) throw new Error(`property ${def.name} has no visible option`);
+    return option.value;
+  }
+  if (def?.type === "date") return now.toISOString().slice(0, 10);
+  if (def?.type === "datetime") return now.toISOString();
+  if (def?.type === "number") return "1";
+  if (def?.type === "bool") return "true";
+  if (!def) throw new Error("property definition not found");
+  return `${P.TEST_MARKER} walk`;
 }
 
 // ---- Live I/O (only built for --live) ----
@@ -169,10 +293,13 @@ export function liveIo() {
 }
 
 // ---- The walk ----
-export async function liveWalk({ caseId, waitSeconds = DEFAULT_WAIT_SECONDS, io, log = console.log }) {
-  // moved: a PATCH went out and the starting stage is not confirmed back. restoring: the final restore.
-  const s = { caseId: String(caseId), portalConfirmed: false, caseVerified: false, allowedStages: new Set(WALK_STAGE_IDS), dayProblem: io.dayProblem,
-    startStage: null, moved: false, restoring: false };
+export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECONDS, timeoutSeconds = MOVE_TIMEOUT_SECONDS, pollSeconds = POLL_SECONDS, io, log = console.log }) {
+  const plan = WALK_PLANS[walk];
+  if (!plan) throw new Error(`Unknown walk ${walk}: ${WALK_NAMES.join(", ")}.`);
+  const restorable = walk === "restaffing"; // QP 3.1 item 16: the restore applies to segment R only
+  // moved: a PATCH went out and the segment-R start is not confirmed back. restoring: the final restore.
+  const s = { caseId: String(caseId), portalConfirmed: false, caseVerified: false, allowedStages: new Set(ALLOWED_API_STAGES), dayProblem: io.dayProblem,
+    write: { names: [] }, moved: false, restoring: false, setupWritten: null };
   const counts = { pass: 0, fail: 0, hubspotCalls: 0, patches: 0, crGets: 0 };
   const hs = (method, path, body) => {
     const problem = hubspotRequestProblem(method, path, body, s);
@@ -182,33 +309,38 @@ export async function liveWalk({ caseId, waitSeconds = DEFAULT_WAIT_SECONDS, io,
     if (method === "PATCH") { counts.patches += 1; s.moved = true; }
     return io.hubspot(method, path, body);
   };
+  // names: the property names the step's definition writes (the door compares the body with them).
+  const patch = (names, properties) => {
+    s.write = { names };
+    return hs("PATCH", `/crm/v3/objects/${CASE_TYPE}/${s.caseId}`, { properties });
+  };
   const crRead = (read) => { counts.crGets += 1; return read(); };
   const readCase = () => hs("GET", `/crm/v3/objects/${CASE_TYPE}/${s.caseId}?properties=${CASE_PROPERTIES.join(",")}`);
-  const moveTo = async (stageId) => {
-    await hs("PATCH", `/crm/v3/objects/${CASE_TYPE}/${s.caseId}`, { properties: { dealstage: stageId } });
-    if (stageId === s.startStage) s.moved = false;
+  const defs = new Map();
+  const resolveProps = async (props) => {
+    const out = {};
+    for (const [name, value] of Object.entries(props)) {
+      if (value !== "$any") { out[name] = value; continue; }
+      if (!defs.has(name)) defs.set(name, await hs("GET", `/crm/v3/properties/${CASE_TYPE}/${name}`));
+      out[name] = anyValueOf(defs.get(name));
+    }
+    return out;
   };
-  const summary = (code) => log(`\nSUMMARY stage-walk ${s.caseId}: PASS ${counts.pass}, FAIL ${counts.fail}; HubSpot calls ${counts.hubspotCalls} ` +
-    `(dealstage PATCHes ${counts.patches}); CentralReach GET calls ${counts.crGets} (the token request is a POST to CR_TOKEN_URL, not counted); exit ${code}`);
+  const summary = (code) => log(`\nSUMMARY stage-walk ${walk} ${s.caseId}: PASS ${counts.pass}, FAIL ${counts.fail}; HubSpot calls ${counts.hubspotCalls} ` +
+    `(PATCHes ${counts.patches}); CentralReach GET calls ${counts.crGets} (the token request is a POST to CR_TOKEN_URL, not counted); exit ${code}`);
 
   const portal = portalProblem(await hs("GET", "/account-info/v3/details"));
   if (portal) throw new Error(`Stopped: ${portal}. Nothing was written.`);
   s.portalConfirmed = true;
   const first = await readCase();
   if (!first) throw new Error(`Case ${s.caseId} not found in sandbox ${P.SANDBOX_PORTAL}.`);
-  const refusals = caseRefusals(s.caseId, first, { allowedIds: io.allowedIds(), started: io.runStarted() });
+  const refusals = caseRefusals(s.caseId, first, { allowedIds: io.allowedIds(), started: io.runStarted(), walk });
   if (refusals.length) throw new Error(`Case ${s.caseId} refused: ${refusals.join("; ")}. Nothing was written.`);
-  const startStage = String(first.properties?.dealstage ?? "");
-  if (!startStage) throw new Error(`Case ${s.caseId} has no dealstage. Nothing was written.`);
-  const startStatus = String(first.properties?.case_status ?? "").trim();
-  if (!startStatus) {
-    throw new Error("case_status is blank: the main and stage labels are not managed (caseStageLabels.mjs rule 6), so there is nothing to judge. Nothing was written.");
-  }
-  s.startStage = startStage;
-  s.allowedStages.add(startStage);
+  const startStage = String(first.properties.dealstage);
   s.caseVerified = true;
-  log(`Sandbox ${P.SANDBOX_PORTAL} confirmed. Case ${s.caseId}: starting stage ${startStage}, case_status ${startStatus}. ` +
-    `Wait ${waitSeconds} s between a move and its read. Ctrl-C does not restore: put dealstage back to ${startStage} by hand.`);
+  log(`Sandbox ${P.SANDBOX_PORTAL} confirmed. Case ${s.caseId}: walk ${walk} (segment ${plan.segment}, ${plan.label}), starting stage ${startStage}, ` +
+    `case_status ${first.properties.case_status}. Wait ${waitSeconds} s after a move; a WORKFLOW move times out after ${timeoutSeconds} s. ` +
+    `Ctrl-C does not restore: put dealstage back to ${startStage} by hand${restorable ? "" : " only if the plan says so (segments A and B are not moved back)"}.`);
 
   await io.crOpen();
   const lookup = await crRead(() => io.crGet(`/contacts/client/byExternalSystemId?ExternalSystemId=${encodeURIComponent(s.caseId)}`, "/contacts/client/byExternalSystemId"));
@@ -221,59 +353,78 @@ export async function liveWalk({ caseId, waitSeconds = DEFAULT_WAIT_SECONDS, io,
     throw new Error(`CentralReach client ${crId} has no "${P.TEST_MARKER}" marker: not a confirmed test record. Nothing was written.`);
   }
 
-  const judge = async (tag, stageId) => {
+  // QP 3.1 items 13-14: FAIL only on a value that differs from the plan; a different dealstage is a hijack: FAIL + stop.
+  const judge = async (step) => {
+    const stageId = stageIdOf(step.stageKey);
     const props = (await readCase())?.properties ?? {};
     const status = String(props.case_status ?? "").trim();
+    const staffing = String(props.staffing_status ?? "").trim();
     const held = CR.readLabelIds(await crRead(() => io.crLabels(crId)));
-    const want = expectedLabels(stageId, status);
+    const want = expectedLabels(stageId, status, staffing);
     const got = held ? judged(held) : null;
-    const statusChanged = status && status !== startStatus && `case_status changed from ${startStatus} to ${status} (stop rule 15: a workflow?)`;
+    const hijack = String(props.dealstage ?? "") !== stageId && `HubSpot dealstage is ${props.dealstage ?? "blank"}, not ${stageId} (a workflow moved it: hijack)`;
     const problems = [
-      String(props.dealstage ?? "") !== stageId && `HubSpot dealstage is ${props.dealstage ?? "blank"}, not ${stageId} (stop rule 15: a workflow moved it?)`,
-      !status && "case_status is blank now: labels unmanaged",
-      statusChanged,
+      hijack,
+      status !== expectedCaseStatusOf(step) && `case_status is ${status || "blank"}, expected ${expectedCaseStatusOf(step)} (the stage rule of the case_status workflow)`,
+      staffing !== step.expectStaffing && `staffing_status is ${staffing || "blank"}, expected ${step.expectStaffing || "blank"}`,
       !got && "CentralReach label answer not readable",
       got && !sameIds(want, got) && `missing [${want.filter((id) => !got.includes(id)).join(", ")}], extra [${got.filter((id) => !want.includes(id)).join(", ")}]`
     ].filter(Boolean);
     counts[problems.length ? "fail" : "pass"] += 1;
-    log(`${problems.length ? "FAIL" : "PASS"} ${tag} stage ${stageId} (${stageGroupOf(stageId)}), case_status ${status || "blank"}: ` +
-      `expected [${named(want)}]; CentralReach [${got ? named(got) : "-"}]${problems.length ? `; ${problems.join("; ")}` : ""}`);
-    if (statusChanged) {
-      throw new Error(`Stopped (stop rule 15): ${statusChanged}. The stage is put back; put case_status back to ${startStatus} by hand.`);
+    log(`${problems.length ? "FAIL" : "PASS"} ${step.n} stage ${stageId} (${step.stageKey}, ${step.route}), case_status ${status || "blank"}, staffing_status ${staffing || "blank"}: ` +
+      `expected [${named(want)}]; CentralReach [${got ? named(got) : "-"}]${problems.length ? `; ${problems.join("; ")}` : ""} (${step.row})`);
+    if (hijack) throw new Error(`Stopped: ${hijack}.`);
+  };
+  // QP 3.1 item 11: PATCH, then poll until the Case is on the target (a WORKFLOW move), then the label wait.
+  const applyStep = async (step) => {
+    const target = stageIdOf(step.stageKey);
+    if (step.setup) { await patch(Object.keys(step.setup), await resolveProps(step.setup)); s.setupWritten = step.cleanup ?? null; }
+    await patch(stepWriteNames(step), step.route === "API" ? { dealstage: target } : await resolveProps(step.props));
+    let waited = 0;
+    let stage = step.route === "API" ? target : String((await readCase())?.properties?.dealstage ?? "");
+    while (stage !== target) {
+      if (waited >= timeoutSeconds) {
+        counts.fail += 1;
+        log(`FAIL ${step.n} stage ${target} (${step.stageKey}, WORKFLOW ${P.STAGE_MOVE_WORKFLOWS[step.workflowKey]}): the Case is still on ${stage || "blank"} after ${waited} s (the workflow did not move it)`);
+        throw new Error(`Stopped: ${step.n} did not move to ${target} within ${timeoutSeconds} s.`);
+      }
+      await io.sleep(pollSeconds * 1000);
+      waited += pollSeconds;
+      stage = String((await readCase())?.properties?.dealstage ?? "");
     }
+    await io.sleep(waitSeconds * 1000);
   };
 
   let current = startStage;
   let completed = false;
   try {
-    for (const [i, stageId] of WALK_STAGE_IDS.entries()) {
-      if (current === stageId) log(`  ${i + 1}. already on ${stageId}: no move, read only`);
+    for (const step of plan.steps) {
+      const target = stageIdOf(step.stageKey);
+      if (current === target && step.route === "API" && !step.setup) log(`  ${step.n}. already on ${target}: no move, read only`);
       else {
-        await moveTo(stageId);
-        current = stageId;
-        await io.sleep(waitSeconds * 1000);
+        await applyStep(step);
+        current = target;
       }
-      await judge(`${i + 1}/${WALK_STAGE_IDS.length}`, stageId);
+      await judge(step);
     }
-    if (current !== startStage) {
-      await moveTo(startStage);
-      current = startStage;
-      await io.sleep(waitSeconds * 1000);
-      await judge("back", startStage);
-    }
+    if (restorable && s.setupWritten) { await patch(Object.keys(s.setupWritten), s.setupWritten); s.setupWritten = null; }
+    if (restorable && current === startStage) s.moved = false;
     completed = true;
   } finally {
-    // Restore whenever a PATCH went out and the start is not confirmed back (also when the first
-    // PATCH errored after HubSpot applied it).
-    if (s.moved) {
+    if (restorable && s.moved) {
+      // Segment R: put the Case back on its start whenever a PATCH went out and the start is not confirmed back
+      // (also when the first PATCH errored after HubSpot applied it), then clear the R4 set-up date.
       s.restoring = true;
       try {
-        await moveTo(startStage);
+        await patch(["dealstage"], { dealstage: startStage });
+        if (s.setupWritten) await patch(Object.keys(s.setupWritten), s.setupWritten);
         log(`RESTORE Case ${s.caseId} moved back to its starting stage ${startStage} after an error (labels not read).`);
       } catch (e) {
         counts.fail += 1;
-        log(`FAIL RESTORE Case ${s.caseId}: put dealstage back to ${startStage} by hand (${e.message}).`);
+        log(`FAIL RESTORE Case ${s.caseId}: put dealstage back to ${startStage} by hand${s.setupWritten ? " and clear confirmed_start_date" : ""} (${e.message}).`);
       }
+    } else if (!completed && s.moved) {
+      log(`NOT RESTORED Case ${s.caseId}: segment ${plan.segment} is never moved back (the start re-arms H1-H4; the IA flows enrol once); it stays on ${current}.`);
     }
     const code = counts.fail || !completed ? 1 : 0;
     summary(code);
@@ -282,37 +433,55 @@ export async function liveWalk({ caseId, waitSeconds = DEFAULT_WAIT_SECONDS, io,
   return counts;
 }
 
-export function dryRun({ caseId, waitSeconds }, log = console.log) {
-  log(`DRY RUN: no network call, no settings read. Case ${caseId ?? "(give --case with --live)"}; wait ${waitSeconds} s between a move and its read.`);
-  log(`Walk: the ${WALK_STAGE_IDS.length} stages of CASE_STAGE_LABELS (table key order), then back to the Case's starting stage (read at --live).`);
-  log("Judged: Active Client, In-Active Client and the 15-ID stage group. Expected labels from buildClientMetadata:");
-  for (const [i, stageId] of WALK_STAGE_IDS.entries()) {
-    log(`  ${i + 1}. ${stageId} (${stageGroupOf(stageId)}): Warm [${named(expectedLabels(stageId, "Warm"))}]; Cold [${named(expectedLabels(stageId, "Cold"))}]`);
+// The dry run: every segment (or the one given), each step with its route, trigger properties and expected labels.
+export function dryRun({ caseId, waitSeconds, walk }, log = console.log) {
+  const walks = walk ? [walk] : WALK_NAMES;
+  log(`DRY RUN: no network call, no settings read. Case ${caseId ?? "(give --case with --live)"}; wait ${waitSeconds} s after a move; ` +
+    `a WORKFLOW move is polled every ${POLL_SECONDS} s for up to ${MOVE_TIMEOUT_SECONDS} s.`);
+  log("Judged: Active Client, In-Active Client, the 15-ID stage group and the staffing labels. Expected labels from buildClientMetadata " +
+    "with the expected case_status (the stage rule of the case_status workflow) and staffing_status:");
+  let steps = 0;
+  let patchesMax = 0;
+  for (const w of walks) {
+    const plan = WALK_PLANS[w];
+    log(`--walk ${w} (segment ${plan.segment}, ${plan.label}), start ${plan.start} ${stageIdOf(plan.start)}:`);
+    for (const step of plan.steps) {
+      const stageId = stageIdOf(step.stageKey);
+      const how = step.route === "API" ? "API dealstage" : `WORKFLOW ${P.STAGE_MOVE_WORKFLOWS[step.workflowKey]} via ${Object.keys(step.props).join(", ")}`;
+      log(`  ${step.n}. ${stageId} (${step.stageKey}) ${how}${step.setup ? ` (set-up ${Object.keys(step.setup).join(", ")})` : ""}: case_status ` +
+        `${expectedCaseStatusOf(step)}, staffing_status ${step.expectStaffing || "blank"}: [${named(expectedLabels(stageId, expectedCaseStatusOf(step), step.expectStaffing))}] (${step.row})`);
+      steps += 1;
+      patchesMax += 1 + (step.setup ? 2 : 0);
+    }
   }
-  log(`--live would make: HubSpot 1 portal GET, up to ${WALK_STAGE_IDS.length + 2} Case GETs, up to ${WALK_STAGE_IDS.length + 1} dealstage PATCHes; ` +
-    `CentralReach 1 token request and up to ${WALK_STAGE_IDS.length + 3} GETs; about ${Math.ceil(((WALK_STAGE_IDS.length + 1) * waitSeconds) / 60)} minutes.`);
-  return { stages: WALK_STAGE_IDS.length };
+  log(`--live would make, for ${walks.length === 1 ? `--walk ${walks[0]}` : "the three walks"}: up to ${patchesMax} PATCHes, one judged read per step (${steps} steps); ` +
+    `CentralReach 1 token request and ${steps + 2 * walks.length} GETs; at least ${Math.ceil((steps * waitSeconds) / 60)} minutes.`);
+  return { walks, steps };
 }
 
 export function parseArgs(args) {
-  const known = new Set(["--case", "--wait", "--live", "--dry-run"]);
+  const known = new Set(["--case", "--wait", "--live", "--dry-run", "--walk"]);
+  const withValue = ["--case", "--wait", "--walk"];
   const valueOf = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
-  const unknown = args.filter((a, i) => a.startsWith("--") ? !known.has(a) : !["--case", "--wait"].includes(args[i - 1]));
+  const unknown = args.filter((a, i) => a.startsWith("--") ? !known.has(a) : !withValue.includes(args[i - 1]));
   if (unknown.length) throw new Error(`Unknown argument(s): ${unknown.join(" ")}`);
   if (args.includes("--live") && args.includes("--dry-run")) throw new Error("Give --live or --dry-run, not both.");
   const caseId = valueOf("--case");
   if (caseId !== undefined && !/^\d+$/.test(caseId)) throw new Error("--case must be digits (a HubSpot Case ID).");
   const wait = valueOf("--wait") ?? String(DEFAULT_WAIT_SECONDS);
   if (!/^\d+$/.test(wait) || Number(wait) > 3600) throw new Error("--wait must be whole seconds, 0 to 3600.");
+  const walk = valueOf("--walk");
+  if (walk !== undefined && !WALK_PLANS[walk]) throw new Error(`--walk is one of ${WALK_NAMES.join(", ")}.`);
   const live = args.includes("--live");
   if (live && !caseId) throw new Error("--live needs --case <HubSpot Case ID>.");
-  return { caseId, waitSeconds: Number(wait), live };
+  if (live && !walk) throw new Error(`--live needs --walk ${WALK_NAMES.join("|")}.`);
+  return { caseId, waitSeconds: Number(wait), live, walk };
 }
 
 export async function main(args = process.argv.slice(2), { io, log = console.log } = {}) {
   const a = parseArgs(args);
   if (!a.live) return dryRun(a, log);
-  return liveWalk({ caseId: a.caseId, waitSeconds: a.waitSeconds, io: io ?? liveIo(), log });
+  return liveWalk({ caseId: a.caseId, walk: a.walk, waitSeconds: a.waitSeconds, io: io ?? liveIo(), log });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
