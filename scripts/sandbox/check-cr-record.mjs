@@ -74,7 +74,7 @@ let crCalls = 0;
 // The only door to the network. GET anywhere; POST only to the token URL; nothing else.
 export function guardedFetch(url, init = {}) {
   const method = String(init.method || "GET").toUpperCase();
-  const isTokenRequest = method === "POST" && url === SETTINGS.CR_TOKEN_URL;
+  const isTokenRequest = method === "POST" && Boolean(SETTINGS?.CR_TOKEN_URL) && url === SETTINGS.CR_TOKEN_URL;
   if (method !== "GET" && !isTokenRequest) {
     throw new Error(`Refused a ${method}: this script is read-only (CentralReach is production).`);
   }
@@ -105,6 +105,8 @@ async function getToken() {
 // pathTemplate is what an error names (no IDs from settings, no body). 404 gives null.
 // extraHeaders: the fresh label read's no-cache headers (src/lib/centralReachClient.mjs).
 export async function crGet(path, pathTemplate, extraHeaders = {}) {
+  // PHASE C: a path naming a record from before today (employee 5338681, client 5384589) is never read.
+  if (P.NEVER_TOUCH_CR_IDS.some((id) => new RegExp(`(^|/)${id}(/|\\?|$)`).test(path))) throw new Error(`Refused GET ${pathTemplate}: a test record from before today is never touched (Zeke 2026-11-25).`);
   const url = `${SETTINGS.CR_BASE_URL.replace(/\/+$/, "")}/${path.replace(/^\/+/, "")}`;
   const res = await guardedFetch(url, {
     method: "GET",
@@ -292,6 +294,9 @@ const STATE_CODES = { "new york": "ny", colorado: "co", "new jersey": "nj" };
 const COORDINATOR_FIELDS = new Set([138851, 140495]);
 const hashEmailLines = (value) => String(value ?? "").split("\n")
   .map((line) => (/^[A-Za-z' -]{0,40}$/.test(line) ? line : `sha256:${createHash("sha256").update(line).digest("hex")}`)).join("\n");
+// PHASE C (FZ-1 leg; ledger F-07d): the SHA-256 of a whole 138851 / 140495 value (CRLF read as LF), against the read-back's
+// valueHash of the value src sends for a non-test owner. Only the hash is ever printed.
+export const fullValueHash = (value) => `sha256:${createHash("sha256").update(String(value ?? "").replace(/\r\n/g, "\n")).digest("hex")}`;
 function normalize(value, kind) {
   if (kind === "exact" || kind === "coordinator") return String(value ?? ""); // line breaks and spaces kept
   const text = String(value ?? "").trim().replace(/\s+/g, " ");
@@ -312,21 +317,26 @@ function normalize(value, kind) {
 
 
 const EXCLUDED_TOTALS = ["18", "12", "24", "2"]; // C20: never an excluded total
-const counts = { PASS: 0, FAIL: 0, SKIP: 0 };
+const counts = { PASS: 0, FAIL: 0, SKIP: 0, "NOT PROVEN": 0, "NOT RUN": 0 }; // FIX PASS M5: NOT PROVEN (set-up changed) is its own count
 const rowCounts = new Map();
 const touched = new Set();
 // One line per (row, record): `STATUS <row> <where> <text>`. `row` feeds the per-row summary.
 const report = (status, row, text, where = "") => {
   counts[status] += 1;
-  const c = rowCounts.get(row) ?? { PASS: 0, FAIL: 0, SKIP: 0 };
+  const c = rowCounts.get(row) ?? { PASS: 0, FAIL: 0, SKIP: 0, "NOT PROVEN": 0, "NOT RUN": 0 };
   c[status] += 1;
   rowCounts.set(row, c);
   console.log(`${status} ${row}${where ? ` ${where}` : ""} ${text}`);
 };
 
-function checkValue(id, label, rowIn, found, where) {
+export function checkValue(id, label, rowIn, found, where) {
   let row = rowIn;
   const raw = found === null || found === undefined ? "" : String(found);
+  if (row.kind === "coordinatorHash") {
+    const got = raw === "" ? "" : fullValueHash(raw);
+    report(got === row.want ? "PASS" : "FAIL", id, `${label}: expected "${row.want}" actual "${got}" (full-value hash)`, where);
+    return;
+  }
   const coordinator = row.kind === "coordinator" || COORDINATOR_FIELDS.has(row.fieldId);
   const got = coordinator ? hashEmailLines(raw) : raw; // never print the address
   if (coordinator) row = { ...row, kind: "coordinator" };
@@ -347,10 +357,10 @@ function checkLabels(id, held, row, where) {
 function summary(mode, id) {
   if (rowCounts.size) {
     console.log("\nPer row:");
-    for (const [row, c] of rowCounts) console.log(`  ${row}: PASS ${c.PASS} / FAIL ${c.FAIL} / SKIP ${c.SKIP}`);
+    for (const [row, c] of rowCounts) console.log(`  ${row}: PASS ${c.PASS} / FAIL ${c.FAIL} / SKIP ${c.SKIP}${c["NOT PROVEN"] ? ` / NOT PROVEN ${c["NOT PROVEN"]}` : ""}${c["NOT RUN"] ? ` / NOT RUN ${c["NOT RUN"]}` : ""}`);
   }
   const code = counts.FAIL || process.exitCode ? 1 : 0;
-  console.log(`\nSUMMARY ${mode} ${id ?? "-"}: PASS ${counts.PASS}, FAIL ${counts.FAIL}, SKIP ${counts.SKIP}; records [${[...touched].join(", ")}]; ` +
+  console.log(`\nSUMMARY ${mode} ${id ?? "-"}: PASS ${counts.PASS}, FAIL ${counts.FAIL}, SKIP ${counts.SKIP}, NOT PROVEN ${counts["NOT PROVEN"]}, NOT RUN ${counts["NOT RUN"]}; records [${[...touched].join(", ")}]; ` +
     `HubSpot calls 0; CentralReach calls ${crCalls}; exit ${code}`);
   process.exitCode = code;
 }
@@ -401,6 +411,43 @@ async function freshLabelRead(args) {
   if (!pass) process.exitCode = 1;
 }
 
+// ---- PHASE C: decoys never reach CentralReach (guide exclusions; matrix "Exclusions", C10, B5, B13) ----
+// The round file saves the decoy property NAMES a set's --decoys PATCHes wrote (out.decoys[record].done). The values
+// with a unique text are judged: care_coordinator_name "Azt Decoy Coordinator <N>", dob 3/9/1975 (the BCBA's real date
+// is never 1975-03-09), and any text decoy "AzT decoy <N>". Option / date / number / boolean decoys have no unique value:
+// their own field rows judge them. Values are never printed, only the property names.
+export function decoyNeedles(round, decoys) {
+  if (!decoys || typeof decoys !== "object") return {};
+  const n = String(round);
+  const special = ["care_coordinator_name", "dob"];
+  return Object.fromEntries(Object.entries(decoys).map(([record, d]) => {
+    const done = Array.isArray(d?.done) ? d.done : [];
+    return [record, [
+      ...(done.includes("care_coordinator_name") ? [{ label: "care_coordinator_name", re: new RegExp(`\\bazt decoy coordinator ${n}\\b`, "i") }] : []),
+      ...(done.includes("dob") ? [{ label: "dob", date: "1975-03-09" }] : []),
+      ...(done.some((x) => !special.includes(x)) ? [{ label: "decoy text", re: new RegExp(`\\bazt decoy ${n}\\b`, "i") }] : [])]];
+  }));
+}
+const leafStrings = (v, out = []) => {
+  if (v instanceof Map) for (const x of v.values()) leafStrings(x, out);
+  else if (Array.isArray(v)) for (const x of v) leafStrings(x, out);
+  else if (v && typeof v === "object") for (const x of Object.values(v)) leafStrings(x, out);
+  else if (v !== null && v !== undefined) out.push(String(v));
+  return out;
+};
+// The needle labels found anywhere in the contact answer or the metadata values; [] = none.
+export function decoyHits(contactRoot, metadata, needles = []) {
+  const values = [...leafStrings(contactRoot), ...leafStrings(metadata)];
+  return needles.filter((d) => values.some((v) => (d.re ? d.re.test(v) : normalize(v, "date") === d.date))).map((d) => d.label);
+}
+// CAT-NONE on a hand-made record that reaches CentralReach (matrix CAT-NONE: "each hand-made record that reaches
+// CentralReach"): none of the 56 non-sendable catalogue IDs; Admin 1052549 allowed on a BCBA (its contact form). No FZ-2
+// write touches a hand-made record.
+export function handmadeCatNoneRow(object) {
+  const group = P.CAT_NONE_IDS.filter((id) => !(object === "bcba" && id === P.CAT_NONE_ADMIN));
+  return { type: "labels", want: [], group, src: ["CAT-NONE"] };
+}
+
 // ---- One CR record against its rows ----
 const KIND = { deal: "client", case: "client", bcba: "employee", bt1: "employee", bt2: "employee", bt: "employee" };
 export const freshLabels = (crId) => crGet(`/contacts/${crId}/labels?_t=${Date.now()}`, "/contacts/{id}/labels", FRESH_LABEL_READ_HEADERS);
@@ -408,7 +455,45 @@ export const freshLabels = (crId) => crGet(`/contacts/${crId}/labels?_t=${Date.n
 // Lookup, test-record check, reads, compare. `rows` is a function of nothing (already built) or null
 // (unmapped save only). Returns false when the record is not confirmed (nothing compared).
 // 12/04 (rule 2): externalId is the HubSpot record ID (P.externalIdOf); no Workday-ID lookup any more.
-async function checkRecord({ kind, hsId, externalId, crIdOverride, rows, unmapped, where, showKeys = false }) {
+// FIX PASS M5: a pre-read row (CentralReach isActive before an Active-expecting leg). want true: anything else is NOT PROVEN
+// (set-up changed), saved for the leg's checks; want "record": created Inactive on purpose, recorded only.
+// REBIND M8: every pre-read is logged (row, time, verdict): create-test-records refuses the leg without a log entry
+// newer than the last push write.
+function logPreRead(row, verdict, check) {
+  const log = readRoundJson(P.PREREAD_LOG_FILE) ?? {};
+  log[row] = { at: new Date().toISOString(), verdict, check };
+  mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
+  writeFileSync(resolve(ROUNDS_DIR, P.PREREAD_LOG_FILE), JSON.stringify(log, null, 2));
+}
+function preReadRow(id, row, found, at) {
+  const got = String(found ?? "").trim().toLowerCase();
+  if (row.preRead.want === "chain") {
+    // FINAL M9 (W-CHAIN-T): RECORDED; found Inactive, any isActive verdict of the leg's checks is NOT PROVEN (saved), the leg still runs.
+    logPreRead(row.preRead.row, "RECORDED", row.preRead.check);
+    if (got !== "true") {
+      const saved = readRoundJson(P.PREREAD_FILE) ?? {};
+      saved[row.preRead.key] = P.preReadEntry({ push: row.preRead.check, row: row.preRead.row, source: "CentralReach isActive", legChecks: row.preRead.legChecks });
+      mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
+      writeFileSync(resolve(ROUNDS_DIR, P.PREREAD_FILE), JSON.stringify(saved, null, 2));
+    }
+    return report("SKIP", id, `RECORDED isActive "${got}" before ${row.preRead.row} (W-CHAIN-T: recorded, not judged${got !== "true" ? `; isActive rows of ${row.preRead.legChecks.join(", ")} are NOT PROVEN (set-up changed)` : ""})`, at);
+  }
+  if (row.preRead.want === "record") {
+    logPreRead(row.preRead.row, "RECORDED", row.preRead.check);
+    return report("SKIP", id, `RECORDED isActive "${got}" before ${row.preRead.row} (created Inactive on purpose; the HubSpot \`inactive\` pre-read decides)`, at);
+  }
+  if (got === "true") {
+    logPreRead(row.preRead.row, "PASS", row.preRead.check);
+    return report("PASS", id, `isActive "true" before ${row.preRead.row} (the leg may run)`, at);
+  }
+  logPreRead(row.preRead.row, "NOT PROVEN", row.preRead.check);
+  const saved = readRoundJson(P.PREREAD_FILE) ?? {};
+  saved[row.preRead.key] = P.preReadEntry({ push: row.preRead.check, row: row.preRead.row, source: "CentralReach isActive", legChecks: row.preRead.legChecks });
+  mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
+  writeFileSync(resolve(ROUNDS_DIR, P.PREREAD_FILE), JSON.stringify(saved, null, 2));
+  report("NOT PROVEN", id, `isActive "${got}" before ${row.preRead.row}: set-up changed; the isActive rows of ${row.preRead.legChecks.join(", ")} are NOT PROVEN (recorded)`, at);
+}
+async function checkRecord({ kind, hsId, externalId, crIdOverride, rows, unmapped, where, showKeys = false, decoys = [], activeDowngrade = null }) {
   const lookup = await crGet(`/contacts/${kind}/byExternalSystemId?ExternalSystemId=${encodeURIComponent(externalId)}`, `/contacts/${kind}/byExternalSystemId`);
   const lookedUpId = /^\d+$/.test(String(lookup?.contact?.contactId ?? "")) ? String(lookup.contact.contactId) : null;
   const crId = crIdOverride || lookedUpId;
@@ -448,6 +533,13 @@ async function checkRecord({ kind, hsId, externalId, crIdOverride, rows, unmappe
   if (metaAnswer === null && kind === "client") metaAnswer = await crGet(`/contacts/client/${crId}/metadata`, "/contacts/client/{id}/metadata");
   const held = readLabelIds(labelAnswer);
   const metadata = readMetadata(metaAnswer);
+  // PHASE C: the set's decoys (round file) never reach CentralReach; names only, no value printed.
+  if (decoys.length) {
+    const hits = decoyHits(root, metadata, decoys);
+    report(hits.length ? "FAIL" : metadata ? "PASS" : "SKIP", "decoys (guide exclusions)", hits.length
+      ? `decoy value of ${hits.join(", ")} found in CentralReach (value not printed)`
+      : `no decoy value (${decoys.map((d) => d.label).join(", ")}) in the ${kind} answer${metadata ? " or its metadata" : "; metadata answer not read"}`, at);
+  }
   let keys = showKeys || !metadata || !held;
   for (const [id, list] of Object.entries(rows)) {
     for (const row of Array.isArray(list) ? list : [list]) {
@@ -456,8 +548,14 @@ async function checkRecord({ kind, hsId, externalId, crIdOverride, rows, unmappe
       else if (row.type === "lookup") report(lookedUpId === crId ? "PASS" : "FAIL", id, `lookup by External System ID ${externalId}: expected "${crId}" actual "${lookedUpId ?? ""}"`, at);
       else if (row.type === "core") {
         const hit = findField(root, row.field);
-        if (!hit) { keys = true; report("SKIP", id, `${row.field}: no such key in the ${kind} answer (see the key names)`, at); }
-        else checkValue(id, row.field, row, hit.value, at);
+        if (!hit) { keys = true; report(row.field === "isActive" ? "NOT PROVEN" : "SKIP", id, `${row.field}: no such key in the ${kind} answer (see the key names)`, at); }
+        else if (row.preRead) preReadRow(id, row, hit.value, at);
+        else if (row.field === "isActive" && activeDowngrade) {
+          // FIX PASS M5: an Active-expecting row on an employee a pre-read (or HubSpot `inactive`) showed Inactive.
+          const got = String(hit.value ?? "");
+          const verdict = P.activeVerdict(normalize(got, row.kind) === normalize(row.want, row.kind), row.want, activeDowngrade);
+          report(verdict, id, `isActive: expected "${row.want}" actual "${got}"${verdict === "NOT PROVEN" ? `; ${activeDowngrade.reason}` : ""}`, at);
+        } else checkValue(id, row.field, row, hit.value, at);
       } else if (row.type === "meta") {
         if (!metadata) report("SKIP", id, `Meta ${row.fieldId}: metadata answer not read`, at);
         else checkValue(id, `Meta ${row.fieldId}`, row, metadata.get(row.fieldId), at);
@@ -497,6 +595,7 @@ async function e2eCheck(checkId) {
   const handmade = readRoundJson("handmade-e2e.json")?.ids ?? {};
   // Spec 5.2: case_status / staffing_status / active_cases_count as HubSpot holds them (saved by --e2e-status).
   const held = readRoundJson("e2e-hubspot-state.json") ?? {};
+  const preReads = readRoundJson(P.PREREAD_FILE) ?? {}; // FIX PASS M5
   const hubspotStateOf = (setId) => Object.fromEntries(Object.entries(held).filter(([k]) => k.startsWith(`${setId}.`)).map(([k, v]) => [k.split(".")[1], v]));
   console.log(`\nCheck ${checkId} (step ${check.step}). Read-only GETs.`);
   const failsBefore = counts.FAIL;
@@ -512,9 +611,17 @@ async function e2eCheck(checkId) {
       if (!hsId) { report("SKIP", where, `round-${set.round}.json has no ID yet`); continue; }
       touched.add(`hs:${hsId}`);
       const externalId = P.externalIdOf(r.set, r.record, hsId, check.step);
-      const rows = check.unmapped === "save" ? null : P.expected(r.set, r.record, check.step,
-        { roundFile, ids: roundFile.ids, resolved: logCtx.resolved, applied: logCtx.applied, hubspotState: hubspotStateOf(r.set) });
-      await checkRecord({ kind: KIND[r.record], hsId, externalId, rows, unmapped: unmappedFor(r), where });
+      // FIX PASS M5: a pre-read record is judged on CentralReach isActive only.
+      const rows = r.pre ? { [`${r.pre.row} pre-read`]: [{ ...P.isActiveRow(true), preRead: { ...r.pre, key: `${r.set}.${r.record}`, check: checkId } }] }
+        : check.unmapped === "save" ? null : P.expected(r.set, r.record, check.step,
+          { roundFile, ids: roundFile.ids, resolved: logCtx.resolved, applied: logCtx.applied, hubspotState: hubspotStateOf(r.set) });
+      // REBIND N1: a check that needs a case_status read back (LB13-COLD Cold, the CO-W U1 Warm) judges no label of a
+      // Case that HubSpot holds otherwise: NOT RUN (recorded), as the row says.
+      const csGate = P.caseStatusGate(check, r, held[`${r.set}.${r.record}`]);
+      if (csGate) { report("NOT RUN", csGate.row, csGate.text, where); continue; }
+      const activeDowngrade = P.activeDowngrade({ entry: preReads[`${r.set}.${r.record}`], hubspotInactive: held[`${r.set}.${r.record}`]?.inactive, checkId });
+      await checkRecord({ kind: KIND[r.record], hsId, externalId, rows, unmapped: unmappedFor(r), where,
+        decoys: decoyNeedles(set.round, roundFile.decoys)[r.record] ?? [], activeDowngrade });
       continue;
     }
     // Hand-made records: by their HubSpot ID (the External System ID of a create), expected absent or present.
@@ -536,14 +643,36 @@ async function e2eCheck(checkId) {
       const marker = String(findField(root, "lastName")?.value ?? "").includes(TEST_MARKER);
       report(crId && marker ? "PASS" : "FAIL", P.HANDMADE[key]?.row ?? key,
         `lookup by HubSpot ID: expected one test employee actual ${crId ? `cr:${crId}${marker ? "" : " (no Azure Test marker)"}` : "none"}`, `${where} hs:${hsId}`);
+      // REBIND M8: a hand-made pre-read record (U2-3b-T, LV-32a, PH-NY-B) is judged on CentralReach isActive only.
+      if (crId && marker && r.pre) {
+        const hit = findField(root, "isActive");
+        const id = `${r.pre.row} pre-read`;
+        if (!hit) report("NOT PROVEN", id, "isActive: no such key in the employee answer (unchecked: the leg must not run)", `${where} cr:${crId}`);
+        else preReadRow(id, { preRead: { ...r.pre, key: `HM.${key}`, check: checkId } }, hit.value, `${where} cr:${crId}`);
+        continue;
+      }
+      // PHASE C (matrix CAT-NONE): every hand-made record that reaches CentralReach, by a fresh label read.
+      if (crId && marker) {
+        const hmHeld = readLabelIds(await freshLabels(crId));
+        const hmRow = `${P.HANDMADE[key]?.row ?? key} CAT-NONE`;
+        if (!hmHeld) report("SKIP", hmRow, "labels answer not read", `${where} cr:${crId}`);
+        else checkLabels(hmRow, hmHeld, handmadeCatNoneRow(object), `${where} cr:${crId}`);
+      }
       // M5 blanks: CR keeps the primary email (kept = the record's original email; record first, Zeke 2026-11-25); Meta cleared.
       if (crId && marker && r.expect) {
         const row = P.HANDMADE[key]?.row ?? key;
+        const hmDowngrade = P.activeDowngrade({ entry: preReads[`HM.${key}`], hubspotInactive: held[`HM.${key}`]?.inactive, checkId });
         for (const [field, wanted] of Object.entries(r.expect.core ?? {})) {
           // 12/02 Zeke (Q-058): a BCBA's primary email comes from `ucaba_email_address`; a BT/RBT's from `email`.
           const want = wanted === "kept" ? P.handmadeProps(key)[object === "bcba" ? "ucaba_email_address" : "email"] ?? "" : wanted;
           const hit = findField(root, field);
-          if (!hit) report("SKIP", row, `${field}: no such key in the ${kind} answer`, `${where} cr:${crId}`);
+          // FIX PASS (review SHOULD-FIX 6): a missing isActive key is unchecked: NOT PROVEN, and a HARD GATE on it stops.
+          if (!hit) report(field === "isActive" ? "NOT PROVEN" : "SKIP", row, `${field}: no such key in the ${kind} answer${field === "isActive" ? " (unchecked: a HARD GATE on this row is a STOP)" : ""}`, `${where} cr:${crId}`);
+          else if (field === "isActive" && hmDowngrade) {
+            // FIX PASS M5 / REBIND: the hand-made Active-expecting legs (U2-3b-T, LV-32a, PH-NY-B) under a pre-read or HubSpot `inactive`.
+            const verdict = P.activeVerdict(normalize(hit.value, "ci") === normalize(want, "ci"), want, hmDowngrade);
+            report(verdict, row, `isActive: expected "${want}" actual "${hit.value}"${verdict === "NOT PROVEN" ? `; ${hmDowngrade.reason}` : ""}`, `${where} cr:${crId}`);
+          }
           else checkValue(row, field, { want, kind: "ci" }, hit.value, `${where} cr:${crId}`);
         }
         if (r.expect.meta) {
@@ -650,7 +779,7 @@ async function oneRecord(args, argValue) {
   touched.add(`hs:${hsId}`);
   await openSession();
   await checkRecord({ kind: KIND[record], hsId, externalId, crIdOverride, rows, unmapped,
-    where: `${set?.id ?? `R${round}`}/${record}`, showKeys: args.includes("--keys") });
+    where: `${set?.id ?? `R${round}`}/${record}`, showKeys: args.includes("--keys"), decoys: set ? decoyNeedles(set.round, roundFile.decoys)[record] ?? [] : [] });
 }
 
 export async function main(args = process.argv.slice(2)) {
