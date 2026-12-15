@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UCA Follow-up Questions 12/15</title>
+<meta name="claude:search" content="Follow-up questions from the 12/15 sandbox matrix update and run-sheet review of the HubSpot to CentralReach integration, grouped by entity: Shared, Case, BCBA and BT/RBT. Answered 12/15: each question shows the choices offered, Zeke's answer and its status (DECIDED or COMPLETE). A decision record.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: one reading column; a sticky entity bar; one card per question with choices as selectable rows. */
+:root{
+  --bg:#f4f6f7; --surface:#ffffff; --ink:#16232b; --muted:#5a6b75; --line:#d5dde2;
+  --accent:#0b6e7c; --accent-soft:#e0f1f3; --rec:#7a4b00; --rec-soft:#fbefd6;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --font-mono:"IBM Plex Mono",ui-monospace,Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+    --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#10181d; --surface:#18232a; --ink:#e6eef2; --muted:#9bb0bb; --line:#2c3b44;
+  --accent:#5cc4d2; --accent-soft:#143840; --rec:#f1c56c; --rec-soft:#3a2e12; color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:16px;line-height:1.5}
+.wrap{max-width:820px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:20px}
+h1{font-size:1.6rem;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:1.15rem;font-weight:600;margin:0}
+h3{font-size:1rem;font-weight:600;margin:0;text-wrap:balance}
+p{margin:0}
+.banner{background:var(--accent-soft);border:1px solid var(--accent);border-radius:8px;padding:8px 12px;color:var(--ink)}
+.ans{border:1px solid var(--accent);background:var(--accent-soft);border-radius:8px;padding:8px 12px;display:flex;flex-direction:column;gap:4px}
+.st{font-size:.72rem;font-weight:600;color:var(--surface);background:var(--accent);border-radius:4px;padding:1px 7px}
+.lede{color:var(--muted);max-width:65ch}
+code{font-family:var(--font-mono);font-size:.88em;background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+.nav{position:sticky;top:0;z-index:2;background:var(--bg);padding:10px 0;display:flex;flex-wrap:wrap;gap:8px;border-bottom:1px solid var(--line)}
+.nav a{color:var(--ink);text-decoration:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:.9rem;font-weight:500}
+.nav a:hover,.nav a:focus-visible{border-color:var(--accent);color:var(--accent);outline:none}
+.nav .count{font-variant-numeric:tabular-nums;color:var(--muted);margin-left:4px}
+section{display:flex;flex-direction:column;gap:12px;scroll-margin-top:64px}
+.sec-head{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;border-bottom:2px solid var(--ink);padding-bottom:6px}
+.sec-head span{color:var(--muted);font-size:.9rem}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.card-top{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.qid{font-family:var(--font-mono);font-weight:500;color:var(--accent);font-size:.95rem}
+.rows{font-size:.82rem;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 9px}
+.ctx{color:var(--muted);max-width:68ch}
+.choices{display:flex;flex-direction:column;gap:6px;border:0;padding:0;margin:0}
+.choices legend{font-size:.8rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:0;margin-bottom:6px}
+.choice{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:8px;padding:8px 10px;cursor:pointer}
+.choice:hover{border-color:var(--accent)}
+.choice input{margin-top:4px;accent-color:var(--accent)}
+.choice:has(input:checked){border-color:var(--accent);background:var(--accent-soft)}
+.choice:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+.free{display:flex;flex-direction:column;gap:4px;font-size:.88rem;color:var(--muted)}
+.free textarea{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;min-height:3.4em;width:100%;resize:vertical}
+.free textarea:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.tag{font-size:.72rem;font-weight:600;color:var(--rec);background:var(--rec-soft);border-radius:4px;padding:1px 6px;margin-left:6px;white-space:nowrap}
+.meta{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;font-size:.92rem}
+.meta dt{color:var(--muted)}
+.meta dd{margin:0}
+.note{border-left:3px solid var(--line);padding:2px 0 2px 12px;color:var(--muted);font-size:.93rem}
+ul{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.answers{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px;display:flex;flex-direction:column;gap:10px}
+.out{font-family:var(--font-mono);font-size:.9rem;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;overflow-wrap:anywhere;min-height:2.6em}
+.btns{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+button{font:inherit;font-weight:500;border-radius:8px;padding:7px 14px;cursor:pointer;border:1px solid var(--accent);background:var(--accent);color:var(--surface)}
+button.ghost{background:transparent;color:var(--accent)}
+button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#copied{color:var(--muted);font-size:.9rem}
+@media (max-width:480px){.meta{grid-template-columns:1fr}.meta dt{margin-top:4px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <h1>Follow-up questions, 15 December 2026, matrix and run sheet</h1>
+    <p class="banner" role="status"><strong>Answered 12/15</strong> All 15 questions are answered by Zeke: 11 DECIDED, 4 COMPLETE. Nothing is left to answer on this page.</p>
+    <p class="lede">Fifteen questions came out of today's matrix builders and reviewers: seven Shared (run plan, Docs, sandbox flows, the trigger setting and the production gate), three Case, three BCBA and two BT/RBT. All are now answered; each card shows Zeke's answer and its status. Nothing is built or run from this page.</p>
+  </header>
+  <nav class="nav" id="nav" aria-label="Entities"></nav>
+  <main id="main" style="display:flex;flex-direction:column;gap:28px"></main>
+  <section id="answered"><div class="sec-head"><h2>Answered earlier</h2><span>closed before 12/15; these do not block the run</span></div><div class="card"><dl class="meta" id="answered-list"></dl></div></section>
+</div>
+<script>
+const ENTITIES = [
+  {id:"shared", name:"Shared", sub:"Run plan, Docs and sandbox flows for every entity"},
+  {id:"case", name:"Case", sub:"CentralReach client labels and fields"},
+  {id:"bcba", name:"BCBA", sub:"CentralReach employee labels and values"},
+  {id:"btrbt", name:"BT/RBT", sub:"CentralReach employee labels and values"}
+];
+const OWN="My own answer (write it below).";
+const Q = [
+ {e:"shared",id:"S1",title:"Run scope and day plan",rows:"Shared · run sheet, about 148 stage updates",
+  ctx:"The full run sheet now has about 148 stage updates. With the 5-minute wait and the recheck every 5 minutes up to 20, that is about 18 to 22 hours (2 to 3 days). The scripts stop all writes after midnight New York unless you record a continuation ruling in e2e-run.json. An employee's Send to Onboarding / Credentialing must land on that record's creation day.",
+  choices:[["a","Run the simplified two rounds first in one day: Round 1 creates in NY, CO and NJ; Round 2 updates on the same records; plus each entity's behaviour checks. The rest of the run sheet is a second pass."],["b","Run the full run sheet over 2 to 3 days, with a continuation ruling per day."],["c",OWN]],rec:"a",
+  why:"One day fits inside the midnight stop and keeps every create on its own creation day. The second pass then needs no ruling for the creates.",
+  change:"a: the tester runs only the Round 1 and Round 2 records and steps plus the behaviour checks today; the run ledger shows the second-pass rows as not yet run. b: you record a continuation ruling in e2e-run.json at the start of each day; the ledger shows all rows over the 2 to 3 days."},
+ {e:"shared",id:"S2",title:"Put the create gate into the Docs",rows:"Shared · BUILD-PLAN decision 78, Requirements Doc 12/11",
+  ctx:"The create gate is decided. Case: record gate (sandbox_test_field = true) plus enter_in_central_reach = Yes. BCBA and BT/RBT: record gate plus send_to_onboarding = true. centralreach_creates_only is no longer read; the code logs one warning if the old Azure setting is still there. The update gate is unchanged: record gate plus centralreach_updates_only. In production, with no record gate, creates are refused with reason create_gate_not_configured. The Requirements Doc (12/11) still says creates are triggered by the centralreach_creates_only box, and there is no 12/15 note in either Doc.",
+  choices:[["a","Update the requirement text in the Requirements Doc and add a 12/15 entry to the Changelog Doc."],["b","Leave the Docs as they are."]],rec:"a",
+  why:"The Docs are the guide the run is judged against. Text that disagrees with the code makes a correct create look like a failure.",
+  change:"a: a worker edits the two Docs on your word (text change in the Requirements Doc, append-only 12/15 entry in the Changelog Doc). b: the create rows stay judged against the 12/11 text and the matrix notes the conflict."},
+ {e:"shared",id:"S3",title:"Sandbox create flows still need send_to_credentialing",rows:"Shared · sandbox flows 1928012921 and 1936137336",
+  ctx:"The sandbox create workflows (1928012921, 1936137336) still tick centralreach_creates_only and still need send_to_credentialing. The code no longer reads the box, but the promote lists depend on that tick. Every test create therefore writes both properties, and the run cannot show that send_to_onboarding alone creates.",
+  choices:[["a","Change the flows to trigger on send_to_onboarding and keep the tick only where the promote lists need it. This is a sandbox HubSpot write and needs your OK."],["b","Leave them. The \"onboarding alone creates\" row is NOT PROVEN end to end."]],rec:"a",
+  why:"It is the only way the run can prove the 12/15 create gate end to end without breaking the promote lists.",
+  change:"a: after your OK, a worker changes the two flows in the sandbox portal and reads them back before the run starts. b: the row \"send_to_onboarding alone creates\" is NOT PROVEN end to end in the ledger."},
+ {e:"shared",id:"S4",title:"Workbook link gid 1933796190",rows:"Shared · metadata workbook",
+  ctx:"The workbook is an .xlsx in Drive, so the tab behind gid 1933796190 cannot be resolved. The builders used the named sheets: Client Metadata Flow, Client Dashboard Labels, BCBAs Metadata Flow, BCBA Dashboard Labels, BT.RBT Metadata Flow and BT Dashboard Labels.",
+  choices:[["a","Those six sheets are the right ones."],["b","The link points to another tab (name it in the box below)."]],rec:"a",
+  why:"The workbook decides the label mapping, and these are the sheets the mapping tables were built from.",
+  change:"a: nothing changes. b: a worker reads the named tab and the affected matrix tables are re-checked against it."},
+ {e:"shared",id:"S5",title:"Trigger property: constant or Azure setting?",rows:"Shared · EMPLOYEE_CREATE_SIGNAL_PROPERTY (send_to_onboarding)",
+  ctx:"EMPLOYEE_CREATE_SIGNAL_PROPERTY (send_to_onboarding) is a constant in the code. On 12/11 you wrote, \"The code shouldn't be hardcoding the trigger\".",
+  choices:[["a","Make it an Azure setting with send_to_onboarding as the default."],["b","Keep it as a constant in the code."]],rec:"a",
+  why:"It matches your 12/11 instruction, and the default keeps today's behaviour when the setting is absent.",
+  change:"a: a small code change in src/lib/config.mjs and src/constants/hubspot.mjs, local.settings.example.json gains the setting, and a test shows the default and an override. The sandbox app needs no new setting unless you want a different property. b: nothing changes; the Doc says the trigger is fixed in code."},
+ {e:"shared",id:"S6a",title:"Production gate re-review: Q-004 and its segments",rows:"Shared · Q-004 \"Entered in CentralReach = Yes on each entity\"",
+  ctx:"Q-004, \"Entered in CentralReach = Yes on each entity\", and its production segments were written before the create gate was decided. The ledger lists the \"updates only\" segment and the existing production records as cutover items (SH-07, R08, CUT-SEG). The create gate now reads enter_in_central_reach = Yes for Case and send_to_onboarding for BCBA and BT/RBT.",
+  choices:[["a","Re-read Q-004 and its segments against the new gates (read-only production reads) and list what no longer matches."],["b","Leave Q-004 and the segments as written."],["c",OWN]],rec:"a",
+  why:"A segment or wording that still assumes the old box could let the wrong records through, or none, at cutover.",
+  change:"a: a worker reads the production segments and Q-004 wording and returns a match / no-match list per entity; nothing is changed in production. b: the cutover list keeps Q-004 as written."},
+ {e:"shared",id:"S6b",title:"Production gate re-review: refuse centralreach_creates_only as the record gate?",rows:"Shared · production create gate",
+  ctx:"In production, with no record gate, creates are refused with reason create_gate_not_configured. The old creates box is no longer read by the code. The question is whether production should also refuse that box if someone configures it as the record gate.",
+  choices:[["a","Yes: production accepts only the production record gate property, and centralreach_creates_only is refused as a record gate."],["b","No: leave the setting open and rely on the create_gate_not_configured refusal."],["c",OWN]],rec:"a",
+  why:"The box is a promote-list tick now. Using it as a gate in production would let a list tick start creates.",
+  change:"a: a small code check and test in src/lib/syncEligibility.mjs and the cutover list gets one line. b: nothing changes; the cutover list notes the setting is not checked."},
+ {e:"case",id:"C1",title:"Auth Period with one date blank",rows:"Case · Auth Period start and end",
+  ctx:"When only one of the two Auth Period dates is filled, the code sends the filled date alone. The Doc is silent on this case.",
+  choices:[["a","Keep as built: send the filled date alone."],["b","Send neither until both dates are filled."]],rec:"a",
+  why:"Sending what is known keeps CentralReach current, and the Doc gives no reason to hold it back.",
+  change:"a: the rule is written into the matrix as built and tested with one date filled. b: the code changes to send both or neither, and the matrix row and tests change with it."},
+ {e:"case",id:"C2",title:"Insurance = Other with a blank summary",rows:"Case · insurance mapping",
+  ctx:"When Insurance is Other and the summary field is blank, the code sends \"Other\". The Doc is silent and no run leg tests it.",
+  choices:[["a","Keep as built: send \"Other\"."],["b","A different rule (write it below)."]],rec:"a",
+  why:"The value is still true and the Doc asks for nothing else.",
+  change:"a: the rule is recorded as built, proven by unit tests only, and no run leg is added. b: the code and tests change to your rule, and a run leg is added if you want it proven live."},
+ {e:"case",id:"C3",title:"Ten Case stages with no workbook label",rows:"Case · Q-064 question 3",
+  ctx:"Your 12/11 rule for the ten stages with no workbook label is built. Q-064 question 3 is still open with United Care.",
+  choices:[["a","Test as built."],["b","Wait for United Care."]],rec:"a",
+  why:"The rule is yours and is built; a later United Care answer can change it without blocking the run.",
+  change:"a: the ten stages are walked as built; if United Care answers differently, the affected rows are re-run. b: the ten stage rows stay out of the run until the answer arrives."},
+ {e:"bcba",id:"B1",title:"BCBA update flow has no inactive or email trigger",rows:"BCBA · sandbox flow 1929929369",
+  ctx:"The sandbox BCBA update flow 1929929369 has no inactive trigger and no email trigger, so those changes do not reach the integration through the flow.",
+  choices:[["a","Add both triggers before the run. This is a sandbox write and needs your OK."],["b","Leave the flow and mark those rows NOT PROVEN."]],rec:"a",
+  why:"Without the triggers, an inactive or email change on a test BCBA never leaves HubSpot, so the rows cannot pass.",
+  change:"a: after your OK, a worker adds both triggers and reads the flow back before the run. b: the inactive and email rows for BCBA are NOT PROVEN in the ledger."},
+ {e:"bcba",id:"B2",title:"Stage-driven Make Inactive flow is in no Doc cell",rows:"BCBA · sandbox flow 1925691739",
+  ctx:"The stage-driven Make Inactive flow 1925691739 is in the code and in matrix rows, but no cell in the Requirements Doc records it.",
+  choices:[["a","Add the rule to the Requirements Doc and add a Changelog entry."],["b","Leave the Docs as they are."]],rec:"a",
+  why:"A rule that is built and tested but not written down cannot be judged against the guide.",
+  change:"a: a worker edits the two Docs on your word. b: the matrix rows keep the rule with a note that no Doc cell names it."},
+ {e:"bcba",id:"B3",title:"Round 1 W-set BCBA Contacts are created empty",rows:"BCBA · NY-W, CO-W, NJ-W Contacts",
+  ctx:"The Round 1 W-set BCBA Contacts (NY-W, CO-W, NJ-W) are created empty, so only NJ-B proves address and phone on create.",
+  choices:[["a","Fill those Contacts before the create trigger so each state proves address and phone."],["b","Keep NJ-B as the only proof."]],rec:"a",
+  why:"Address and phone are mapped for every state; one state proving them leaves NY and CO untested on create.",
+  change:"a: three create steps gain a Contact fill step before Send to Onboarding / Credentialing, and the matrix rows name each state. b: address and phone on create are proven for NJ only."},
+ {e:"btrbt",id:"T1",title:"BT/RBT refresh flow has no inactive trigger",rows:"BT/RBT · sandbox flow 1931820080, matrix FLOW-T",
+  ctx:"The sandbox BT/RBT refresh flow 1931820080 has no inactive trigger. Matrix row FLOW-T expects one.",
+  choices:[["a","Add the inactive trigger before the run. This is a sandbox write and needs your OK."],["b","Leave the flow and mark the row NOT PROVEN."]],rec:"a",
+  why:"FLOW-T cannot pass without the trigger, and the BCBA flow gets the same fix under B1.",
+  change:"a: after your OK, a worker adds the trigger and reads the flow back before the run. b: FLOW-T is NOT PROVEN in the ledger."},
+ {e:"btrbt",id:"T2",title:"Run sheet R7-T9 and the plan disagree on states",rows:"BT/RBT · run sheet step R7-T9, e2e-plan",
+  ctx:"Run sheet step R7-T9 says \"Colorado;New York\", but e2e-plan writes \"Colorado;New Jersey\".",
+  choices:[["a","The plan is right: fix the run sheet text."],["b","The run sheet is right: fix the plan."]],rec:"a",
+  why:"The plan is what the script writes, and the sandbox script tests are green against it. Changing the run sheet text is the smaller change.",
+  change:"a: one line in the run sheet changes from New York to New Jersey. b: the plan and its test change to New York, and the script tests are re-run."}
+];
+const ANSWERED = [
+  ["Q-070","Long-term External System ID, with Danny. Does not block the run."],
+  ["Q-025","One Workday ID on two records. Does not block the run."],
+  ["Run limits","Sandbox only. No test on an existing CentralReach record; every test record is brand new."]
+];
+const ANS = {
+ "S1": {
+  "st": "DECIDED",
+  "pick": "a",
+  "words": "We will be doing the end-to-end test in one day. This should be done within the next few hours.",
+  "cons": "A one-day run of the two rounds (Round 1 creates in NY, CO, NJ; Round 2 updates on the same records) plus the behaviour checks."
+ },
+ "S2": {
+  "st": "DECIDED",
+  "pick": "a",
+  "words": "a",
+  "cons": "Update the Requirements Doc and add a 12/15 Changelog entry."
+ },
+ "S3": {
+  "st": "COMPLETE",
+  "pick": "",
+  "words": "Do not recheck the workflows. They are set and ready to go.",
+  "cons": "Closed as COMPLETE (Zeke 12/15, workflows set); also covered by S6b."
+ },
+ "S4": {
+  "st": "DECIDED",
+  "pick": "a",
+  "words": "a",
+  "cons": "The six named sheets are the right ones."
+ },
+ "S5": {
+  "st": "DECIDED",
+  "pick": "",
+  "words": "Why would this be needed?",
+  "cons": "No change: send_to_onboarding stays a code constant. A setting would only let the trigger change without a code deploy, and the workflows already decide when the trigger is set."
+ },
+ "S6a": {
+  "st": "COMPLETE",
+  "pick": "",
+  "words": "The segments and workflows have been updated. Mark this complete.",
+  "cons": "Complete."
+ },
+ "S6b": {
+  "st": "DECIDED",
+  "pick": "",
+  "words": "We're not using this field - centralreach_creates_only. The triggers for each entity are set up in the workflows and that will handle the create.",
+  "cons": "centralreach_creates_only is not used; each entity's workflow trigger handles the create."
+ },
+ "C1": {
+  "st": "DECIDED",
+  "pick": "a",
+  "words": "a",
+  "cons": "Keep as built: send the filled date alone."
+ },
+ "C2": {
+  "st": "DECIDED",
+  "pick": "a",
+  "words": "a",
+  "cons": "Keep as built: send \"Other\"."
+ },
+ "C3": {
+  "st": "DECIDED",
+  "pick": "a",
+  "words": "a",
+  "cons": "Test the ten stages as built."
+ },
+ "B1": {
+  "st": "COMPLETE",
+  "pick": "",
+  "words": "The workflows are set up to capture any change on the object. Mark this complete.",
+  "cons": "Complete."
+ },
+ "B2": {
+  "st": "DECIDED",
+  "pick": "a",
+  "words": "a",
+  "cons": "Add the stage-driven Make Inactive rule (flow 1925691739) to the Requirements Doc, plus a 12/15 Changelog entry."
+ },
+ "B3": {
+  "st": "DECIDED",
+  "pick": "",
+  "words": "There's a workflow mapping the BCBA fields to the contacts, so we just need to ensure the first name, last name, and phone number.",
+  "cons": "The Round 1 BCBA creates must carry first name, last name and phone. The next chat applies this to the run."
+ },
+ "T1": {
+  "st": "COMPLETE",
+  "pick": "",
+  "words": "Mark this complete - this is set.",
+  "cons": "Complete."
+ },
+ "T2": {
+  "st": "DECIDED",
+  "pick": "",
+  "words": "We are testing New York, Colorado, and New Jersey",
+  "cons": "Test NY, CO and NJ. The plan's value stands, and the next chat fixes the run sheet text."
+ }
+};
+const SARA = {case:[],bcba:[],btrbt:[],shared:[]};
+const NOTES = {
+  shared:"S1 to S6b. The create gate itself is decided (see S2); these questions are about the run plan, the Docs, the sandbox flows, the trigger setting and the production gate.",
+  case:"C1 to C3. Each one is already built; the question is whether the built rule is the one you want.",
+  bcba:"B1 to B3. B1 needs a sandbox write.",
+  btrbt:"T1 and T2. T1 needs a sandbox write."
+};
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function card(q){
+  const a=ANS[q.id];
+  const ch=q.choices.map(([k,t])=>`<div class="choice" style="cursor:default${a.pick===k?";border-color:var(--accent);background:var(--accent-soft)":""}"><span><strong>${esc(k)}</strong> &nbsp;${esc(t)}${a.pick===k?'<span class="tag">Answered</span>':""}</span></div>`).join("");
+  const note=`<div class="ans"><div><span class="st">${esc(a.st)}</span> &nbsp;Answered 12/15 by Zeke${a.pick?`, choice <strong>${esc(a.pick)}</strong>`:""}</div><p>Zeke: &ldquo;${esc(a.words)}&rdquo;</p><p>${esc(a.cons)}</p></div>`;
+  return `<article class="card" id="${q.id.toLowerCase()}"><div class="card-top"><span class="qid">${q.id}</span><h3>${esc(q.title)}</h3><span class="rows">${esc(q.rows)}</span></div>
+  <p class="ctx">${esc(q.ctx)}</p>
+  ${note}<fieldset class="choices"><legend>Choices offered</legend>${ch}</fieldset>
+  <dl class="meta"><dt>Why</dt><dd>${esc(q.why)}</dd><dt>What follows</dt><dd>${esc(q.change)}</dd></dl></article>`;
+}
+function render(){
+  document.getElementById("nav").innerHTML=ENTITIES.map(e=>`<a href="#${e.id}">${e.name}<span class="count">${Q.filter(q=>q.e===e.id).length}</span></a>`).join("");
+  document.getElementById("main").innerHTML=ENTITIES.map(e=>{
+    const qs=Q.filter(q=>q.e===e.id);
+    const sara=SARA[e.id]||[];
+    return `<section id="${e.id}"><div class="sec-head"><h2>${e.name}</h2><span>${esc(e.sub)} · ${qs.length} question${qs.length===1?"":"s"}</span></div>
+    ${NOTES[e.id]?`<p class="note">${esc(NOTES[e.id])}</p>`:""}
+    ${qs.map(card).join("")}
+    
+    ${sara.length?`<div class="card"><h3>For Sara, through Danny (no decision needed from you)</h3><ul>${sara.map(s=>`<li>${esc(s)}</li>`).join("")}</ul></div>`:""}</section>`;
+  }).join("");
+}
+document.getElementById("answered-list").innerHTML=ANSWERED.map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+render();
+</script>
+</body>
+</html>

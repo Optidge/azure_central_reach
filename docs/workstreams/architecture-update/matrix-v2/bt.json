@@ -1,0 +1,1800 @@
+{
+  "entity": "bt",
+  "builtAt": "2026-12-15T17:36:36+00:00",
+  "sources": {
+    "requirementsDoc": {
+      "id": "1RP699j5inW4RRyMAVYIxfrvMQClTllQkjeyw8NJhSoE",
+      "tabsRead": [
+        "t.4sus95hf6wb7 BT/RBT Requirements (full)",
+        "t.0 Start here and shared rules (employee rows, Requirement 1-2, base labels)",
+        "t.ijmtzmurm1km Open questions (full; reached 'End of requirements.')"
+      ],
+      "rule": "Newest dated note in a cell wins"
+    },
+    "changelog": {
+      "id": "1Heyq0Ec1_41duJF5qMbeoDJle45vlaudSEU4VyOzeNY",
+      "tab": "t.ovahx3vm3pat",
+      "newestEntry": "12/14 D-2026-12-14-01 (BCBA only; BT/RBT unchanged)",
+      "usedEntries": [
+        "D-2026-12-09-06",
+        "D-2026-12-09-16",
+        "D-2026-12-09-18",
+        "D-2026-12-11-04",
+        "D-2026-12-11-05",
+        "D-2026-12-11-06",
+        "D-2026-12-11-08",
+        "D-2026-12-11-09",
+        "D-2026-12-11-10",
+        "D-2026-12-11-11"
+      ]
+    },
+    "workbook": {
+      "id": "19z3vue0JSkE0QlBO34_83EirCok4q65i",
+      "sheetsUsed": [
+        "BT.RBT Metadata Flow (rows 1-9)",
+        "BT Dashboard Labels (rows 1-14, col E and M explanations)"
+      ],
+      "access": "Read via the Google Drive connector (download of the .xlsx); the Sheets connector refuses Office files",
+      "gid1933796190": "Not a BT/RBT question (dropped at review): the workbook is an .xlsx and holds no Google gids; both BT sheets were read in full",
+      "rowIdConvention": "T-R<n> = BT Dashboard Labels sheet row n (as in requirements-ledger-2026-12-11.md)"
+    },
+    "matrix": [
+      "docs/workstreams/architecture-update/sandbox-test-matrix.md (BT/RBT -> CR employee, Contact mirrors, rows added 2026-12-14 BT/RBT)",
+      "docs/workstreams/architecture-update/uca-sandbox-matrix.html (data-ent=bt rows, grep only)",
+      "docs/workstreams/architecture-update/requirements-ledger-2026-12-11.md (R-IDs, T-R IDs)"
+    ],
+    "runSheet": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md section 4 and Revision 8",
+    "plan": "scripts/sandbox/e2e-plan.mjs (createValues / U1 / employeeContactLeg1 evaluated for NYW, COW, NJW, NJB; edits E4-MCT1, E7-MCT2, E4-WD, E12-NJWD)",
+    "code": [
+      "src/mappings/employees/employeeProperties.mjs",
+      "src/mappings/employees/buildEmployeePayload.mjs",
+      "src/constants/hubspot.mjs",
+      "src/constants/centralReach.mjs",
+      "src/lib/syncEligibility.mjs",
+      "src/lib/fieldFormats.mjs",
+      "src/lib/centralReachClient.mjs (ContactForm)"
+    ],
+    "buildPlan": "docs/workstreams/architecture-update/BUILD-PLAN.md decisions 52, 76, 78 (the gates; decision 78 = Zeke 2026-12-15 create gate)",
+    "sandboxReads": "HubSpot sandbox 52311591, read-only GET 2026-12-15: BT/RBT property names and labels; flows 1927972219 (create webhook), 1936103012 (creates box), 1935391616 (promote), 1931820080 (refresh), 1925715567 (Make Inactive), 1925710999 (Make Active After Inactive)"
+  },
+  "rounds": {
+    "round1": "Creates of brand-new records, one set per state: NY-W (round 13), CO-W (round 11), NJ-W (round 6). Each set pushes BT/RBT 1 (a BT) and BT/RBT 2 (an RBT); NJ also creates NJ-B BT/RBT 1 (a BT, round 3, webhook create at E5.3 a, no Round 2 update). Every record is created with email and fields on the record, sandbox_test_field = true and workday_id blank; the HubSpot workflow makes the Contact. The create trigger pair (send_to_onboarding = true and send_to_credentialing = Yes) is in the create body of every record except NY-W BT/RBT 2 (written at E3.1b, push E3-ENTER-W part 2, after the NY-W smoke is judged) and NJ-B BT/RBT 1 (written at E5.3 a, push E5-BACKUP).",
+    "round2": "Updates on the same W-set records: the U1 push (E4.4: names + ' U1', home_apt, location to the next state, type flipped, work address, email _u1, next-day date of birth), Contact edits on each BT/RBT 1 Contact (MC-T legs 1-3), Workday IDs by update (E4.5, E12.4), and the later rule legs named in the checks table. Label rows give the label set after the U1 push (E4.4); the later label legs (E7.1 a CO-20 / NJ-7, E7.1 c BR12, E12.2 X06-2 and TL3) are in checks TK-10 and TK-16. Every update leg needs centralreach_updates_only = true, ticked by the promote workflow (TK-19).",
+    "recordsPerState": "Two per state: BT/RBT 1 = BT, BT/RBT 2 = RBT; both kept. Hand-made records (DOB-T, R20-T, Q8-4b-T, X04-3, U2-3b-T, LV-32a/b, LV-31-T, INS-C2-T, SDI-*) serve the checks table only."
+  },
+  "tables": [
+    {
+      "id": "bt-fields",
+      "title": "BT/RBT field requirements",
+      "kind": "fields",
+      "rows": [
+        {
+          "id": "TF-01",
+          "reqIds": [
+            "T2",
+            "BR2",
+            "R10",
+            "R11",
+            "R92"
+          ],
+          "requirement": "External System ID is the HubSpot record ID at create and never changes",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "hs_object_id",
+            "label": "Record ID"
+          },
+          "centralreach": {
+            "field": "ExternalSystemId",
+            "where": "Employee core field, sent on POST /contacts/employee only"
+          },
+          "rule": "A create always sends hs_object_id as ExternalSystemId, whether workday_id is blank or filled. An update never sets or changes it (CentralReach answers 400 to any change; live tests 11/16 and 12/11). The HubSpot property external_system_id is neither read nor written. Q-070 (long-term value) is open with Danny and is decided before the production cut-over; the sandbox runs with the record ID (Zeke 12/09).",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), External System ID row, 12/11 note: 'The External System ID sent at create is permanent'",
+          "round1": {
+            "NY": "BT/RBT 1 (BT) and BT/RBT 2 (RBT): ExternalSystemId = that record's HubSpot record ID; BT/RBT 1 holds the external_system_id decoy (set by --decoys at E2.1): ignored",
+            "CO": "BT/RBT 1 (BT) and BT/RBT 2 (RBT): ExternalSystemId = that record's HubSpot record ID; BT/RBT 1 holds the external_system_id decoy (set by --decoys at E2.1): ignored",
+            "NJ": "BT/RBT 1 (BT) and BT/RBT 2 (RBT): ExternalSystemId = that record's HubSpot record ID; BT/RBT 1 holds the external_system_id decoy (set by --decoys at E2.1): ignored. NJ-B BT/RBT 1: its record ID (no decoy)"
+          },
+          "round2": {
+            "NY": "Unchanged on every update: still the record ID on both records; the external_system_id decoy on BT/RBT 1 is still ignored",
+            "CO": "Unchanged on every update: still the record ID on both records; the external_system_id decoy on BT/RBT 1 is still ignored",
+            "NJ": "Unchanged on every update: still the record ID on both records; the external_system_id decoy on BT/RBT 1 is still ignored; unchanged after the unlink and re-link of BT/RBT 1 at E12.3 (LV-10 a)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-02",
+          "reqIds": [
+            "R29",
+            "R30",
+            "R31",
+            "EID-T",
+            "LV-10",
+            "EID-2"
+          ],
+          "requirement": "CentralReach ContactId written back to employee_id (CR to HS)",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "employee_id",
+            "label": "Employee ID (from CR)"
+          },
+          "centralreach": {
+            "field": "ContactId (the employee id CentralReach returns on create)",
+            "where": "CR to HS writeback"
+          },
+          "rule": "After every successful create the integration writes the CentralReach ContactId into employee_id. On a later update it writes employee_id only when it is blank. It never overwrites a different value; it logs a warning with no values (that leg is unit-only: employeeIdWriteback.test.mjs).",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Employee ID and link row, 12/11 note: 'writes the CentralReach ContactId into the HubSpot property employee_id'",
+          "round1": {
+            "NY": "employee_id = the ContactId of the new CentralReach employee, on BT/RBT 1 (BT) and BT/RBT 2 (RBT); one write in the property history, by the integration",
+            "CO": "employee_id = the ContactId of the new CentralReach employee, on BT/RBT 1 (BT) and BT/RBT 2 (RBT); one write in the property history, by the integration",
+            "NJ": "employee_id = the ContactId of the new CentralReach employee, on BT/RBT 1 (BT) and BT/RBT 2 (RBT); one write in the property history, by the integration; also NJ-B BT/RBT 1 (webhook create at E5.3 a)"
+          },
+          "round2": {
+            "NY": "employee_id unchanged (no second write)",
+            "CO": "employee_id unchanged (no second write)",
+            "NJ": "BT/RBT 1 (BT): at E12.3 (push E12-UNLINK, LV-10 a) the script clears employee_id and central_reach_link_to_rt_rbt; the integration finds the employee through the saved link (no create POST; 12/15: linked only in Cosmos, so in the sandbox the record gate alone lets it through, and production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685) and writes the same ContactId back because employee_id is blank: a second write in the history, by the integration. BT/RBT 2 (RBT): unchanged (one write only, read at E14)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-03",
+          "reqIds": [
+            "R33",
+            "LV-10"
+          ],
+          "requirement": "CentralReach record link written back (CR to HS)",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "central_reach_link_to_rt_rbt",
+            "label": "Central Reach Record Link"
+          },
+          "centralreach": {
+            "field": "CentralReach employee link",
+            "where": "CR to HS writeback"
+          },
+          "rule": "On the integration's write list for the BT/RBT (with employee_id and the six sync properties). Only the integration fills it.",
+          "source": "Open questions tab, 'For you to confirm' item 3: 'BT/RBT: employee_id, central_reach_link_to_rt_rbt'",
+          "round1": {
+            "NY": "Filled with https://members.centralreach.com/#contacts/details/?id=<ContactId> on BT/RBT 1 (BT) and BT/RBT 2 (RBT)",
+            "CO": "Filled with https://members.centralreach.com/#contacts/details/?id=<ContactId> on BT/RBT 1 (BT) and BT/RBT 2 (RBT)",
+            "NJ": "Filled with https://members.centralreach.com/#contacts/details/?id=<ContactId> on BT/RBT 1 (BT) and BT/RBT 2 (RBT) and on NJ-B BT/RBT 1"
+          },
+          "round2": {
+            "NY": "Unchanged",
+            "CO": "Unchanged",
+            "NJ": "BT/RBT 1 (BT): cleared by the script at E12.3 (LV-10 a), then written back by the integration with the same link. BT/RBT 2 (RBT): unchanged (12/15: sandbox record gate alone; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-04",
+          "reqIds": [
+            "T8",
+            "R43"
+          ],
+          "requirement": "HubSpot record link stored in CentralReach",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "hs_object_id",
+            "label": "Record ID (sent as the record URL)"
+          },
+          "centralreach": {
+            "field": "HubSpot Link to Record (metadata 138703)",
+            "where": "Employee metadata"
+          },
+          "rule": "The URL of the HubSpot BT/RBT record is sent to employee metadata field 138703.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), HubSpot record ID row, 11/16: 'stored in CR only inside the HubSpot Link to Record metadata field (138703)'",
+          "round1": {
+            "NY": "138703 = the URL of each BT/RBT record (BT/RBT 1 (BT), BT/RBT 2 (RBT))",
+            "CO": "138703 = the URL of each BT/RBT record (BT/RBT 1 (BT), BT/RBT 2 (RBT))",
+            "NJ": "138703 = the URL of each BT/RBT record (BT/RBT 1 (BT), BT/RBT 2 (RBT)); also NJ-B BT/RBT 1"
+          },
+          "round2": {
+            "NY": "Unchanged",
+            "CO": "Unchanged",
+            "NJ": "Unchanged"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-05",
+          "reqIds": [
+            "T2",
+            "R12",
+            "R13"
+          ],
+          "requirement": "Legal first name",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "first_name",
+            "label": "First Name"
+          },
+          "centralreach": {
+            "field": "FirstName",
+            "where": "Employee core field"
+          },
+          "rule": "Sent from first_name (bt_name is not read). Required: a blank first name ends as error with no CentralReach write (update legs on NJ-W, Round 2). The hand-made create records X04-3a / X04-3b miss the email and the last name (TK-13); no live create runs with a blank first name: it is the same required-field check as the last name (src/mappings/employees/validateEmployeePayload.mjs), NOT PROVEN end-to-end on a create.",
+          "source": "Start here and shared rules (t.0), Employee FirstName row: 'Guide source: first_name'; BT/RBT tab (t.4sus95hf6wb7) Legal Name row",
+          "round1": {
+            "NY": "'Jane' on BT/RBT 1 (BT), 'Jill' on BT/RBT 2 (RBT)",
+            "CO": "'Jane' on BT/RBT 1 (BT), 'Jill' on BT/RBT 2 (RBT)",
+            "NJ": "'Jane' on BT/RBT 1 (BT), 'Jill' on BT/RBT 2 (RBT); NJ-B BT/RBT 1 'Jane'"
+          },
+          "round2": {
+            "NY": "'Jane U1' / 'Jill U1'",
+            "CO": "'Jane U1' / 'Jill U1'",
+            "NJ": "'Jane U1' / 'Jill U1'. Then BT/RBT 1: first_name blanked at E8.1 (LV-42): the daily sweep run ends error, no CentralReach write; restored 'Jane U1' at E9.3. BT/RBT 2: first_name blanked at E11.2 (X04-3 update leg): error, no CentralReach write; restored 'Jill U1'"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-06",
+          "reqIds": [
+            "T2",
+            "R12",
+            "R13"
+          ],
+          "requirement": "Legal last name",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "last_name",
+            "label": "Last Name"
+          },
+          "centralreach": {
+            "field": "LastName",
+            "where": "Employee core field"
+          },
+          "rule": "Sent from last_name. Required on create, as first name.",
+          "source": "Start here and shared rules (t.0), Employee LastName row: 'Guide source: last_name'",
+          "round1": {
+            "NY": "Test last name ending 'Azure Test R13' (both records)",
+            "CO": "Test last name ending 'Azure Test R11' (both records)",
+            "NJ": "Test last name ending 'Azure Test R6' (both records); NJ-B BT/RBT 1 'Azure Test R3'"
+          },
+          "round2": {
+            "NY": "The create value + ' U1'",
+            "CO": "The create value + ' U1'",
+            "NJ": "The create value + ' U1'"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-07",
+          "reqIds": [
+            "T2",
+            "R18",
+            "R19",
+            "R20",
+            "R21",
+            "R22",
+            "R23",
+            "U2-5"
+          ],
+          "requirement": "Date of birth (real date, no placeholder)",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "date_of_birth",
+            "label": "Date of Birth (text; writable on the sandbox record, a Contact sync in production)"
+          },
+          "centralreach": {
+            "field": "DateOfBirth (YYYY-MM-DD)",
+            "where": "Employee core field"
+          },
+          "rule": "Text forms such as 2/20/1992, 1993-03-21 and Apr 6, 1994 are converted. Create: required; blank or unreadable ends as error before any CentralReach call, naming the property (no 2000-01-01 placeholder). Update: a changed date is sent; a blank sends back the date CentralReach holds; an unreadable value is skipped (success, last_sync_error names the property).",
+          "source": "Start here and shared rules (t.0), Employee DateOfBirth row, 12/04 (D-2026-12-04-21): 'sends the real date_of_birth ... with no placeholder'",
+          "round1": {
+            "NY": "BT/RBT 1 (BT) 1992-02-20 (from 2/20/1992); BT/RBT 2 (RBT) 1995-05-12 (from 5/12/1995)",
+            "CO": "BT/RBT 1 (BT) 1993-03-21; BT/RBT 2 (RBT) 1996-06-13",
+            "NJ": "BT/RBT 1 (BT) 1994-04-06 (from Apr 6, 1994); BT/RBT 2 (RBT) 1997-07-14 (from Jul 14, 1997); NJ-B BT/RBT 1 1994-04-06"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): date_of_birth blanked (U2-5) -> CentralReach keeps 1992-02-20 (sent back); BT/RBT 2 (RBT) 1995-05-13",
+            "CO": "BT/RBT 1 (BT) 1993-03-22; BT/RBT 2 (RBT) 1996-06-14",
+            "NJ": "BT/RBT 1 (BT) 1994-04-07; BT/RBT 2 (RBT) 1997-07-15. Then BT/RBT 1: date_of_birth '01/05/90' at E11.3 (BT-084): skipped, success, last_sync_error names date_of_birth, CentralReach keeps 1994-04-07; restored at E12.1"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-08",
+          "reqIds": [
+            "T3",
+            "R44",
+            "R45",
+            "MC-T"
+          ],
+          "requirement": "Gender (from the Contact mirror)",
+          "hubspot": {
+            "object": "BT/RBT (mirror of Contact)",
+            "internalName": "gender",
+            "label": "Gender - Employee (read-only mirror of the Contact gender)"
+          },
+          "centralreach": {
+            "field": "Gender (Male / Female)",
+            "where": "Employee core field"
+          },
+          "rule": "Read from the BT/RBT gender mirror; sent as Male or Female (m / f accepted). An unreadable value on an update is skipped (success, property named). Record-first: the script edits the workflow-made Contact (MC-T leg 1), never creates it.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Legal Name and Gender row: 'Read gender from the Contact mirror'",
+          "round1": {
+            "NY": "Not set at create (the workflow-made Contact holds no gender): nothing expected",
+            "CO": "Not set at create (the workflow-made Contact holds no gender): nothing expected",
+            "NJ": "Not set at create (the workflow-made Contact holds no gender): nothing expected"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): Female (Contact edit MC-T leg 1, E4.5c); BT/RBT 2 (RBT): not edited",
+            "CO": "BT/RBT 1 (BT): Male (MC-T leg 1). BT/RBT 2 (RBT): its Contact gender is set to an unreadable value at E11.3 (BT-088, MC-T leg 4; the value comes from preflight G0-18): skipped, success, last_sync_error names gender, CentralReach Gender unchanged; restored at E12.1",
+            "NJ": "BT/RBT 1 (BT): Female (MC-T leg 1); BT/RBT 2 (RBT): not edited"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-09",
+          "reqIds": [
+            "T2",
+            "R14",
+            "R15",
+            "R16",
+            "R17"
+          ],
+          "requirement": "Primary email from the BT/RBT record",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "email",
+            "label": "Email"
+          },
+          "centralreach": {
+            "field": "PrimaryEmail",
+            "where": "Employee core field"
+          },
+          "rule": "Sent from email on the BT/RBT record; email_contact (the Contact mirror) is not read; there is no separate work email. Create: required; blank or malformed ends as error before the create. Update: a new address is sent; malformed is skipped; blank leaves CentralReach's address (sent back).",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Primary Email row, 12/04 Q-063: 'the email property on the BT/RBT record'",
+          "round1": {
+            "NY": "The set's test address on the record: bt_azure_test_<round> (BT/RBT 1 (BT)), bt2_azure_test_<round> (BT/RBT 2 (RBT)) on the test mailbox",
+            "CO": "The set's test address on the record: bt_azure_test_<round> (BT/RBT 1 (BT)), bt2_azure_test_<round> (BT/RBT 2 (RBT)) on the test mailbox",
+            "NJ": "The set's test address on the record: bt_azure_test_<round> (BT/RBT 1 (BT)), bt2_azure_test_<round> (BT/RBT 2 (RBT)) on the test mailbox"
+          },
+          "round2": {
+            "NY": "The same address with suffix _u1 (both records). Then BT/RBT 2: email set to a malformed value at E11.3 (BT-078): skipped, success, last_sync_error names email, CentralReach keeps the _u1 address; restored in the same push",
+            "CO": "The same address with suffix _u1 (both records)",
+            "NJ": "The same address with suffix _u1 (both records)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-10",
+          "reqIds": [
+            "T9",
+            "R24"
+          ],
+          "requirement": "Personal email is not sent for a BT/RBT",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "(none)",
+            "label": "No HubSpot property holds it"
+          },
+          "centralreach": {
+            "field": "Personal Email (metadata 138069)",
+            "where": "Employee metadata"
+          },
+          "rule": "Left out for Phase I: 138069 is never sent for a BT/RBT.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Primary Email row, 11/26 Zeke: 'Leave it out for Phase I'",
+          "round1": {
+            "NY": "138069 blank on every BT/RBT create",
+            "CO": "138069 blank on every BT/RBT create",
+            "NJ": "138069 blank on every BT/RBT create"
+          },
+          "round2": {
+            "NY": "138069 still blank",
+            "CO": "138069 still blank",
+            "NJ": "138069 still blank"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-11",
+          "reqIds": [
+            "T4",
+            "R46",
+            "K5",
+            "MC-T"
+          ],
+          "requirement": "Mailing address line 1 (Contact mirror)",
+          "hubspot": {
+            "object": "BT/RBT (mirror of Contact)",
+            "internalName": "street_home",
+            "label": "Street (Home) (read-only mirror of the Contact address)"
+          },
+          "centralreach": {
+            "field": "AddressLine1",
+            "where": "Employee core field"
+          },
+          "rule": "Read from the existing Contact mirror. A Contact change reaches CentralReach through the BT/RBT's own workflow (Q-016, to be confirmed in the run; first source recorded).",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row: 'Read the existing Contact mirrors'",
+          "round1": {
+            "NY": "Not set at create (record-first: the workflow-made Contact holds no address): nothing expected",
+            "CO": "Not set at create (record-first: the workflow-made Contact holds no address): nothing expected",
+            "NJ": "Not set at create (record-first: the workflow-made Contact holds no address): nothing expected"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): '1303 Azure BT St' (MC-T leg 1), then '1303 Azure BT St U1' (MC-T leg 2, K5); BT/RBT 2 (RBT): not edited",
+            "CO": "BT/RBT 1 (BT): '1103 Azure BT St' (MC-T leg 1); BT/RBT 2 (RBT): not edited",
+            "NJ": "BT/RBT 1 (BT): '603 Azure BT St' (MC-T leg 1); BT/RBT 2 (RBT): not edited"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-12",
+          "reqIds": [
+            "T5",
+            "R47"
+          ],
+          "requirement": "Mailing address line 2 from home_apt",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "home_apt",
+            "label": "Home Apt #"
+          },
+          "centralreach": {
+            "field": "AddressLine2",
+            "where": "Employee core field"
+          },
+          "rule": "home_apt on the record is sent as address line 2 (kept as built, Zeke 11/25). home_apt-only edits are also used as update probes in later steps. home_apt is not a trigger of the sandbox refresh flow 1931820080, so a home_apt-only edit reaches CentralReach by the poller, not a webhook.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row, 11/25 Zeke: 'keep sending home_apt as the CentralReach address line 2'",
+          "round1": {
+            "NY": "'Apt 13C' (both records)",
+            "CO": "'Apt 11C' (both records)",
+            "NJ": "'Apt 6C' (both records); NJ-B BT/RBT 1 'Apt 3C'"
+          },
+          "round2": {
+            "NY": "'Apt 13C U1' (both)",
+            "CO": "'Apt 11C U1' (both)",
+            "NJ": "'Apt 6C U1' (both)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-13",
+          "reqIds": [
+            "T4",
+            "R46"
+          ],
+          "requirement": "Mailing city (Contact mirror)",
+          "hubspot": {
+            "object": "BT/RBT (mirror of Contact)",
+            "internalName": "location_city",
+            "label": "City (Home) (read-only mirror of the Contact city)"
+          },
+          "centralreach": {
+            "field": "City",
+            "where": "Employee core field"
+          },
+          "rule": "Read from the Contact mirror.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row",
+          "round1": {
+            "NY": "Not set at create: nothing expected",
+            "CO": "Not set at create: nothing expected",
+            "NJ": "Not set at create: nothing expected"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): 'New York' (MC-T leg 1)",
+            "CO": "BT/RBT 1 (BT): 'Denver'",
+            "NJ": "BT/RBT 1 (BT): 'Newark'"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-14",
+          "reqIds": [
+            "T4",
+            "R46",
+            "EXC-LOCHOME-T"
+          ],
+          "requirement": "Mailing state as a 2-letter code",
+          "hubspot": {
+            "object": "BT/RBT (mirror of Contact)",
+            "internalName": "state_home",
+            "label": "State (Home) (read-only mirror of the Contact state_dropdown; stores the full name)"
+          },
+          "centralreach": {
+            "field": "StateProvince",
+            "where": "Employee core field"
+          },
+          "rule": "state_home is sent as the 2-letter code; location_home (the Contact's Location dropdown) is not read. A value that cannot be converted is skipped on an update.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row, 11/26 Zeke: 'The home state: state_home (as built)'",
+          "round1": {
+            "NY": "Not set at create: nothing expected",
+            "CO": "Not set at create: nothing expected",
+            "NJ": "Not set at create: nothing expected"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): NY (from New York, MC-T leg 1)",
+            "CO": "BT/RBT 1 (BT): CO",
+            "NJ": "BT/RBT 1 (BT): NJ"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-15",
+          "reqIds": [
+            "T4",
+            "R46",
+            "NJ-14",
+            "MIR-1",
+            "U-33"
+          ],
+          "requirement": "Mailing ZIP (leading zero kept)",
+          "hubspot": {
+            "object": "BT/RBT (mirror of Contact)",
+            "internalName": "postal_code_home",
+            "label": "Postal Code (Home) (read-only mirror of the Contact zip)"
+          },
+          "centralreach": {
+            "field": "ZipPostalCode",
+            "where": "Employee core field"
+          },
+          "rule": "Read from the Contact mirror; a New Jersey ZIP keeps its leading zero.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row",
+          "round1": {
+            "NY": "Not set at create: nothing expected",
+            "CO": "Not set at create: nothing expected",
+            "NJ": "Not set at create: nothing expected"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): 10004 (MC-T leg 1)",
+            "CO": "BT/RBT 1 (BT): 80204 (leg 1), then 80205 (leg 2, U-33)",
+            "NJ": "BT/RBT 1 (BT): 07104 (leg 1, NJ-14), then 07108 (leg 2, MIR-1)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-16",
+          "reqIds": [
+            "T4",
+            "R46",
+            "R48",
+            "U-33",
+            "U-39"
+          ],
+          "requirement": "Cell phone as 10 digits",
+          "hubspot": {
+            "object": "BT/RBT (mirror of Contact)",
+            "internalName": "employee_phone",
+            "label": "Phone Number (read-only mirror of the Contact phone)"
+          },
+          "centralreach": {
+            "field": "PhoneCell",
+            "where": "Employee core field"
+          },
+          "rule": "Sent as 10 digits: a US prefix (1, +1, 001) and a trailing extension are dropped. An unreadable phone on an update is skipped: success, last_sync_error names employee_phone, CentralReach keeps its value.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row, 12/11 note: 'A value that cannot be converted is skipped'",
+          "round1": {
+            "NY": "Not set at create: nothing expected",
+            "CO": "Not set at create: nothing expected",
+            "NJ": "Not set at create: nothing expected"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): 2125551303 (from '212-555-1303 x12', MC-T leg 1)",
+            "CO": "BT/RBT 1 (BT): 3035551103 (from '(303) 555-1103'), then 3035551123 (from '001 303 555 1123', U-33)",
+            "NJ": "BT/RBT 1 (BT): 9735550603 (from '001 973 555 0603'); then Contact phone '12345' (U-39): skipped, CentralReach keeps 9735550603"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-17",
+          "reqIds": [
+            "T6",
+            "R49",
+            "R50",
+            "R51",
+            "R52",
+            "T6-BLANK"
+          ],
+          "requirement": "Work address, five parts joined into one field",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "street_address__work_, apartment__work, city__work_, state__work_, postal_code__work_",
+            "label": "Street Address (Work), Apartment # (Work), City (Work), State (Work), Postal Code (Work)"
+          },
+          "centralreach": {
+            "field": "Work address (metadata 133819)",
+            "where": "Employee metadata"
+          },
+          "rule": "Joined as 'street, apartment, city, state zip'; blank parts are left out. All five blank on a create: nothing sent. All five blank on an update: 133819 is sent blank (cleared), kept as built (Zeke 12/09).",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Work Address row, 11/26: 'joined as one line ... into the CentralReach Work address field (133819)'",
+          "round1": {
+            "NY": "'1305 Work Plaza, Suite 13, New York, NY 10005' (both records)",
+            "CO": "'1105 Work Plaza, Suite 11, Denver, CO 80205' (both records)",
+            "NJ": "'605 Work Plaza, Suite 6, Newark, NJ 07105' (both records); NJ-B BT/RBT 1 '305 Work Plaza, Suite 3, Newark, NJ 07105'"
+          },
+          "round2": {
+            "NY": "'1305 Work Plaza U1, Suite 13 U1, New York U1, CO 10006' (both)",
+            "CO": "'1105 Work Plaza U1, Suite 11 U1, Denver U1, NJ 80206' (both)",
+            "NJ": "'605 Work Plaza U1, Suite 6 U1, Newark U1, NY 07106' (both); later BT/RBT 2 (RBT) all five blanked (T6-BLANK, E13.2): 133819 cleared, then restored"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-18",
+          "reqIds": [
+            "T2",
+            "R36",
+            "R37",
+            "R38",
+            "R39",
+            "R40",
+            "R60",
+            "NY-WD",
+            "CO-14",
+            "NJ-WD",
+            "U-34",
+            "U-37"
+          ],
+          "requirement": "Workday ID goes to its own CentralReach field, never to External System ID",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "workday_id",
+            "label": "Workday ID#"
+          },
+          "centralreach": {
+            "field": "Workday ID (metadata 148668)",
+            "where": "Employee metadata"
+          },
+          "rule": "A filled workday_id is sent as it is to 148668 on the create and on every update; no format rule (a value that is not 7 digits starting 1 or 2 is still sent, with warning workday_id_unexpected_format). A blank workday_id sends nothing and never clears 148668. Test records never carry a Workday ID at create (the create-with-Workday leg is unit-only: stage1CreateIdentity.test.mjs, stage7WorkdayIdFormat.test.mjs).",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), External System ID row, 12/04 (D-2026-12-04-42): 'A filled workday_id is sent as it is to field 148668'",
+          "round1": {
+            "NY": "Blank on every create: 148668 not sent; create ends success (never waiting)",
+            "CO": "Blank on every create: 148668 not sent; create ends success (never waiting)",
+            "NJ": "Blank on every create: 148668 not sent; create ends success (never waiting)"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): 2602941 by update (E4.5) -> 148668 = 2602941; cleared at E12.2 (U-37): 148668 still 2602941, then restored. BT/RBT 2 (RBT): none",
+            "CO": "BT/RBT 1 (BT): 2572936 by update (E4.5 part 2, CO-14); off-format 651237 at E11.2 (U-34): sent with the warning, then restored. BT/RBT 2 (RBT): none",
+            "NJ": "BT/RBT 1 (BT): 2847316 by update (E12.4, NJ-WD). BT/RBT 2 (RBT): none"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-19",
+          "reqIds": [
+            "T7",
+            "R53",
+            "R54",
+            "LV-31"
+          ],
+          "requirement": "Active Case Count (display only)",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "active_cases_count",
+            "label": "# of Active Cases"
+          },
+          "centralreach": {
+            "field": "Active Case Count (metadata 147882)",
+            "where": "Employee metadata"
+          },
+          "rule": "Display only, from the HubSpot count (Active Cases Sync); 0 is a valid value and is sent; a blank clears a value the integration wrote (hand-made LV-31-T). No script writes active_cases_count.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Active Case Load row, 11/16 Zeke: 'Active Case Count, metadata ID 147882'",
+          "round1": {
+            "NY": "147882 = the value HubSpot holds at the create, read back first (expected 1 on BT/RBT 1 (BT) as Primary BT 1 of a Warm Case)",
+            "CO": "147882 = the value HubSpot holds at the create, read back first (expected 1 on BT/RBT 1 (BT) as Primary BT 1 of a Warm Case)",
+            "NJ": "147882 = the value HubSpot holds at the create, read back first (expected 1 on BT/RBT 1 (BT) as Primary BT 1 of a Warm Case)"
+          },
+          "round2": {
+            "NY": "Follows HubSpot at each update, read back first. The U1 push also swaps the Case association labels (BT/RBT 1: Primary BT 1 238 -> Primary BT 2 240; BT/RBT 2: 240, 242 -> 238, 242), so the count is read from HubSpot before each verdict.",
+            "CO": "Follows HubSpot at each update (the CO-W Case is written Cold at E4.4, then Warm), read back first. The U1 push also swaps the Case association labels (BT/RBT 1: Primary BT 1 238 -> Primary BT 2 240; BT/RBT 2: 240, 242 -> 238, 242), so the count is read from HubSpot before each verdict.",
+            "NJ": "Follows HubSpot: the NJ-W Case goes Cold at U1 (U-17), so BT/RBT 1 (BT) is expected 0 (R3-8), read back first. The U1 push also swaps the Case association labels (BT/RBT 1: Primary BT 1 238 -> Primary BT 2 240; BT/RBT 2: 240, 242 -> 238, 242), so the count is read from HubSpot before each verdict."
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-20",
+          "reqIds": [
+            "T1",
+            "R09",
+            "FZ3-T",
+            "LV-32"
+          ],
+          "requirement": "Contact form chosen by Work State, on create only",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "location",
+            "label": "Location (the Doc's Work State(s))"
+          },
+          "centralreach": {
+            "field": "ContactForm",
+            "where": "Employee create body (POST only)"
+          },
+          "rule": "Work State(s) include Colorado and not New York: 'RBT CO' (BT or RBT; no Colorado BT form exists). Every other BT/RBT, New Jersey included: 'Behavior Technician NY'. Set on create only; labels still follow the role-by-state rule. No API read returns the form: Zeke's screen look covers the CO-W and NY-W BT/RBT 1 only; the other branches are unit-only (centralReachEmployeeContactForm.test.mjs).",
+          "source": "Start here and shared rules (t.0), Employee ContactForm row, 11/24: 'a BT/RBT whose Work State(s) include Colorado and not New York ... RBT CO'",
+          "round1": {
+            "NY": "'Behavior Technician NY' on both (screen look on BT/RBT 1 (BT))",
+            "CO": "'RBT CO' on both (screen look on BT/RBT 1 (BT))",
+            "NJ": "'Behavior Technician NY' on both and on NJ-B BT/RBT 1 (unit-only: no screen look)"
+          },
+          "round2": {
+            "NY": "Unchanged (create only); BT/RBT 1 form read again on screen at E7.6 after it became an RBT in Colorado (LV-27): still 'Behavior Technician NY'",
+            "CO": "Unchanged (create only); no second screen look (unit-only)",
+            "NJ": "Unchanged (create only); no screen look (unit-only)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TF-21",
+          "reqIds": [
+            "INA-T0",
+            "INA-T1",
+            "INA-T2",
+            "INA-T3a",
+            "R90",
+            "R95",
+            "R96",
+            "R98",
+            "M04",
+            "M05",
+            "W-CHAIN-T"
+          ],
+          "requirement": "Active / Inactive status in CentralReach",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "final_confirmed_start_date_1, final_confirmed_start_date_2, inactive",
+            "label": "Final Confirmed Start Date 1 / 2; Inactive"
+          },
+          "centralreach": {
+            "field": "isActive",
+            "where": "Employee core field (PUT after the create)"
+          },
+          "rule": "Both start dates blank at create: POST, then one PUT isActive false (placeholder). A date filled at create: stays Active, no PUT. Filling either date later: one PUT isActive true, once. A cleared date never deactivates. inactive = Inactive sets the employee Inactive once; the integration never re-activates. Verdicts come from a CentralReach GET of isActive.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), section 6 Trigger / status row, 12/11 Danny item 4 and 12/11 Zeke Inactive notes",
+          "round1": {
+            "NY": "BT/RBT 1 (BT): no dates -> Inactive (M05 HARD GATE: GET isActive false). BT/RBT 2 (RBT): date 1 at create -> Active, no PUT",
+            "CO": "BT/RBT 1 (BT): no dates -> Inactive. BT/RBT 2 (RBT): date 2 at create -> Active, no PUT",
+            "NJ": "BT/RBT 1 (BT): no dates -> Inactive. BT/RBT 2 (RBT): no dates -> Inactive. NJ-B BT/RBT 1: Inactive"
+          },
+          "round2": {
+            "NY": "BT/RBT 1 (BT): stays Inactive through the U1 edits (INA-T2); date 1 filled at E4.8 -> one PUT true, a second edit sends no second PUT (INA-T3a). BT/RBT 2 (RBT): Active. After the NY-W Case goes Cold (E7.1 d) both are recorded, not judged (W-CHAIN-T)",
+            "CO": "BT/RBT 1 (BT): stays Inactive (no date is set). BT/RBT 2 (RBT): Active until the CO-W Case is written Cold at E4.4, then recorded, not judged (W-CHAIN-T)",
+            "NJ": "BT/RBT 1 (BT): stays Inactive; at E13.3 a Disqualified stage (flow 1925715567 sets inactive) and then a start date still leave it Inactive (INS-X1, INS-X2). BT/RBT 2 (RBT): no start date is ever set: Inactive all run"
+          },
+          "unitOnly": false
+        }
+      ]
+    },
+    {
+      "id": "bt-labels",
+      "title": "BT dashboard labels",
+      "kind": "labels",
+      "rows": [
+        {
+          "id": "TLB-01",
+          "reqIds": [
+            "TL4",
+            "R61",
+            "T-R2"
+          ],
+          "requirement": "All Employees base label on every BT/RBT",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "(none: always sent)",
+            "label": "Not driven by a property"
+          },
+          "centralreach": {
+            "field": "All Employees (1052618)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "Always sent, on every BT/RBT. Sara's column E: 'This is a parent label in CR with labels beneath it'. Zeke 12/09 keeps it as always sent although the workbook asks no flow for it.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 2, col E; Start here and shared rules (t.0) 12/09 Zeke: 'base labels All Clients / All Employees / Clinical always sent'",
+          "round1": {
+            "NY": "Present on every record",
+            "CO": "Present on every record",
+            "NJ": "Present on every record"
+          },
+          "round2": {
+            "NY": "Still present (never removed)",
+            "CO": "Still present (never removed)",
+            "NJ": "Still present (never removed)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-02",
+          "reqIds": [
+            "TL4",
+            "R62"
+          ],
+          "requirement": "Clinical base label on every BT/RBT",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "(none: always sent)",
+            "label": "Not driven by a property"
+          },
+          "centralreach": {
+            "field": "Clinical (1052643)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "Always sent. Not a workbook row; kept by Zeke's 12/09 base-label rule, which the Doc records as the requirement.",
+          "source": "Start here and shared rules (t.0) 12/09 Zeke: 'base labels All Clients / All Employees / Clinical always sent'",
+          "round1": {
+            "NY": "Present on every record",
+            "CO": "Present on every record",
+            "NJ": "Present on every record"
+          },
+          "round2": {
+            "NY": "Still present",
+            "CO": "Still present",
+            "NJ": "Still present"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-03",
+          "reqIds": [
+            "TL4",
+            "TL-HDR",
+            "R63",
+            "T-R8"
+          ],
+          "requirement": "Behavior Technician/ RBT header on every BT/RBT",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "(none: always sent)",
+            "label": "Not driven by type or location"
+          },
+          "centralreach": {
+            "field": "Behavior Technician/ RBT (1131825)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "Every BT/RBT record gets the header label, whatever bt_rbt_type and location hold (also with a blank Work State). Sara's column E: 'parent label ... so we can pull all providers in one place'; col M: 'All BT need one overall label'.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 8, cols E and M; BT/RBT tab (t.4sus95hf6wb7) Labels Role by state row, 12/02 Q-052 'Yes'",
+          "round1": {
+            "NY": "Present on every record",
+            "CO": "Present on every record",
+            "NJ": "Present on every record"
+          },
+          "round2": {
+            "NY": "Still present",
+            "CO": "Still present",
+            "NJ": "Still present"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-04",
+          "reqIds": [
+            "TL1",
+            "R65",
+            "T-R3",
+            "COW-U1-L",
+            "COW-T2-U1",
+            "U-21b",
+            "NYW-T2-U1"
+          ],
+          "requirement": "CO Employee for Work State Colorado",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "location",
+            "label": "Location contains Colorado"
+          },
+          "centralreach": {
+            "field": "CO Employee (1107687)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "One employee-state label per eligible Work State (multi-value). Added when Colorado is in location; removed when it leaves. Sara's column E: 'based on BT work state location in hubspot, label should flow to CR'.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 3, col E; BT/RBT tab (t.4sus95hf6wb7) Labels State row: 'Colorado -> CO Employee'",
+          "round1": {
+            "NY": "Absent",
+            "CO": "Present on both records",
+            "NJ": "Absent"
+          },
+          "round2": {
+            "NY": "Added on both (location -> Colorado)",
+            "CO": "Removed from both (location -> New Jersey)",
+            "NJ": "Absent"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-05",
+          "reqIds": [
+            "TL1",
+            "R64",
+            "T-R4",
+            "NJW-U1-L",
+            "NJW-T2-U1",
+            "U-21b"
+          ],
+          "requirement": "NY Employee for Work State New York",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "location",
+            "label": "Location contains New York"
+          },
+          "centralreach": {
+            "field": "NY Employee (1132655)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "As CO Employee, for New York.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 4; BT/RBT tab (t.4sus95hf6wb7) Labels State row: 'New York -> NY Employee'",
+          "round1": {
+            "NY": "Present on both records",
+            "CO": "Absent",
+            "NJ": "Absent"
+          },
+          "round2": {
+            "NY": "Removed from both (location -> Colorado)",
+            "CO": "Absent",
+            "NJ": "Added on both (location -> New York)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-06",
+          "reqIds": [
+            "TL1",
+            "R66",
+            "T-R5",
+            "COW-U1-L",
+            "COW-T2-U1",
+            "NJW-U1-L",
+            "NJW-T2-U1"
+          ],
+          "requirement": "NJ Employee for Work State New Jersey",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "location",
+            "label": "Location contains New Jersey"
+          },
+          "centralreach": {
+            "field": "NJ Employee (1107686)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "As CO Employee, for New Jersey.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 5; BT/RBT tab (t.4sus95hf6wb7) Labels State row: 'New Jersey -> NJ Employee'",
+          "round1": {
+            "NY": "Absent",
+            "CO": "Absent",
+            "NJ": "Present on both records and on NJ-B BT/RBT 1"
+          },
+          "round2": {
+            "NY": "Absent",
+            "CO": "Added on both (location -> New Jersey)",
+            "NJ": "Removed from both (location -> New York)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-07",
+          "reqIds": [
+            "TL3",
+            "R68",
+            "T-R9",
+            "COW-U1-L",
+            "NYW-T2-U1"
+          ],
+          "requirement": "Behavior Technician CO for a BT in Colorado",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "bt_rbt_type x location",
+            "label": "BT/RBT Type = BT and Location contains Colorado"
+          },
+          "centralreach": {
+            "field": "Behavior Technician CO (1132650)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "Role label per eligible Work State: type and location combined. Sara's column E: 'combine the BT RBT location and the BT RBT TYPE ... to give the specific label'. bt_to_rbt_path has no effect.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 9 (spelled 'Behavior Technicinan CO'), col E; BT/RBT tab (t.4sus95hf6wb7) Labels Role by state row",
+          "round1": {
+            "NY": "Absent",
+            "CO": "Present on BT/RBT 1 (BT)",
+            "NJ": "Absent"
+          },
+          "round2": {
+            "NY": "Added on BT/RBT 2 (RBT) (RBT -> BT, Colorado)",
+            "CO": "Removed from BT/RBT 1 (BT) (BT -> RBT, New Jersey)",
+            "NJ": "Absent"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-08",
+          "reqIds": [
+            "TL3",
+            "R67",
+            "T-R10",
+            "U-21b",
+            "NJW-T2-U1"
+          ],
+          "requirement": "Behavior Technician NY for a BT in New York",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "bt_rbt_type x location",
+            "label": "BT/RBT Type = BT and Location contains New York"
+          },
+          "centralreach": {
+            "field": "Behavior Technician NY (1052630)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "As Behavior Technician CO, for New York.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 10; BT/RBT tab (t.4sus95hf6wb7) Labels Role by state row",
+          "round1": {
+            "NY": "Present on BT/RBT 1 (BT)",
+            "CO": "Absent",
+            "NJ": "Absent"
+          },
+          "round2": {
+            "NY": "Removed from BT/RBT 1 (BT) (BT -> RBT, Colorado)",
+            "CO": "Absent",
+            "NJ": "Added on BT/RBT 2 (RBT) (RBT -> BT, New York)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-09",
+          "reqIds": [
+            "TL3",
+            "R69",
+            "T-R11",
+            "NJW-U1-L",
+            "COW-T2-U1"
+          ],
+          "requirement": "Behavior Technician NJ for a BT in New Jersey",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "bt_rbt_type x location",
+            "label": "BT/RBT Type = BT and Location contains New Jersey"
+          },
+          "centralreach": {
+            "field": "Behavior Technician NJ (1132652)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "As Behavior Technician CO, for New Jersey (Zeke 12/04 Message I: New Jersey needs a state and type label).",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 11 (spelled 'Behaviro Technician NJ'); BT/RBT tab (t.4sus95hf6wb7) Labels Role by state row",
+          "round1": {
+            "NY": "Absent",
+            "CO": "Absent",
+            "NJ": "Present on BT/RBT 1 (BT) and on NJ-B BT/RBT 1; never RBT NJ on them"
+          },
+          "round2": {
+            "NY": "Absent",
+            "CO": "Added on BT/RBT 2 (RBT) (RBT -> BT, New Jersey)",
+            "NJ": "Removed from BT/RBT 1 (BT) (BT -> RBT, New York)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-10",
+          "reqIds": [
+            "TL3",
+            "R71",
+            "T-R12",
+            "COW-T2-U1",
+            "U-21b"
+          ],
+          "requirement": "RBT CO for an RBT in Colorado",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "bt_rbt_type x location",
+            "label": "BT/RBT Type = RBT and Location contains Colorado"
+          },
+          "centralreach": {
+            "field": "RBT CO (1107692)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "As Behavior Technician CO, for an RBT.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 12; BT/RBT tab (t.4sus95hf6wb7) Labels Role by state row",
+          "round1": {
+            "NY": "Absent",
+            "CO": "Present on BT/RBT 2 (RBT)",
+            "NJ": "Absent"
+          },
+          "round2": {
+            "NY": "Added on BT/RBT 1 (BT) (BT -> RBT, Colorado)",
+            "CO": "Removed from BT/RBT 2 (RBT) (RBT -> BT, New Jersey)",
+            "NJ": "Absent"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-11",
+          "reqIds": [
+            "TL3",
+            "R70",
+            "T-R13",
+            "NYW-T2-U1",
+            "NJW-U1-L"
+          ],
+          "requirement": "RBT NY for an RBT in New York",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "bt_rbt_type x location",
+            "label": "BT/RBT Type = RBT and Location contains New York"
+          },
+          "centralreach": {
+            "field": "RBT NY (1052631)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "As Behavior Technician CO, for an RBT.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 13; BT/RBT tab (t.4sus95hf6wb7) Labels Role by state row",
+          "round1": {
+            "NY": "Present on BT/RBT 2 (RBT)",
+            "CO": "Absent",
+            "NJ": "Absent"
+          },
+          "round2": {
+            "NY": "Removed from BT/RBT 2 (RBT) (RBT -> BT, Colorado)",
+            "CO": "Absent",
+            "NJ": "Added on BT/RBT 1 (BT) (BT -> RBT, New York)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "TLB-12",
+          "reqIds": [
+            "TL3",
+            "R72",
+            "T-R14",
+            "COW-U1-L",
+            "NJW-T2-U1"
+          ],
+          "requirement": "RBT NJ for an RBT in New Jersey",
+          "hubspot": {
+            "object": "BT/RBT",
+            "internalName": "bt_rbt_type x location",
+            "label": "BT/RBT Type = RBT and Location contains New Jersey"
+          },
+          "centralreach": {
+            "field": "RBT NJ (1132651)",
+            "where": "Employee label (GET /contacts/{id}/labels)"
+          },
+          "rule": "As Behavior Technician CO, for an RBT.",
+          "source": "Workbook sheet 'BT Dashboard Labels' row 14; BT/RBT tab (t.4sus95hf6wb7) Labels Role by state row",
+          "round1": {
+            "NY": "Absent",
+            "CO": "Absent",
+            "NJ": "Present on BT/RBT 2 (RBT); never Behavior Technician NJ on it"
+          },
+          "round2": {
+            "NY": "Absent",
+            "CO": "Added on BT/RBT 1 (BT) (BT -> RBT, New Jersey)",
+            "NJ": "Removed from BT/RBT 2 (RBT) (RBT -> BT, New York)"
+          },
+          "unitOnly": false
+        }
+      ]
+    },
+    {
+      "id": "bt-checks",
+      "title": "BT/RBT behaviour checks",
+      "kind": "checks",
+      "rows": [
+        {
+          "id": "TK-01",
+          "reqIds": [
+            "BR1",
+            "R01",
+            "R02",
+            "TRG"
+          ],
+          "requirement": "Create trigger: an unlinked BT/RBT is created when the HubSpot workflow enrols on send_to_onboarding = true",
+          "howTested": "Every Round 1 record gets the trigger pair send_to_onboarding = true and send_to_credentialing = Yes on the same US/Eastern day as the record: in the create body, except NY-W BT/RBT 2 (E3.1b, push E3-ENTER-W part 2) and NJ-B BT/RBT 1 (E5.3 a, push E5-BACKUP). Sandbox flows as read 2026-12-15: the create webhook flow 1927972219 enrols on send_to_onboarding = true and its only webhook branch needs send_to_credentialing = Yes; flow 1936103012 ticks the creates box, which the code no longer reads. Record the first run source.",
+          "expected": "One webhook create per record (first source hubspotWorkflow), HubSpot last_sync_status success, blank last_sync_error. The code creates only with sandbox_test_field = true and send_to_onboarding = true (Zeke 2026-12-15). A record without the signal is never created (unit-only: employeeCreateSignal.test.mjs).",
+          "round": "1",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row, 12/11: 'created ... when the HubSpot workflow enrols on send_to_onboarding = true'; BUILD-PLAN.md decision 78 (Zeke 2026-12-15: 'Sandbox Test = True plus the employee's own create trigger'); src/constants/hubspot.mjs EMPLOYEE_CREATE_SIGNAL_PROPERTY"
+        },
+        {
+          "id": "TK-02",
+          "reqIds": [
+            "BR4",
+            "U-45"
+          ],
+          "requirement": "Record gate: a record without sandbox_test_field = true never syncs",
+          "howTested": "Every test record is created with sandbox_test_field = true (Zeke 12/15), so no live negative record exists.",
+          "expected": "UNIT-ONLY: stage7RecordGateEveryPath.test.mjs:164, stage3Poller.test.mjs:662. NOT PROVEN end-to-end.",
+          "round": "both",
+          "source": "Run sheet Revision 8, R8-5 (Zeke 12/15: every record gets sandbox_test_field = true)"
+        },
+        {
+          "id": "TK-03",
+          "reqIds": [
+            "T2",
+            "R10",
+            "R11",
+            "BR22",
+            "EXTID-PERM"
+          ],
+          "requirement": "External System ID = HubSpot record ID at create; never changed later",
+          "howTested": "CentralReach GET of each Round 1 employee after the create, and again after the Round 2 updates.",
+          "expected": "ExternalSystemId equals the HubSpot record ID on every record, before and after every update; no update sends a different value.",
+          "round": "both",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), External System ID row, 12/11: 'The External System ID sent at create is permanent'"
+        },
+        {
+          "id": "TK-04",
+          "reqIds": [
+            "R60",
+            "BR2",
+            "Q-055"
+          ],
+          "requirement": "No Workday ID at create; the create is success, never waiting",
+          "howTested": "Every Round 1 record is created with workday_id blank (the plan refuses a create body that carries one).",
+          "expected": "Create ends success; 148668 not sent; External System ID = record ID; the Workday ID arrives later by update (TF-18).",
+          "round": "1",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Sandbox requirements row, 12/02 Q-055: 'Created in CentralReach first, Workday ID later'"
+        },
+        {
+          "id": "TK-05",
+          "reqIds": [
+            "BR3",
+            "R58"
+          ],
+          "requirement": "No second create: two signals for one record make one create and one write",
+          "howTested": "Every Round 1 create (E3.1 a / b, E5.3 a): HubSpot can deliver two webhooks for one change. Update leg: the U-38 home_apt edit on the linked NY-W BT/RBT 1 at E7.1 c; record how many messages arrive for that one change. No create signal is sent a second time (tick / untick tests removed, Zeke 12/11).",
+          "expected": "One CentralReach employee per HubSpot record: a double send ends SYNC_IN_PROGRESS or skipped (gate: update), never a second create. U-38: the edit lands once; with two messages the second run is a no-op. home_apt is not a trigger of the refresh flow 1931820080, so if a single message arrives the duplicate-signal leg is NOT PROVEN end-to-end (the no-second-create rule is unit-tested in duplicateSafety.test.mjs).",
+          "round": "both",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Sandbox requirements row: 'duplicate handling when entry and refresh workflows both signal an update'; sandbox-test-matrix.md rows BR3 and 'BR3, BR14 (duplicate signals)'"
+        },
+        {
+          "id": "TK-06",
+          "reqIds": [
+            "R90",
+            "R95",
+            "R96",
+            "R97",
+            "R98",
+            "R99",
+            "M05",
+            "INA-T1",
+            "INA-T0",
+            "INA-T3a",
+            "INA-T3b",
+            "INA-T3c",
+            "INA-X1"
+          ],
+          "requirement": "Placeholder Inactive until a confirmed start date; either date activates once; a cleared date never deactivates",
+          "howTested": "Round 1 creates with and without a start date (TF-21); E4.8 fills date 1 on NY-W BT/RBT 1, date 2 on hand-made U2-3b-T, date 1 on hand-made LV-32a; then U2-3b-T has its date cleared with one mapped edit.",
+          "expected": "GET isActive false after each no-date create (M05 HARD GATE on NY-W BT/RBT 1 first); true with a date at create (no PUT); one PUT true on a fill, no second PUT; still true after the date is cleared (INA-X1 HARD GATE).",
+          "round": "both",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), section 6 Trigger / status row, 12/11 Danny item 4: 'set Inactive ... right after the create'"
+        },
+        {
+          "id": "TK-07",
+          "reqIds": [
+            "INS-T1",
+            "INS-T2",
+            "INS-X1",
+            "INS-X2",
+            "INS-C2",
+            "U-35",
+            "R100"
+          ],
+          "requirement": "Inactive signal: inactive = Inactive sets the employee Inactive once; the integration never re-activates",
+          "howTested": "Hand-made U2-3b-T moved to Terminated with a home_apt edit at E11.1 (U-35, INS-T1; flow 1925715567 sets inactive), then to Hired at the E11.1 restore (INS-T2; flow 1925710999 clears it); NJ-W BT/RBT 1 moved to Disqualified, then given a start date, then moved back with an edit at E13.3 (INS-X1, INS-X2); INS-C2-T made Terminated before its create at E7.S (INS-C2). The INS-C2 and INS-X1 legs read inactive = Inactive in HubSpot before their next step (status reads E7-SDI-INSPRE, E13-SIG-INA). The refresh flow 1931820080 has no trigger on inactive (sandbox GET 2026-12-15): the run comes from the stage-move webhook (hs_pipeline_stage) or the poller; record the first source (see open question).",
+          "expected": "One PUT isActive false; after the signal clears, or a date is filled, GET isActive stays false; a create with the signal on sends POST then PUT false.",
+          "round": "2",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row, 12/11 Zeke: 'sets the employee Inactive in CentralReach once, and never sets them Active again'"
+        },
+        {
+          "id": "TK-08",
+          "reqIds": [
+            "SDI-T1",
+            "SDI-T2",
+            "SDI-T2R",
+            "SDI-T3",
+            "SDI-T4",
+            "SDI-T5",
+            "SDI-CHAIN"
+          ],
+          "requirement": "Stage-driven Inactive: every linked Case at Paused, Disqualified, Discharged or Closed Lost makes the BT/RBT Inactive",
+          "howTested": "Case-set BT/RBT records (SDI-PAU, SDI-DISQ, SDI-DIS, SDI-CL, SDI-2C) with their Cases moved by script; the chain Case stage -> case_status -> BT/RBT inactive -> CentralReach is read link by link.",
+          "expected": "HubSpot inactive = Inactive, then CentralReach GET isActive false; with two Cases it stays Active until both are Inactive; a Case back to Ongoing never re-activates. Any missing chain link is NOT PROVEN. The BT/RBT's own stage does not move in this chain and the refresh flow 1931820080 has no trigger on inactive, so the integration run comes from the poller: read at about 10 and about 20 minutes after the last Case move (run sheet E7.S); record the first source.",
+          "round": "2",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row, 12/11 Zeke: 'When every Case linked to this employee is at Paused, Disqualified, Discharged or Closed Lost'"
+        },
+        {
+          "id": "TK-09",
+          "reqIds": [
+            "R89",
+            "R100",
+            "R89-H",
+            "R89-P"
+          ],
+          "requirement": "A stage move alone never deactivates; Hired and Paused keep syncing",
+          "howTested": "U2-3b-T (Active) moved to Hired and to Paused, each with one mapped edit.",
+          "expected": "The edits land; inactive stays blank; GET isActive true after each.",
+          "round": "2",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row 12/11 note; matrix rows R89-H, R89-P (Zeke QN a, QY a)"
+        },
+        {
+          "id": "TK-10",
+          "reqIds": [
+            "BR12",
+            "R56"
+          ],
+          "requirement": "Old entered_in_centralreach values Yes - Generic and No- Made Inactive do not stop updates and never deactivate",
+          "howTested": "NY-W BT/RBT 1: entered_in_centralreach set to Yes - Generic with a home_apt edit, then No- Made Inactive with home_apt and location Colorado;New Jersey, then cleared and location restored (E7.1 c). The plan's value is what runs; run sheet R7-T9 still says 'Colorado;New York' for this leg (run sheet wording to fix, outside this file).",
+          "expected": "Each update lands. NY-W BT/RBT 1 is an RBT in Colorado since U1, so with Colorado;New Jersey it holds CO Employee 1107687 + NJ Employee 1107686 and RBT CO 1107692 + RBT NJ 1132651 (plus 1052618, 1052643, 1131825); after the restore NJ Employee and RBT NJ are removed. isActive is not changed by these edits.",
+          "round": "2",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row: 'Linked records keep sending mapped changes, including in Yes - Generic and No- Made Inactive'"
+        },
+        {
+          "id": "TK-11",
+          "reqIds": [
+            "BR7",
+            "R25",
+            "U-29"
+          ],
+          "requirement": "test_record = true is skipped",
+          "howTested": "CO-W BT/RBT 2: test_record = true with a home_apt edit in one push (E11.1), cleared afterwards.",
+          "expected": "No CentralReach call, no HubSpot writeback, CentralReach address unchanged; after the clear the next run sends the edit.",
+          "round": "2",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row: 'Skip test_record = true in normal live processing'"
+        },
+        {
+          "id": "TK-12",
+          "reqIds": [
+            "R55",
+            "R83",
+            "DECOY-09"
+          ],
+          "requirement": "Decoys: HubSpot external_system_id and bt_to_rbt_path are never read",
+          "howTested": "create-test-records.mjs --decoys at E2.1 sets both on BT/RBT 1 of each set.",
+          "expected": "ExternalSystemId is still the record ID; role labels equal the set for the record's bt_rbt_type and location.",
+          "round": "1",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), section 6 External System ID row 12/04 ('The integration does not read or write external_system_id') and Labels Role by state row ('bt_to_rbt_path has no effect')"
+        },
+        {
+          "id": "TK-13",
+          "reqIds": [
+            "R13",
+            "R15",
+            "R19",
+            "R20",
+            "X04-3",
+            "DOB-T",
+            "R20-T",
+            "Q8-4b-T"
+          ],
+          "requirement": "A create missing a required value ends as error before any CentralReach call",
+          "howTested": "Hand-made BT/RBT records at E3.3, one gap each: blank email (X04-3a), blank last name (X04-3b), blank date_of_birth (DOB-T), unreadable date_of_birth (R20-T), malformed email (Q8-4b-T); each archived right after its read. A blank first name is tested as an update only (TF-05).",
+          "expected": "HubSpot last_sync_status error naming the property, never the value; no CentralReach call; no employee_id.",
+          "round": "1",
+          "source": "Start here and shared rules (t.0), 12/11 Q8 rule (D-2026-12-09-18): 'A field CentralReach requires to create the record ... still fails the create'"
+        },
+        {
+          "id": "TK-14",
+          "reqIds": [
+            "R16",
+            "R22",
+            "R45",
+            "R48",
+            "Q8-PAIR",
+            "U-39",
+            "M02",
+            "BT-084",
+            "BT-088",
+            "BT-078"
+          ],
+          "requirement": "An unreadable value on an update is skipped; the rest of the record syncs",
+          "howTested": "NJ-W BT/RBT 1 Contact phone '12345' at E11.1 (U-39, MC-T leg 3), then a paired home_apt edit while the bad value is still there (Q8-PAIR). At E11.3, each with a paired home_apt edit: NJ-W BT/RBT 1 date_of_birth '01/05/90' (BT-084), CO-W BT/RBT 2 Contact gender unreadable (BT-088, MC-T leg 4), NY-W BT/RBT 2 email malformed (BT-078). All restored afterwards (E11.1 restore, E12.1 or the same push).",
+          "expected": "Each skip run: success; last_sync_error names the property, never the value; CentralReach keeps its value. Each paired good edit lands in CentralReach. An unreadable optional value on a create (M02) is UNIT-ONLY: q8SkipBadField.test.mjs; NOT PROVEN end-to-end.",
+          "round": "2",
+          "source": "Changelog D-2026-12-09-18 (12/11): 'skip only the bad field with a warning, and let the rest of the record sync'"
+        },
+        {
+          "id": "TK-15",
+          "reqIds": [
+            "R17",
+            "R21",
+            "R39",
+            "U2-3b",
+            "U2-5",
+            "U-37"
+          ],
+          "requirement": "A blank on an update never clears a CentralReach core value",
+          "howTested": "U2-3b-T email blanked (E13.1); NY-W BT/RBT 1 date_of_birth blanked (U2-5) and workday_id cleared (U-37).",
+          "expected": "CentralReach keeps primary email and date of birth (sent back); 148668 still holds the Workday ID.",
+          "round": "2",
+          "source": "Start here and shared rules (t.0), Employee DateOfBirth row 11/24 ('sends back the date CentralReach holds'); BT/RBT tab External System ID row (blank workday_id sends nothing)"
+        },
+        {
+          "id": "TK-16",
+          "reqIds": [
+            "R76",
+            "R77",
+            "R78",
+            "R79",
+            "R80",
+            "X06-2",
+            "TL3-U1c",
+            "TL3-U1d",
+            "CO-20",
+            "NJ-7"
+          ],
+          "requirement": "Label edge cases: two Work States, a blank Work State, a blank or other bt_rbt_type",
+          "howTested": "CO-W BT/RBT 1 -> Colorado;New York (CO-20) and NJ-W BT/RBT 1 -> New Jersey;New York (NJ-7) at E7.1 a; NJ-W BT/RBT 2 location blank then restored (X06-2); NJ-W BT/RBT 1 bt_rbt_type blank, then 'BT to RBT', then restored (E12.2).",
+          "expected": "Base labels 1052618, 1052643 and 1131825 stay throughout. CO-20: CO-W BT/RBT 1 (an RBT since U1) holds CO Employee 1107687 + NY Employee 1132655 and RBT CO 1107692 + RBT NY 1052631; NJ Employee 1107686 and RBT NJ 1132651 are removed. NJ-7: NJ-W BT/RBT 1 (an RBT since U1) holds NJ Employee + NY Employee and RBT NJ 1132651 + RBT NY 1052631; no Behavior Technician label. X06-2: NJ-W BT/RBT 2 (a BT in New York since U1) with location blank loses NY Employee 1132655 and Behavior Technician NY 1052630; both come back on the restore. A blank or other bt_rbt_type adds or removes no role label; state labels are still managed ('BT to RBT' logs warning unmapped_bt_rbt_type).",
+          "round": "2",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Labels Role by state row, Finding 11/24: 'has no role label added or removed'"
+        },
+        {
+          "id": "TK-17",
+          "reqIds": [
+            "R84",
+            "HAND-T",
+            "BR19"
+          ],
+          "requirement": "A hand-added (unmanaged) label is kept",
+          "howTested": "Script adds label 1052655 to NY-W BT/RBT 1 in CentralReach (E4.1), then the U1 label change runs (E4.4).",
+          "expected": "1052655 still present after the integration's label update.",
+          "round": "2",
+          "source": "Start here and shared rules (t.0), 11/24 label removal rule (only managed labels are removed); matrix row HAND-T"
+        },
+        {
+          "id": "TK-18",
+          "reqIds": [
+            "BR13",
+            "U-42",
+            "R34",
+            "R35",
+            "LOOP-T",
+            "R26",
+            "B11-5"
+          ],
+          "requirement": "Writeback only to the listed properties, without a loop; no Care Coordinator on a BT/RBT",
+          "howTested": "HubSpot property history of each record after the run; CentralReach GET of field 140495.",
+          "expected": "Only employee_id, central_reach_link_to_rt_rbt and the six sync properties change; no second run is set off by the integration's own write; 140495 is never sent for a BT/RBT.",
+          "round": "both",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Integration writebacks row; Start here and shared rules (t.0) 12/04 Zeke: 'there's no care coordinator fields for the bt/rbt'"
+        },
+        {
+          "id": "TK-19",
+          "reqIds": [
+            "BR4",
+            "BR4-P",
+            "PROMOTE-TICK"
+          ],
+          "requirement": "Update gate: a linked BT/RBT is updated only with sandbox_test_field = true and centralreach_updates_only = true",
+          "howTested": "After each create writeback the sandbox promote flow 1935391616 ticks centralreach_updates_only; the script never writes it. The plan check PROMOTE-TICK-<row> reads the box on each record at the first status read that holds its CentralReach ID, before the first update leg (U1 at E4.4).",
+          "expected": "PROMOTE-TICK PASS on every Round 1 record (box true, set by the workflow). FAIL if still not true 15 minutes after the ID was written: every later leg on that record is then NOT PROVEN (set-up changed), not FAIL. An update without the box is skipped (unit-only: stage7TwoGates.test.mjs:114, :388).",
+          "round": "both",
+          "source": "BUILD-PLAN.md decisions 76 and 78 (Zeke 2026-11-25: 'the updates check will have sandbox_test_field = yes and centralreach_updates_only'; Zeke 2026-12-15: 'Keep the update gate'); sandbox-test-matrix.md row BR4-P; scripts/sandbox/e2e-plan.mjs promoteTickName"
+        },
+        {
+          "id": "TK-20",
+          "reqIds": [
+            "BR4",
+            "G-1c",
+            "LV-10"
+          ],
+          "requirement": "Production with no record gate refuses the BT/RBT create path: an unlinked BT/RBT (with or without send_to_onboarding), and a BT/RBT linked only in Cosmos; the update path is unchanged",
+          "howTested": "UNIT-ONLY (production portal 50317927 is never written): src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737 (an employee with no signal refused too)",
+          "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot or Cosmos write. A BT/RBT with employee_id filled still updates with centralreach_updates_only = true. NOT PROVEN end-to-end",
+          "round": "both",
+          "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs createPathRefused"
+        },
+        {
+          "id": "TK-21",
+          "reqIds": [
+            "SU-3",
+            "BR4"
+          ],
+          "requirement": "Gate settings (decision 77, 12/15): SYNC_CREATE_GATE_PROPERTY is no longer read; a left-over value logs one warning and changes nothing; centralreach_creates_only can never be the sandbox record gate",
+          "howTested": "E0.2 read-back: SYNC_CREATE_GATE_PROPERTY expected absent (run sheet R9-4). UNIT-ONLY for the rest: src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting)",
+          "expected": "Record gate sandbox_test_field and update gate centralreach_updates_only read back; no create gate setting (present = one warning, reported, not a stop)",
+          "round": "1",
+          "source": "BUILD-PLAN.md decisions 77 and 78; src/lib/config.mjs; run sheet E0.2, R9-4"
+        }
+      ]
+    }
+  ],
+  "notMapped": [
+    {
+      "item": "New Mexico / Virginia Work State labels: NM Employee (1157030), VA Employee (1157031)",
+      "why": "Not in Sara's workbook and not sent until United Care works in those states; a NM or VA Work State gets no state label and logs a warning. Not tested live (Zeke QT); old matrix row TL2 removed 12/14; unit-only stage5EmployeeMappings.test.mjs.",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), Labels State row 11/23; Workbook sheet 'BT Dashboard Labels' rows 3-5 list CO/NY/NJ only"
+    },
+    {
+      "item": "Referring Provider labels RP - NY / NJ / CO / NM / VA (1158185-1158189)",
+      "why": "Not in the BT workbook sheet; Zeke 12/09 'don't map the referring provider labels' (Q-066).",
+      "source": "Changelog D-2026-12-09-13"
+    },
+    {
+      "item": "BT/RBT personal email (Personal Email 138069)",
+      "why": "Left out for Phase I; no HubSpot property holds it. Kept as field row TF-10 (asserted blank).",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), Primary Email row 11/26"
+    },
+    {
+      "item": "email_contact (Contact email mirror) as the primary email source; workbook says 'contact card Email Address'",
+      "why": "The Doc wins: primary email is email on the BT/RBT record (Q-063 closed 12/04). Unit-only proof that it is never read: stage4and5PropertyLists.test.mjs (old row EXC-EMAILCONTACT-T).",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), Primary Email row 12/02 and 12/04; Workbook sheet 'BT.RBT Metadata Flow' row 6"
+    },
+    {
+      "item": "location_home (Contact Location dropdown) as the mailing state; workbook says '+ Location +'",
+      "why": "The Doc wins: the mailing state is state_home (Zeke 11/26). Unit-only proof (old row EXC-LOCHOME-T).",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row 11/26; Workbook sheet 'BT.RBT Metadata Flow' row 7"
+    },
+    {
+      "item": "Workbook 'Work Address street address + City' (two parts)",
+      "why": "The Doc wins: all five work-address parts are joined into 133819 (Zeke 11/26, as built).",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), Work Address row 11/26; Workbook sheet 'BT.RBT Metadata Flow' row 8"
+    },
+    {
+      "item": "HubSpot external_system_id as a CR to HS writeback (workbook row 4 direction)",
+      "why": "Zeke 12/02: HubSpot is the source; nothing is written back to external_system_id. Used only as a decoy (TK-12).",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), section 6 External System ID row 12/02"
+    },
+    {
+      "item": "Workday ID as External System ID; temporary External System ID replaced later; 'waiting' status; checklist error (old rows BR2 as worded, BR9, BR10, BR10 checklist, R1-WD, R-WD, R2-14)",
+      "why": "Removed 12/04 (D-2026-12-04-26, -27, -33, -34): External System ID is always the record ID at create; workday_id goes to 148668; no waiting state; a checklist tick is success.",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), External System ID row 12/04 notes"
+    },
+    {
+      "item": "Workday ID 7-digit format check ending the run as error",
+      "why": "Replaced 12/04 (D-2026-12-04-42): sent as it is, warning only.",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), External System ID row 12/04 (D-2026-12-04-42)"
+    },
+    {
+      "item": "Date of birth placeholder 01/01/2000 on create",
+      "why": "Removed 12/04 (D-2026-12-04-21): a blank date fails the create.",
+      "source": "Start here and shared rules (t.0), Employee DateOfBirth row 12/04"
+    },
+    {
+      "item": "entered_in_centralreach = Yes, then send_to_credentialing = Yes, then the creates box centralreach_creates_only as the BT/RBT create gate",
+      "why": "Replaced 12/11 by send_to_onboarding = true (workflow trigger). Since 12/15 the code reads send_to_onboarding itself with the record gate and no longer reads centralreach_creates_only (BUILD-PLAN decision 78, Zeke 2026-12-15). Test records still set send_to_credentialing = Yes because the sandbox create webhook flow's only branch needs it.",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row 12/11; src/constants/hubspot.mjs EMPLOYEE_CREATE_SIGNAL_PROPERTY; BUILD-PLAN.md decision 78"
+    },
+    {
+      "item": "Old rows BR14 (retry schedule), BR14 (webhook and poller at once), BR15 (dead-letter alert and reports)",
+      "why": "Removed 12/14: no requirement line in the Doc tabs or workbook (BR14); production operations moved to the cutover list (BR15).",
+      "source": "sandbox-test-matrix.md Business rules, 12/14 chat 11 rulings"
+    },
+    {
+      "item": "Old row N4-T (BT/RBT promoted to BCBA with the same email)",
+      "why": "Removed 12/14: no Doc requirement names a promotion test. Q-025 (one Workday ID on a BT and a BCBA) stays open with United Care; working rule: one Workday ID = one CentralReach employee (unit-only workdayDuplicateProtection.test.mjs).",
+      "source": "sandbox-test-matrix.md rows added 2026-12-14; Open questions Q-025"
+    },
+    {
+      "item": "Backup creates by the poller / daily sweep and the forced webhook failure window (WH-503, NJB-T-ND)",
+      "why": "Zeke 12/15 Q12-3: no forced webhook failure; NJ-B BT/RBT 1 is a webhook create. Backup create is unit-only (employeeCreateWebhookOnly.test.mjs), NOT PROVEN end-to-end.",
+      "source": "Run sheet Revision 8, R8-3"
+    },
+    {
+      "item": "Workday ID alerts (HubSpot workflow 1929214033) and Q-029",
+      "why": "A HubSpot workflow; the integration sends nothing. Open with United Care.",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), External System ID row 12/04 (Q-029)"
+    },
+    {
+      "item": "Production 'updates only' and 'existing in CentralReach' segments (Q-004)",
+      "why": "Applies at the production cut-over only; sandbox uses today's sandbox gates.",
+      "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row 12/02 (Q-004)"
+    }
+  ],
+  "openQuestions": [
+    {
+      "question": "Guide wording only: the BT/RBT create rule changed on 2026-12-15 (create = sandbox_test_field = true and send_to_onboarding = true; centralreach_creates_only no longer read), but the Requirements Doc and the Changelog carry no 12/15 note. The Doc's 12/11 note (BT/RBT tab Entry and updates and section 6 Trigger cells; t.0 Requirement 1) still says the code reads the creates box. Add the dated note now?",
+      "options": [
+        "a) Add a 12/15 dated note to those Doc cells and one Changelog entry (wording from BUILD-PLAN decision 78)",
+        "b) Leave the Doc until the production gate re-review Zeke named on 12/15"
+      ],
+      "recommendation": "a. The requirement itself is settled (Zeke 2026-12-15, BUILD-PLAN decision 78, built and unit-tested); only the guide is behind. Guide edits need Zeke's word. Rows TK-01 and TK-19 already follow the 12/15 rule.",
+      "source": "BUILD-PLAN.md decision 78; src/constants/hubspot.mjs EMPLOYEE_CREATE_SIGNAL_PROPERTY; BT/RBT tab (t.4sus95hf6wb7) Entry and updates row 12/11; Changelog newest entry D-2026-12-14-01"
+    },
+    {
+      "question": "Inactive signal delivery: the sandbox BT/RBT refresh flow 1931820080 (revision 11, last changed 12/11) has no trigger on inactive; matrix row FLOW-T expects it to enrol on inactive. As read on 12/15 FLOW-T does not match. Effect: in the stage-driven chain (TK-08) no BT/RBT webhook fires and the run is the poller's; on a BT/RBT stage move (TK-07) the webhook can read the record before flow 1925715567 has set inactive. Fix the flow before the run?",
+      "options": [
+        "a) Add an inactive property-change trigger to flow 1931820080 in the sandbox, then read FLOW-T again",
+        "b) Leave the flow: accept the poller as the path for TK-07 / TK-08, record the first source, and reword FLOW-T"
+      ],
+      "recommendation": "a. It is the path production needs as well (an Inactive signal should not wait for a poll), and FLOW-T already says a flow that does not match is fixed during testing. It is a HubSpot sandbox workflow edit, so it needs Zeke's word.",
+      "source": "HubSpot sandbox 52311591, GET automation/v4/flows/1931820080 on 2026-12-15 (triggers: 21 mapped properties incl. hs_pipeline_stage, plus the two start dates; no inactive, home_apt or date_of_birth); sandbox-test-matrix.md row FLOW-T"
+    },
+    {
+      "question": "Q-070 (Open, with Danny): the long-term External System ID value, and what the 'External System ID' checklist tick and alert should check. It does not block the sandbox run. Which way before the production cut-over?",
+      "options": [
+        "a) Keep the HubSpot record ID for good; payroll and reports read the Workday ID from field 148668",
+        "b) Hold the production cut-over until Danny and Sara answer Q-070"
+      ],
+      "recommendation": "Run the sandbox now with the record ID at create (Zeke 12/09; rows TF-01, TK-03). Ask Danny for a or b before the cut-over; a matches what is built, and CentralReach rejects any later change of the ID (12/11).",
+      "source": "Open questions tab Q-070 (status Open, owner Danny); BT/RBT tab (t.4sus95hf6wb7) External System ID row 12/09 and 12/11 notes"
+    }
+  ],
+  "review": {
+    "reviewer": "Fable 5.2 high",
+    "reviewedAt": "2026-12-15T17:51:46+00:00",
+    "corrections": [
+      {
+        "rowId": "rounds.round1",
+        "what": "Wrong: not every record carries the create trigger pair in its create body. NY-W BT/RBT 2 gets it at E3.1b (push E3-ENTER-W part 2) and NJ-B BT/RBT 1 at E5.3 a (push E5-BACKUP).",
+        "source": "scripts/sandbox/e2e-plan.mjs createValues(NYW).bt2 and createValues(NJB).bt1 (no trigger keys); pushes E3-ENTER-W, E5-BACKUP"
+      },
+      {
+        "rowId": "rounds.round2",
+        "what": "Added: label rows describe the set after U1; later label legs and the update gate are pointed to TK-10, TK-16, TK-19.",
+        "source": "scripts/sandbox/e2e-plan.mjs pushes E7-RULES-c, E12-LINKED; promoteTickName"
+      },
+      {
+        "rowId": "TF-01",
+        "what": "Round 1 / 2 cells: the decoy is on BT/RBT 1 only (not BT/RBT 2, not NJ-B); the NJ-B note was copied into the NY and CO cells; Q-070 is Open with Danny, not paused.",
+        "source": "scripts/sandbox/e2e-plan.mjs (--decoys on bt1 of each set); Open questions tab Q-070 (status Open, owner Danny)"
+      },
+      {
+        "rowId": "TF-02",
+        "what": "Round 2 NJ was wrong ('unchanged'): NJ-W BT/RBT 1 has employee_id cleared at E12.3 (LV-10 a) and written back by the integration, no create. Round 1 NJ: NJ-B BT/RBT 1 added. reqIds LV-10, EID-2 added.",
+        "source": "scripts/sandbox/e2e-plan.mjs push E12-UNLINK; sandbox-test-matrix.md rows LV-10 (a), EID-T (NJB-T at E5.3 a); BT/RBT tab Employee ID row 12/11 (D-2026-12-11-08)"
+      },
+      {
+        "rowId": "TF-03",
+        "what": "HubSpot label was wrong: the sandbox label is 'Central Reach Record Link'. Round 1 now gives the link format; Round 2 NJ was wrong ('Unchanged'): cleared and written back at E12.3 on BT/RBT 1.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15 (property central_reach_link_to_rt_rbt); src/workflows/employeeSyncWorkflow.mjs:256; scripts/sandbox/e2e-plan.mjs push E12-UNLINK"
+      },
+      {
+        "rowId": "TF-04",
+        "what": "Round 1 NJ: NJ-B BT/RBT 1 added.",
+        "source": "scripts/sandbox/e2e-plan.mjs createValues(NJB).bt1"
+      },
+      {
+        "rowId": "TF-05",
+        "what": "Rule was wrong: the hand-made X04-3 records miss email (X04-3a) and last name (X04-3b), not the first name. The blank first-name legs are updates on NJ-W BT/RBT 1 (E8.1, LV-42) and BT/RBT 2 (E11.2, X04-3); added to Round 2 NJ. NJ-B added to Round 1 NJ.",
+        "source": "scripts/sandbox/e2e-plan.mjs hand-made X04-3a / X04-3b; pushes E8-SETUP, E9-RESTORE, E11-ERR-B, E11-RESTORE-B"
+      },
+      {
+        "rowId": "TF-07",
+        "what": "Round 2 NJ: the unreadable-date leg on NJ-W BT/RBT 1 (E11.3, BT-084) was missing. Label set to the sandbox label 'Date of Birth'.",
+        "source": "scripts/sandbox/e2e-plan.mjs pushes E11-FORCED-LV18, E12-RESTORE; HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-08",
+        "what": "Round 2 CO was wrong for BT/RBT 2 ('not edited'): its Contact gets an unreadable gender at E11.3 (BT-088), skipped. Label set to the sandbox label 'Gender - Employee'.",
+        "source": "scripts/sandbox/e2e-plan.mjs push E11-FORCED-LV18 (COW bt2Contact); HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-09",
+        "what": "Round 2 NY: the malformed-email leg on NY-W BT/RBT 2 (E11.3, BT-078) was missing.",
+        "source": "scripts/sandbox/e2e-plan.mjs push E11-FORCED-LV18-MAL"
+      },
+      {
+        "rowId": "TF-11",
+        "what": "HubSpot label set to the sandbox label (Street (Home)). Rule and expected values confirmed.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-13",
+        "what": "HubSpot label set to the sandbox label (City (Home)). Rule and expected values confirmed.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-14",
+        "what": "HubSpot label set to the sandbox label (State (Home)). Rule and expected values confirmed.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-15",
+        "what": "HubSpot label set to the sandbox label (Postal Code (Home)). Rule and expected values confirmed.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-16",
+        "what": "HubSpot label set to the sandbox label (Phone Number). Rule and expected values confirmed.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-12",
+        "what": "Added: home_apt is not a refresh-flow trigger (a home_apt-only probe arrives by the poller).",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15 (flow 1931820080 triggers: 21 properties and the two start dates; no home_apt)"
+      },
+      {
+        "rowId": "TF-17",
+        "what": "Round 1 NJ: NJ-B BT/RBT 1 value added. Label set to the five sandbox labels.",
+        "source": "scripts/sandbox/e2e-plan.mjs createValues(NJB).bt1; HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-19",
+        "what": "Round 2: added that U1 swaps the BT association labels, so the expected count is the HubSpot value read back, not a fixed number.",
+        "source": "scripts/sandbox/e2e-plan.mjs U1(NYW/COW/NJW).associations"
+      },
+      {
+        "rowId": "TF-20",
+        "what": "Round 2 CO and NJ cells copied the NY sentence (LV-27 is a NY-W BT/RBT 1 screen look only). Label: the sandbox property label is 'Location'.",
+        "source": "sandbox-test-matrix.md rows LV-27, FZ3-T; HubSpot sandbox 52311591, read-only GET 2026-12-15"
+      },
+      {
+        "rowId": "TF-21",
+        "what": "Round 2 NJ: '(see open question)' removed. NJ-W BT/RBT 2 Inactive all run is settled (no start-date push on it in the plan).",
+        "source": "E2E-RUN-SHEET-2026-11-25.md R7-T4; sandbox-test-matrix.md rows T6-BLANK, INA-T3c; scripts/sandbox/e2e-plan.mjs push E4-ACT"
+      },
+      {
+        "rowId": "TLB-04..TLB-12",
+        "what": "HubSpot label wording only: the sandbox property label of location is 'Location' (the Doc calls it Work State(s)). Label IDs, rules and Round 1 / 2 values confirmed on all nine rows.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15; src/constants/centralReach.mjs; Workbook 'BT Dashboard Labels' rows 3-5, 9-14"
+      },
+      {
+        "rowId": "TK-01",
+        "what": "Sharpened: which records get the trigger in the create body and which later; why send_to_credentialing = Yes is still written (the create webhook flow's only branch needs it); the code rule is BUILD-PLAN decision 78.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15 (flows 1927972219, 1936103012); BUILD-PLAN.md decision 78; scripts/sandbox/e2e-plan.mjs"
+      },
+      {
+        "rowId": "TK-05",
+        "what": "howTested was wrong ('run each record's create signal once more': tick / untick tests were removed 12/11). Now the E3.1 creates plus the U-38 edit; NOT PROVEN wording added because home_apt sends no refresh webhook.",
+        "source": "sandbox-test-matrix.md rows BR3, U-38; scripts/sandbox/e2e-plan.mjs push E7-RULES-c; HubSpot sandbox 52311591, read-only GET 2026-12-15 (flow 1931820080)"
+      },
+      {
+        "rowId": "TK-07",
+        "what": "Steps named (E11.1, E11.1 restore, E13.3, E7.S). Added the fact that the refresh flow has no trigger on inactive, so the signal arrives with the stage-move webhook or by the poller.",
+        "source": "scripts/sandbox/e2e-plan.mjs pushes E11-ERR-A, E11-RESTORE-A, E13-SIG, E7-SDI; HubSpot sandbox 52311591, read-only GET 2026-12-15 (flow 1931820080: 0 occurrences of inactive)"
+      },
+      {
+        "rowId": "TK-08",
+        "what": "Added: in the stage-driven chain no BT/RBT webhook fires on inactive (refresh flow has no such trigger), so the run is the poller's; the two timed reads are named.",
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15 (flow 1931820080); scripts/sandbox/e2e-plan.mjs push E7-SDI (chain read at 10 and 20 minutes)"
+      },
+      {
+        "rowId": "TK-10",
+        "what": "Expected label set spelled out with IDs. Plan value 'Colorado;New Jersey' confirmed; the run sheet (R7-T9) names 'Colorado;New York' for the same leg: mismatch noted.",
+        "source": "scripts/sandbox/e2e-plan.mjs push E7-RULES-c (BR12); E2E-RUN-SHEET-2026-11-25.md R7-T9"
+      },
+      {
+        "rowId": "TK-13",
+        "what": "howTested was wrong: X04-3a is a blank email and X04-3b a blank last name; no hand-made record has a blank first name (that is an update leg, TF-05).",
+        "source": "scripts/sandbox/e2e-plan.mjs hand-made X04-3a, X04-3b, DOB-T, R20-T, Q8-4b-T; push E3-ENTER-HM"
+      },
+      {
+        "rowId": "TK-14",
+        "what": "howTested was wrong: the E11.3 legs run on W-set records (NJ-W BT/RBT 1 date, CO-W BT/RBT 2 Contact gender, NY-W BT/RBT 2 email), not on hand-made records. M02 is unit-only, not a live SDI-DISQ leg.",
+        "source": "scripts/sandbox/e2e-plan.mjs pushes E11-ERR-A, E11-RESTORE-A, E11-FORCED-LV18, E11-FORCED-LV18-MAL, E12-RESTORE; E7-SDI comment (M02 UNIT-ONLY, q8SkipBadField.test.mjs)"
+      },
+      {
+        "rowId": "TK-16",
+        "what": "Expected was vague and miscounted the base labels ('base three and 1131825': the base set is 1052618, 1052643, 1131825). Per-leg label sets with IDs added.",
+        "source": "sandbox-test-matrix.md rows R2-20, R3-7, X06-2; scripts/sandbox/e2e-plan.mjs pushes E7-RULES-a, E12-LINKED"
+      },
+      {
+        "rowId": "TK-19",
+        "what": "Row added: the update gate (record gate + centralreach_updates_only, ticked by promote flow 1935391616) was missing; every Round 2 expected value depends on it.",
+        "source": "BUILD-PLAN.md decisions 76, 78; src/lib/syncEligibility.mjs; scripts/sandbox/e2e-plan.mjs promoteTickName; HubSpot sandbox 52311591, read-only GET 2026-12-15 (flow 1935391616 sets centralreach_updates_only = true)"
+      },
+      {
+        "rowId": "notMapped (create gate)",
+        "what": "Reworded: the 12/15 create rule is settled by BUILD-PLAN decision 78, not an open question; the reason send_to_credentialing = Yes is still written is the create flow's webhook branch.",
+        "source": "BUILD-PLAN.md decision 78; HubSpot sandbox 52311591, read-only GET 2026-12-15 (flow 1927972219 branch)"
+      },
+      {
+        "rowId": "openQuestions",
+        "what": "Dropped: NJ-W BT/RBT 2 status (settled: Inactive all run; the stale '(activated later at E4.8)' text in matrix row NJW-T2-U1 is a wording fix outside this file) and the workbook gid question (not a BT/RBT question). Create-trigger question narrowed to a guide-note item (requirement settled 12/15). Q-070 sharpened. Added: refresh flow has no inactive trigger.",
+        "source": "E2E-RUN-SHEET-2026-11-25.md R7-T4; BUILD-PLAN.md decision 78; Open questions tab Q-070; HubSpot sandbox 52311591, read-only GET 2026-12-15 (flow 1931820080)"
+      },
+      {
+        "rowId": "TK-02",
+        "what": "Unit cites given line numbers (SF5): :164, :662",
+        "source": "src/tests/smoke/stage7RecordGateEveryPath.test.mjs:164; src/tests/smoke/stage3Poller.test.mjs:662",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "TK-19",
+        "what": "Unit cite given line numbers: stage7TwoGates :114 (update gate only), :388 (linked record, updates box blank: skipped)",
+        "source": "src/tests/smoke/stage7TwoGates.test.mjs:114, :388",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "TF-02",
+        "what": "Round 2 NJ (LV-10 a): found through the saved link (matrix LV-10 12/14 BT leg), plus the 12/15 create-gate note",
+        "source": "sandbox-test-matrix.md row LV-10 (12/14 BT/RBT leg, 12/15 note); src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "TF-03",
+        "what": "Round 2 NJ (LV-10 a): 12/15 create-gate note added",
+        "source": "src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "TK-20",
+        "what": "ADDED: production with no record gate refuses the BT/RBT create path (create_gate_not_configured), UNIT-ONLY",
+        "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "TK-21",
+        "what": "ADDED: decision 77 gate-settings check, UNIT-ONLY plus the E0.2 read-back",
+        "source": "src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting)",
+        "by": "12/15 alignment"
+      }
+    ],
+    "confirmedRows": 16
+  }
+}

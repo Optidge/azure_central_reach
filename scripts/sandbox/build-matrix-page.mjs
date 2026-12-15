@@ -5,7 +5,8 @@
 //   node scripts/sandbox/build-matrix-page.mjs --report   -> also prints counts and unplaced rows
 //
 // Input : docs/workstreams/architecture-update/sandbox-test-matrix.md
-// Output: docs/workstreams/architecture-update/uca-sandbox-matrix.html
+// Output: docs/workstreams/architecture-update/uca-sandbox-matrix-detailed-2026-12-14.html
+// (the simplified uca-sandbox-matrix.html is built by build-matrix-v2-pages.mjs; this script never overwrites it)
 //
 // Re-run after any change to the markdown; the page is always rebuilt in full.
 // Read-only toward the matrix: this script never writes the markdown.
@@ -19,7 +20,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
 const DIR = path.join(REPO, "docs", "workstreams", "architecture-update");
 const MATRIX = path.join(DIR, "sandbox-test-matrix.md");
-const OUT = path.join(DIR, "uca-sandbox-matrix.html");
+const OUT = path.join(DIR, "uca-sandbox-matrix-detailed-2026-12-14.html");
 const REPORT = process.argv.includes("--report");
 
 // ---------------------------------------------------------------- parse markdown

@@ -7,6 +7,11 @@
 //   restaffing    (R) the staffed CO-W Case, from First Three Days through R1-R4 and back.
 // API = a PATCH of dealstage; WORKFLOW = a PATCH of the step's trigger properties, after which a sandbox workflow
 // moves the stage (the script polls until it lands, about 10 minutes at most: a timeout is FAIL).
+// Run rules 2026-12-15 (settle.mjs; run sheet "Run rules (2026-12-15)"): after each move the script waits 5 minutes,
+// reads HubSpot and CentralReach, and while a judged value has not settled reads again every 5 minutes, up to 20 minutes
+// (a WORKFLOW step's clock starts when the workflow has moved the Case). Not settled at 20 minutes = FAIL with the time.
+// Each step prints a STEP line (UTC start / end, Case and CentralReach IDs, settle minutes, verdict) and writes a
+// paste-ready record-timeline KQL file for Zeke (no az call); both go to sandbox-rounds (settle.mjs STEP_LEDGER_FILE).
 // Judged: Active Client, In-Active Client, the 15-ID stage group and the staffing labels (the four sent and the
 // two retired, remove-only). State and Home labels follow their own sources and are not judged. case_status is
 // judged against workflow 1925703301 (Cold on Paused / Disqualified / Discharged / Closed Lost / Lost in the
@@ -34,12 +39,10 @@
 //
 // Usage (repo root; NODE_USE_ENV_PROXY=1 when the sandbox needs the proxy):
 //   node scripts/sandbox/stage-walk.mjs [--walk case|after-ongoing|restaffing] [--case <HubSpot Case ID>] [--dry-run]
-//   node scripts/sandbox/stage-walk.mjs --walk <segment> --case <HubSpot Case ID> --live [--wait <seconds>]
+//   node scripts/sandbox/stage-walk.mjs --walk <segment> --case <HubSpot Case ID> --live
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CASE_STAGE_LABEL_GROUP_IDS } from "../../src/mappings/client/caseStageLabels.mjs";
-import { buildClientMetadata } from "../../src/mappings/client/buildClientMetadata.mjs";
 import {
   CENTRAL_REACH_CLIENT_LABELS as CL, CENTRAL_REACH_CLIENT_STAGE_LABELS as SL,
   CENTRAL_REACH_CLIENT_STAFFING_LABELS as STAFFING, CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS
@@ -47,13 +50,14 @@ import {
 import * as P from "./e2e-plan.mjs";
 import * as CR from "./check-cr-record.mjs";
 import { ROUNDS_DIR, allowedPushIds, targetRefusals, writeDayProblem, writeDoorProblems } from "./create-test-records.mjs";
+import { SETTLE, FUNCTION_APP, settleLoop, stepRecord, recordTimelineKql, saveStepOutput, STAFFING_LABEL_IDS, JUDGED_LABEL_IDS, judgedLabels as judged,
+  expectedLabels } from "./settle.mjs";
 
-export const DEFAULT_WAIT_SECONDS = 300;
 // A WORKFLOW step: poll the Case until the workflow moved it (QP 3.1 item 11: about 10 minutes, then FAIL).
 export const MOVE_TIMEOUT_SECONDS = 600;
 export const POLL_SECONDS = 30;
-export const STAFFING_LABEL_IDS = Object.freeze([...Object.values(STAFFING), ...CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS]);
-export const JUDGED_LABEL_IDS = Object.freeze([CL.ACTIVE_CLIENT, CL.IN_ACTIVE_CLIENT, ...CASE_STAGE_LABEL_GROUP_IDS, ...STAFFING_LABEL_IDS]);
+// The judged labels and the mapper's expectation live in settle.mjs (shared with the push's settle read).
+export { STAFFING_LABEL_IDS, JUDGED_LABEL_IDS, expectedLabels };
 const CASE_TYPE = P.TYPES.deal;
 // Never written by the walk (QP 3.1 item 9): workflows own them.
 export const NEVER_WRITTEN = Object.freeze(["case_status", "staffing_status"]);
@@ -66,7 +70,6 @@ const LABEL_NAMES = Object.fromEntries([...Object.entries({ ...CL, ...SL }), ...
   .map(([name, id]) => [id, name]));
 for (const id of CENTRAL_REACH_REMOVE_ONLY_LABEL_IDS) LABEL_NAMES[id] ??= "RETIRED_STAFFING";
 
-const judged = (ids) => [...new Set(ids)].filter((id) => JUDGED_LABEL_IDS.includes(id)).sort((a, b) => a - b);
 const named = (ids) => ids.map((id) => `${id} ${LABEL_NAMES[id] ?? "?"}`).join(", ");
 const sameIds = (a, b) => a.length === b.length && a.every((id, i) => id === b[i]);
 const blank = (v) => String(v ?? "").trim() === "";
@@ -129,12 +132,6 @@ export const ALLOWED_API_STAGES = Object.freeze([...new Set([...Object.values(WA
 export const stepWriteNames = (step) => (step.route === "WORKFLOW" ? Object.keys(step.props) : ["dealstage"]);
 export const TRIGGER_PROPERTIES = Object.freeze([...new Set(Object.values(WALK_PLANS).flatMap((w) => w.steps.flatMap((s) => [
   ...(s.route === "WORKFLOW" ? Object.keys(s.props) : []), ...Object.keys(s.setup ?? {})])))]);
-
-// The judged labels the real mapper requires for a Case on `stageId` with `caseStatus` and `staffingStatus`.
-export function expectedLabels(stageId, caseStatus, staffingStatus = "") {
-  const { requiredLabelIds } = buildClientMetadata({ deal: { properties: { dealstage: stageId, case_status: caseStatus, staffing_status: staffingStatus } } });
-  return judged(requiredLabelIds);
-}
 
 // ---- Guards (pure) ----
 export function portalProblem(account) {
@@ -286,6 +283,7 @@ export function liveIo() {
     crGet: CR.crGet,
     crLabels: CR.freshLabels,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+    saveStep: (record, kqlText) => saveStepOutput(ROUNDS_DIR, record, kqlText),
     allowedIds: allowedPushIds,
     runStarted: readRunStart,
     dayProblem: () => writeDayProblem()
@@ -293,7 +291,8 @@ export function liveIo() {
 }
 
 // ---- The walk ----
-export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECONDS, timeoutSeconds = MOVE_TIMEOUT_SECONDS, pollSeconds = POLL_SECONDS, io, log = console.log }) {
+const settleText = (settle) => `${settle.firstWaitMs / 60000} min, then every ${settle.recheckMs / 60000} min up to ${settle.maxMs / 60000} min`;
+export async function liveWalk({ caseId, walk, settle = SETTLE, timeoutSeconds = MOVE_TIMEOUT_SECONDS, pollSeconds = POLL_SECONDS, io, log = console.log }) {
   const plan = WALK_PLANS[walk];
   if (!plan) throw new Error(`Unknown walk ${walk}: ${WALK_NAMES.join(", ")}.`);
   const restorable = walk === "restaffing"; // QP 3.1 item 16: the restore applies to segment R only
@@ -339,7 +338,7 @@ export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECOND
   const startStage = String(first.properties.dealstage);
   s.caseVerified = true;
   log(`Sandbox ${P.SANDBOX_PORTAL} confirmed. Case ${s.caseId}: walk ${walk} (segment ${plan.segment}, ${plan.label}), starting stage ${startStage}, ` +
-    `case_status ${first.properties.case_status}. Wait ${waitSeconds} s after a move; a WORKFLOW move times out after ${timeoutSeconds} s. ` +
+    `case_status ${first.properties.case_status}. Settle reads after a move (run rule 1, 12/15): ${settleText(settle)}; a WORKFLOW move times out after ${timeoutSeconds} s. ` +
     `Ctrl-C does not restore: put dealstage back to ${startStage} by hand${restorable ? "" : " only if the plan says so (segments A and B are not moved back)"}.`);
 
   await io.crOpen();
@@ -354,7 +353,8 @@ export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECOND
   }
 
   // QP 3.1 items 13-14: FAIL only on a value that differs from the plan; a different dealstage is a hijack: FAIL + stop.
-  const judge = async (step) => {
+  // One read of HubSpot and CentralReach: settled = no problem; a hijack stops the settle loop at once.
+  const readStep = async (step) => {
     const stageId = stageIdOf(step.stageKey);
     const props = (await readCase())?.properties ?? {};
     const status = String(props.case_status ?? "").trim();
@@ -370,12 +370,34 @@ export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECOND
       !got && "CentralReach label answer not readable",
       got && !sameIds(want, got) && `missing [${want.filter((id) => !got.includes(id)).join(", ")}], extra [${got.filter((id) => !want.includes(id)).join(", ")}]`
     ].filter(Boolean);
-    counts[problems.length ? "fail" : "pass"] += 1;
-    log(`${problems.length ? "FAIL" : "PASS"} ${step.n} stage ${stageId} (${step.stageKey}, ${step.route}), case_status ${status || "blank"}, staffing_status ${staffing || "blank"}: ` +
-      `expected [${named(want)}]; CentralReach [${got ? named(got) : "-"}]${problems.length ? `; ${problems.join("; ")}` : ""} (${step.row})`);
-    if (hijack) throw new Error(`Stopped: ${hijack}.`);
+    return { settled: !problems.length, stop: Boolean(hijack), hijack, problems,
+      text: `${step.n} stage ${stageId} (${step.stageKey}, ${step.route}), case_status ${status || "blank"}, staffing_status ${staffing || "blank"}: ` +
+        `expected [${named(want)}]; CentralReach [${got ? named(got) : "-"}]` };
   };
-  // QP 3.1 item 11: PATCH, then poll until the Case is on the target (a WORKFLOW move), then the label wait.
+  // Run rule 1 (12/15): after a move, the settle loop (5 min, then every 5 min up to 20 min); a step with no move is read
+  // once. Run rule 2: the STEP line and the paste-ready KQL file for Zeke.
+  const judge = async (step, { moved, startUtc }) => {
+    const r = await settleLoop({ read: () => readStep(step), sleep: io.sleep, settle: moved ? settle : { firstWaitMs: 0, recheckMs: 0, maxMs: 0 },
+      onRead: ({ result, waitedMinutes, last }) => {
+        if (!last) log(`  NOT SETTLED ${step.n} at ${waitedMinutes} min: ${result.problems.join("; ")}; reading again in ${settle.recheckMs / 60000} min`);
+      } });
+    const problems = [...r.problems, ...(moved && !r.settled && !r.stop ? [`not settled at ${r.waitedMinutes} min (run rule 1 cap)`] : [])];
+    const verdict = problems.length ? "FAIL" : "PASS";
+    counts[verdict === "FAIL" ? "fail" : "pass"] += 1;
+    const when = !moved ? "no move: read once" : r.settled ? `settled in ${r.settleMinutes} min` : `not settled at ${r.waitedMinutes} min`;
+    log(`${verdict} ${r.text}${problems.length ? `; ${problems.join("; ")}` : ""} [${when}] (${step.row})`);
+    const endUtc = new Date().toISOString();
+    const how = step.route === "API" ? "dealstage" : `WORKFLOW ${P.STAGE_MOVE_WORKFLOWS[step.workflowKey]} via ${Object.keys(step.props).join(", ")}`;
+    const rec = io.saveStep(stepRecord({ script: "stage-walk", run: walk, step: step.n,
+      stageUpdate: moved ? `${how} -> ${stageIdOf(step.stageKey)} ${step.stageKey}` : `none (already on ${stageIdOf(step.stageKey)})`,
+      hubspotIds: [s.caseId], crIds: [crId], startUtc, endUtc, settled: r.settled, settleMinutes: r.settleMinutes, waitedMinutes: r.waitedMinutes,
+      reads: r.reads, verdict, problems }),
+    recordTimelineKql({ recordId: s.caseId, startUtc, endUtc, title: `stage-walk ${walk} ${step.n}: Case ${s.caseId}, CentralReach ${crId}` }));
+    log(`STEP ${JSON.stringify(rec)}`);
+    log(`  KQL for Application Insights (${FUNCTION_APP}): ${rec.kqlFile}`);
+    if (r.hijack) throw new Error(`Stopped: ${r.hijack}.`);
+  };
+  // QP 3.1 item 11: PATCH, then poll until the Case is on the target (a WORKFLOW move); the settle wait is in judge.
   const applyStep = async (step) => {
     const target = stageIdOf(step.stageKey);
     if (step.setup) { await patch(Object.keys(step.setup), await resolveProps(step.setup)); s.setupWritten = step.cleanup ?? null; }
@@ -392,7 +414,6 @@ export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECOND
       waited += pollSeconds;
       stage = String((await readCase())?.properties?.dealstage ?? "");
     }
-    await io.sleep(waitSeconds * 1000);
   };
 
   let current = startStage;
@@ -400,12 +421,14 @@ export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECOND
   try {
     for (const step of plan.steps) {
       const target = stageIdOf(step.stageKey);
-      if (current === target && step.route === "API" && !step.setup) log(`  ${step.n}. already on ${target}: no move, read only`);
+      const startUtc = new Date().toISOString();
+      const moved = !(current === target && step.route === "API" && !step.setup);
+      if (!moved) log(`  ${step.n}. already on ${target}: no move, read only`);
       else {
         await applyStep(step);
         current = target;
       }
-      await judge(step);
+      await judge(step, { moved, startUtc });
     }
     if (restorable && s.setupWritten) { await patch(Object.keys(s.setupWritten), s.setupWritten); s.setupWritten = null; }
     if (restorable && current === startStage) s.moved = false;
@@ -434,9 +457,9 @@ export async function liveWalk({ caseId, walk, waitSeconds = DEFAULT_WAIT_SECOND
 }
 
 // The dry run: every segment (or the one given), each step with its route, trigger properties and expected labels.
-export function dryRun({ caseId, waitSeconds, walk }, log = console.log) {
+export function dryRun({ caseId, walk }, log = console.log) {
   const walks = walk ? [walk] : WALK_NAMES;
-  log(`DRY RUN: no network call, no settings read. Case ${caseId ?? "(give --case with --live)"}; wait ${waitSeconds} s after a move; ` +
+  log(`DRY RUN: no network call, no settings read. Case ${caseId ?? "(give --case with --live)"}; settle reads after a move (run rule 1, 12/15): ${settleText(SETTLE)}; ` +
     `a WORKFLOW move is polled every ${POLL_SECONDS} s for up to ${MOVE_TIMEOUT_SECONDS} s.`);
   log("Judged: Active Client, In-Active Client, the 15-ID stage group and the staffing labels. Expected labels from buildClientMetadata " +
     "with the expected case_status (the stage rule of the case_status workflow) and staffing_status:");
@@ -455,33 +478,33 @@ export function dryRun({ caseId, waitSeconds, walk }, log = console.log) {
     }
   }
   log(`--live would make, for ${walks.length === 1 ? `--walk ${walks[0]}` : "the three walks"}: up to ${patchesMax} PATCHes, one judged read per step (${steps} steps); ` +
-    `CentralReach 1 token request and ${steps + 2 * walks.length} GETs; at least ${Math.ceil((steps * waitSeconds) / 60)} minutes.`);
+    `CentralReach 1 token request and ${steps + 2 * walks.length} GETs (more when a step needs a settle recheck); ` +
+    `at least ${(steps * SETTLE.firstWaitMs) / 60000} minutes, at most ${(steps * SETTLE.maxMs) / 60000} minutes plus the WORKFLOW moves.`);
   return { walks, steps };
 }
 
 export function parseArgs(args) {
-  const known = new Set(["--case", "--wait", "--live", "--dry-run", "--walk"]);
-  const withValue = ["--case", "--wait", "--walk"];
+  if (args.includes("--wait")) throw new Error("--wait is removed (run rule 1, 12/15): the settle wait is fixed in settle.mjs (5 min, then every 5 min up to 20 min).");
+  const known = new Set(["--case", "--live", "--dry-run", "--walk"]);
+  const withValue = ["--case", "--walk"];
   const valueOf = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   const unknown = args.filter((a, i) => a.startsWith("--") ? !known.has(a) : !withValue.includes(args[i - 1]));
   if (unknown.length) throw new Error(`Unknown argument(s): ${unknown.join(" ")}`);
   if (args.includes("--live") && args.includes("--dry-run")) throw new Error("Give --live or --dry-run, not both.");
   const caseId = valueOf("--case");
   if (caseId !== undefined && !/^\d+$/.test(caseId)) throw new Error("--case must be digits (a HubSpot Case ID).");
-  const wait = valueOf("--wait") ?? String(DEFAULT_WAIT_SECONDS);
-  if (!/^\d+$/.test(wait) || Number(wait) > 3600) throw new Error("--wait must be whole seconds, 0 to 3600.");
   const walk = valueOf("--walk");
   if (walk !== undefined && !WALK_PLANS[walk]) throw new Error(`--walk is one of ${WALK_NAMES.join(", ")}.`);
   const live = args.includes("--live");
   if (live && !caseId) throw new Error("--live needs --case <HubSpot Case ID>.");
   if (live && !walk) throw new Error(`--live needs --walk ${WALK_NAMES.join("|")}.`);
-  return { caseId, waitSeconds: Number(wait), live, walk };
+  return { caseId, live, walk };
 }
 
 export async function main(args = process.argv.slice(2), { io, log = console.log } = {}) {
   const a = parseArgs(args);
   if (!a.live) return dryRun(a, log);
-  return liveWalk({ caseId: a.caseId, walk: a.walk, waitSeconds: a.waitSeconds, io: io ?? liveIo(), log });
+  return liveWalk({ caseId: a.caseId, walk: a.walk, io: io ?? liveIo(), log });
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

@@ -469,14 +469,18 @@ function preReadRow(id, row, found, at) {
   const got = String(found ?? "").trim().toLowerCase();
   if (row.preRead.want === "chain") {
     // FINAL M9 (W-CHAIN-T): RECORDED; found Inactive, any isActive verdict of the leg's checks is NOT PROVEN (saved), the leg still runs.
+    // 12/15 (E13-PRE-SIG): chainWant "false": the set-up value is isActive false (NJW-T before INS-X1 / INS-X2); anything else
+    // makes those rows NOT PROVEN the same way.
+    const chainWant = String(row.preRead.chainWant ?? "true");
     logPreRead(row.preRead.row, "RECORDED", row.preRead.check);
-    if (got !== "true") {
+    if (got !== chainWant) {
       const saved = readRoundJson(P.PREREAD_FILE) ?? {};
-      saved[row.preRead.key] = P.preReadEntry({ push: row.preRead.check, row: row.preRead.row, source: "CentralReach isActive", legChecks: row.preRead.legChecks });
+      saved[row.preRead.key] = P.preReadEntry({ push: row.preRead.check, row: row.preRead.row, source: "CentralReach isActive", legChecks: row.preRead.legChecks,
+        ...(chainWant !== "true" ? { found: `isActive "${got}", not ${chainWant}` } : {}) });
       mkdirSync(resolve(ROUNDS_DIR), { recursive: true });
       writeFileSync(resolve(ROUNDS_DIR, P.PREREAD_FILE), JSON.stringify(saved, null, 2));
     }
-    return report("SKIP", id, `RECORDED isActive "${got}" before ${row.preRead.row} (W-CHAIN-T: recorded, not judged${got !== "true" ? `; isActive rows of ${row.preRead.legChecks.join(", ")} are NOT PROVEN (set-up changed)` : ""})`, at);
+    return report("SKIP", id, `RECORDED isActive "${got}" before ${row.preRead.row} (${chainWant === "true" ? "W-CHAIN-T" : `set-up value ${chainWant}`}: recorded, not judged${got !== chainWant ? `; isActive rows of ${row.preRead.legChecks.join(", ")} are NOT PROVEN (set-up changed)` : ""})`, at);
   }
   if (row.preRead.want === "record") {
     logPreRead(row.preRead.row, "RECORDED", row.preRead.check);
@@ -596,6 +600,9 @@ async function e2eCheck(checkId) {
   // Spec 5.2: case_status / staffing_status / active_cases_count as HubSpot holds them (saved by --e2e-status).
   const held = readRoundJson("e2e-hubspot-state.json") ?? {};
   const preReads = readRoundJson(P.PREREAD_FILE) ?? {}; // FIX PASS M5
+  // 12/15 (item 5): a PROMOTE-TICK FAIL saved by --e2e-status at an earlier check: the record is not judged here (NOT
+  // PROVEN, set-up changed; no CentralReach call for it).
+  const promoteTicks = readRoundJson(P.PROMOTE_TICK_FILE) ?? {};
   const hubspotStateOf = (setId) => Object.fromEntries(Object.entries(held).filter(([k]) => k.startsWith(`${setId}.`)).map(([k, v]) => [k.split(".")[1], v]));
   console.log(`\nCheck ${checkId} (step ${check.step}). Read-only GETs.`);
   const failsBefore = counts.FAIL;
@@ -610,6 +617,8 @@ async function e2eCheck(checkId) {
       const where = `${r.set}/${r.record}`;
       if (!hsId) { report("SKIP", where, `round-${set.round}.json has no ID yet`); continue; }
       touched.add(`hs:${hsId}`);
+      const promoteBlock = P.promoteSetUpBlock(promoteTicks[`${r.set}.${r.record}`], checkId);
+      if (promoteBlock) { report("NOT PROVEN", where, promoteBlock); continue; }
       const externalId = P.externalIdOf(r.set, r.record, hsId, check.step);
       // FIX PASS M5: a pre-read record is judged on CentralReach isActive only.
       const rows = r.pre ? { [`${r.pre.row} pre-read`]: [{ ...P.isActiveRow(true), preRead: { ...r.pre, key: `${r.set}.${r.record}`, check: checkId } }] }
@@ -631,6 +640,8 @@ async function e2eCheck(checkId) {
     const where = `HM ${key}`;
     if (!hsId) { report("SKIP", key, "no saved HubSpot ID", where); continue; }
     touched.add(`hs:${hsId}`);
+    const promoteBlock = r.cr === "absent" ? null : P.promoteSetUpBlock(promoteTicks[`HM.${key}`], checkId);
+    if (promoteBlock) { report("NOT PROVEN", P.HANDMADE[key]?.row ?? key, promoteBlock, `${where} hs:${hsId}`); continue; }
     const kind = object === "deal" ? "client" : "employee";
     const esid = hsId; // 12/04 (rule 2): the HubSpot record ID; the old `workday:` lookup is removed
     const lookup = await crGet(`/contacts/${kind}/byExternalSystemId?ExternalSystemId=${encodeURIComponent(esid)}`, `/contacts/${kind}/byExternalSystemId`);

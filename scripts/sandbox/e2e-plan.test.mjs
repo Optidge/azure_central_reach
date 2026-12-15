@@ -118,11 +118,13 @@ test("[E2E rule 4][G-1] no planned write holds a gate box; the guard refuses one
   assert.equal(P.writeViolations({ centralreach_updates_only: "" }).length, 1);
 });
 
-test("[E2E rule 4][M2] sandbox_test_field: true at create (U-45a excepted); never true on an existing record; one untick", () => {
-  for (const w of PLANNED.filter((x) => x.atCreate && x.object !== "contact")) {
-    const hm = w.where.match(/^HM (\S+)$/)?.[1];
-    assert.equal(w.props[P.RECORD_GATE], hm?.startsWith("U-45a") ? "" : "true", w.where);
-  }
+test("[E2E rule 4][M2][Zeke 12/15] sandbox_test_field: true at every create (no exception); never true on an existing record; one untick", () => {
+  // 12/15 (Zeke: "every single record gets this field set ... Sandbox Test Field is equal to True"): the U-45a records are removed.
+  for (const w of PLANNED.filter((x) => x.atCreate && x.object !== "contact")) assert.equal(w.props[P.RECORD_GATE], "true", w.where);
+  for (const w of PLANNED.filter((x) => x.atCreate)) assert.deepEqual(P.createRecordGateProblems(w.object, w.props), [], w.where);
+  assert.ok(!Object.keys(P.HANDMADE).some((k) => /^U-45a/.test(k)), "U-45a records removed");
+  assert.ok(!P.PUSHES["E6-U45"], "push E6-U45 removed");
+  assert.equal(P.ARCHIVE_AFTER_LAST_CHECK, undefined, "ARCHIVE_AFTER_LAST_CHECK removed with U-45a-T");
   const gateEdits = PLANNED.filter((w) => !w.atCreate && P.RECORD_GATE in w.props);
   // 12/11 pruning: E6-U45U (the one forced untick, U-45 race leg) is removed: no planned write unticks the record gate.
   assert.deepEqual(gateEdits.map((w) => [w.push, P.targetKey(w.edit), w.props[P.RECORD_GATE], Boolean(w.edit.forcedRecordGateUntick)]), []);
@@ -131,6 +133,32 @@ test("[E2E rule 4][M2] sandbox_test_field: true at create (U-45a excepted); neve
   assert.equal(P.writeViolations({ [P.RECORD_GATE]: "" }).length, 1, "an untick outside E6-U45U refused");
   assert.equal(P.writeViolations({ [P.RECORD_GATE]: "" }, { forcedRecordGateUntick: true }).length, 0);
   assert.equal(P.writeViolations({ [P.RECORD_GATE]: "true" }, { atCreate: true }).length, 0);
+});
+
+test("[Zeke 12/15] guard: a Case, BCBA or BT/RBT create body without sandbox_test_field = \"true\" is refused (plan and write door)", async () => {
+  for (const object of ["deal", "bcba", "bt"]) {
+    for (const bad of [{}, { [P.RECORD_GATE]: "" }, { [P.RECORD_GATE]: "false" }, { [P.RECORD_GATE]: "yes" }]) {
+      assert.equal(P.createRecordGateProblems(object, bad).length, 1, `${object} ${JSON.stringify(bad)}`);
+      assert.match(P.writeViolations(bad, { atCreate: true, object }).join(), /Sandbox Test = True/, `${object} ${JSON.stringify(bad)}`);
+    }
+    assert.deepEqual(P.createRecordGateProblems(object, { [P.RECORD_GATE]: " true " }), []);
+    assert.deepEqual(P.writeViolations({ [P.RECORD_GATE]: "true" }, { atCreate: true, object }), []);
+  }
+  assert.deepEqual(P.createRecordGateProblems("contact", {}), [], "a Guardian Contact has no such property");
+  const { writeDoorProblems, handmadePlan } = await import("./create-test-records.mjs");
+  // The one create door (hs() -> writeDoorProblems): every create path (sets, hand-made, SDI, WALK-C, PH-*, CR-400, DUPWD,
+  // negatives, push creates) goes through it.
+  for (const object of ["deal", "bcba", "bt"]) {
+    const path = `/crm/v3/objects/${P.TYPES[object]}`;
+    assert.match(writeDoorProblems("POST", path, { properties: { first_name: "x" } }).join(), /Sandbox Test = True/, `${object} create without the field`);
+    assert.doesNotMatch(writeDoorProblems("POST", path, { properties: { [P.RECORD_GATE]: "true" } }).join(), /Sandbox Test/, `${object} create with the field`);
+  }
+  assert.deepEqual(writeDoorProblems("POST", `/crm/v3/objects/${P.TYPES.contact}`, { properties: { firstname: "x" } }), [], "a Guardian create");
+  assert.match(writeDoorProblems("POST", "/crm/v3/objects/2-99999", { properties: { [P.RECORD_GATE]: "true" } }).join(), /unknown object type/);
+  // An update is not a create: no Sandbox Test requirement on a PATCH body (re-tick stays refused separately).
+  assert.deepEqual(writeDoorProblems("PATCH", `/crm/v3/objects/${P.TYPES.bt}/1`, { properties: { home_apt: "x" } }), []);
+  // Every hand-made plan passes the guard (no record is created without the field).
+  for (const k of Object.keys(P.HANDMADE)) assert.ok(!handmadePlan(k, { su9: null }).problems.some((x) => /Sandbox Test/.test(x)), k);
 });
 
 test("[E2E spec 10.1] SSN-shape refusal: hubspot_owner_id exempt by name only; no other planned value has the shape", () => {
@@ -184,13 +212,101 @@ test("[E2E rule 5] every push target is a record of this run's set or hand-made 
   }
 });
 
+test("[Zeke 12/15] Case entry guard: a Case meant to sync carries enter_in_central_reach = Yes (create body or its Entered edit); the rest is on CASE_ENTRY_OPEN", async () => {
+  assert.deepEqual(P.caseEntryProblems(), [], "every Case the plan creates or edits passes the guard");
+  for (const v of ["Yes", "CDE;Yes", "Yes;Insurance Card(s)", " Yes "]) assert.ok(P.caseEntryIsYes(v), v);
+  for (const v of ["", "No", "Insurance Card(s)", "Yes please", null]) assert.ok(!P.caseEntryIsYes(v), String(v));
+  assert.deepEqual(P.caseCreateEntryProblems({}), [], "no entry property: entered later by its push (checked plan-wide)");
+  assert.deepEqual(P.caseCreateEntryProblems({ [P.ENTRY.deal]: "CDE;Yes" }), []);
+  for (const bad of ["", "No", "Insurance Card(s)"]) assert.match(P.caseCreateEntryProblems({ [P.ENTRY.deal]: bad }).join(), /meant to sync carries Yes/, bad);
+  const { writeDoorProblems } = await import("./create-test-records.mjs");
+  const caseCreate = (entry) => writeDoorProblems("POST", `/crm/v3/objects/${P.TYPES.deal}`, { properties: { [P.RECORD_GATE]: "true", [P.ENTRY.deal]: entry } });
+  assert.match(caseCreate("No").join(), /meant to sync carries Yes/, "the write door refuses a non-Yes Case create body");
+  assert.doesNotMatch(caseCreate("Yes").join(), /meant to sync/);
+  assert.doesNotMatch(writeDoorProblems("PATCH", `/crm/v3/objects/${P.TYPES.deal}/1`, { properties: { [P.ENTRY.deal]: "" } }).join(), /meant to sync/, "an update leg is judged by the plan guard, not the door");
+  // The OPEN list (Zeke decides; nothing removed): records never Entered and legs that write blank or no Yes.
+  assert.deepEqual(Object.keys(P.CASE_ENTRY_OPEN.records), ["HM.G-5", "HM.LV-31-C"]);
+  assert.deepEqual(Object.keys(P.CASE_ENTRY_OPEN.legs), ["U-18", "U-20", "R2-30 (stop rule 2)", "X02-1 (stop rule 2)", "X01-4 (stop rule 2)"]);
+  // Where Yes is set: the set Cases by their Entered edit (E3-ENTER-W; NJ-B at E5.3 a), WALK-C and the SDI Cases in the create body.
+  const enteredBy = (key) => P.RUN_ORDER.find((id) => P.flatEdits(id).some((e) => e.entry && P.targetKey(e) === key && P.caseEntryIsYes(e.props?.[P.ENTRY.deal])));
+  assert.deepEqual(P.SET_IDS.map((sId) => [sId, enteredBy(`${sId}.deal`)]), [["NYW", "E3-ENTER-W"], ["COW", "E3-ENTER-W"], ["NJW", "E3-ENTER-W"], ["NJB", "E5-BACKUP"]]);
+  for (const k of Object.keys(P.HANDMADE).filter((x) => P.HANDMADE[x].object === "deal" && (x === "WALK-C" || /^SDI-/.test(x)))) assert.ok(P.caseEntryIsYes(P.handmadeProps(k)[P.ENTRY.deal]), `${k}: Yes in the create body`);
+  // The guard runs before any write: pushPartPlan, handmadePlan and setPlan carry its problems.
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.equal((src.match(/P\.createTriggerProblems\(\)/g) ?? []).length, 3, "setPlan, handmadePlan and pushPartPlan run both trigger guards");
+  assert.match(src, /rule\.create && object === "deal" \? P\.caseCreateEntryProblems\(props\)/);
+  assert.deepEqual(P.createTriggerProblems(), []);
+});
+
+test("[Zeke 12/15] employee trigger guard: every BCBA / BT/RBT meant to sync carries send_to_onboarding \"true\" + send_to_credentialing Yes (create body or Entered edit); the rest is on EMPLOYEE_ENTRY_OPEN", async () => {
+  assert.deepEqual(P.employeeEntryProblems(), [], "every employee the plan creates or edits passes the guard");
+  assert.deepEqual(P.employeeCreateEntryProblems({}), [], "no trigger at create: Entered later by its push (checked plan-wide)");
+  assert.deepEqual(P.employeeCreateEntryProblems({ ...P.EMPLOYEE_ENTRY_PROPS }), []);
+  for (const bad of [{ send_to_onboarding: "true" }, { send_to_onboarding: "", send_to_credentialing: "Yes" }, { send_to_onboarding: "Yes", send_to_credentialing: "Yes" }]) {
+    assert.match(P.employeeCreateEntryProblems(bad).join(), /meant to sync carries/, JSON.stringify(bad));
+  }
+  const { writeDoorProblems, setPlan, handmadePlan, pushPartPlan } = await import("./create-test-records.mjs");
+  for (const object of ["bcba", "bt"]) {
+    const path = `/crm/v3/objects/${P.TYPES[object]}`;
+    assert.match(writeDoorProblems("POST", path, { properties: { [P.RECORD_GATE]: "true", send_to_onboarding: "true" } }).join(), /meant to sync carries/, `${object}: one trigger only`);
+    assert.doesNotMatch(writeDoorProblems("POST", path, { properties: { [P.RECORD_GATE]: "true", ...P.EMPLOYEE_ENTRY_PROPS } }).join(), /meant to sync/);
+  }
+  // Records never Entered and the stop-rule-2 clears: listed for Zeke, not removed; every key names a record or row the plan holds.
+  assert.deepEqual(Object.keys(P.EMPLOYEE_ENTRY_OPEN.records), ["NYW.bcba2", "COW.bcba2", "NJW.bcba2", "NJB.bcba2", "NJB.bt2", "HM.G-4", "HM.U-44"]);
+  assert.equal(Object.keys(P.EMPLOYEE_ENTRY_OPEN.legs).length, 11);
+  const rows = new Set(P.RUN_ORDER.flatMap((id) => P.flatEdits(id).map((e) => e.row)));
+  for (const row of Object.keys(P.EMPLOYEE_ENTRY_OPEN.legs)) assert.ok(rows.has(row), row);
+  // The plan-level guards reach every create path before a write.
+  for (const sId of P.SET_IDS) assert.ok(!setPlan(sId).problems.some((x) => /^(Case entry|employee trigger):/.test(x)), sId);
+  for (const k of Object.keys(P.HANDMADE)) assert.ok(!handmadePlan(k, { su9: null }).problems.some((x) => /meant to sync|employee trigger:|Case entry:/.test(x)), k);
+  assert.ok(!pushPartPlan("E5-BACKUP", 1, { allowed: new Set(), log: { entries: [] }, su9: null }).problems.some((x) => /trigger|entry/i.test(x)));
+});
+
+test("[12/15 item 5] PROMOTE-TICK-<row>: judged at the first status read with a CR ID; a FAIL makes later legs and checks on that record NOT PROVEN", async () => {
+  const at = "2026-12-15T15:00:00.000Z";
+  const plus = (min) => Date.parse(at) + min * 60000;
+  const base = { row: "NYW-C", object: "deal", checkId: "E3-W", crId: "123", crIdAt: at };
+  assert.equal(P.promoteTickRead({ ...base, crId: "" , updatesBox: "" }), null, "no CR ID yet: nothing judged");
+  const pass = P.promoteTickRead({ ...base, updatesBox: "true", now: plus(2) });
+  assert.equal(pass.status, "PASS");
+  assert.match(pass.text, /^PROMOTE-TICK-NYW-C: centralreach_updates_only true \(promote workflow 1935391552/);
+  assert.equal(P.promoteTickRead({ ...base, saved: pass.entry, updatesBox: "", now: plus(60) }), null, "a PASS is not judged again");
+  const wait = P.promoteTickRead({ ...base, updatesBox: "", now: plus(5) });
+  assert.equal(wait.status, "WAIT");
+  assert.equal(wait.entry, null, "WAIT saves nothing: the next read judges");
+  const fail = P.promoteTickRead({ ...base, updatesBox: "", now: plus(P.PROMOTE_TICK_WAIT_MINUTES) });
+  assert.equal(fail.status, "FAIL");
+  assert.match(fail.text, /workflow problem at E3-W .* NOT PROVEN \(set-up changed\); the script never writes the tick/);
+  assert.equal(P.promoteTickRead({ ...base, crIdAt: null, updatesBox: "" }).status, "NOT PROVEN", "an unreadable CR ID time is not judged");
+  assert.deepEqual(Object.values(P.PROMOTE_WORKFLOWS), ["1935391552", "1935383679", "1935391616"]);
+  // The block: the check that recorded the FAIL is judged as usual; any later check or leg is NOT PROVEN; a later true read is LATE.
+  assert.equal(P.promoteSetUpBlock(fail.entry, "E3-W"), null);
+  assert.match(P.promoteSetUpBlock(fail.entry, "E4-META"), /^NOT PROVEN \(set-up changed\): PROMOTE-TICK-NYW-C FAIL at E3-W/);
+  const late = P.promoteTickRead({ ...base, saved: fail.entry, checkId: "E4-META", updatesBox: "true", now: plus(40) });
+  assert.equal(late.entry.verdict, "LATE");
+  assert.equal(P.promoteSetUpBlock(late.entry, "E5-POLLON"), null);
+  const { promoteLegBlock } = await import("./create-test-records.mjs");
+  const ticks = { "NYW.deal": fail.entry };
+  assert.match(promoteLegBlock({ set: "NYW", record: "deal", props: { home_apt: "x" } }, ticks), /NOT PROVEN/);
+  assert.match(promoteLegBlock({ set: "NYW", record: "guardianContact", props: { phone: "x" } }, ticks), /NOT PROVEN/, "a Guardian edit feeds the Case");
+  assert.equal(promoteLegBlock({ set: "NYW", record: "deal", entry: true, props: {} }, ticks), null, "an Entered (create) leg is never blocked");
+  assert.equal(promoteLegBlock({ set: "COW", record: "deal", props: {} }, ticks), null);
+  // Wired: --e2e-status judges it from its own counted GET; the push and check-cr-record honour the block; the tick is never written.
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(src, /P\.promoteTickRead\(\{ saved: ticks\[key\]/);
+  assert.match(src, /if \(promoteBlockedLine\(e, e\.row\)\) return \{ wrote: false \}/);
+  const cr = readFileSync(new URL("./check-cr-record.mjs", import.meta.url), "utf8");
+  assert.equal((cr.match(/P\.promoteSetUpBlock\(promoteTicks\[/g) ?? []).length, 2);
+  assert.match(P.writeViolations({ [P.UPDATES_BOX]: "true" }).join(), /gate box/);
+});
+
 test("[E2E spec 3.5, 9.3] every push edit names a row; one failure cause per record per part; holds refuse --write", () => {
   for (const id of P.RUN_ORDER) {
     for (const e of P.PUSHES[id].edits) if (!e.manual) assert.ok(e.row, `${id}: an edit without a row`);
     assert.deepEqual(P.validatePush(id), [], id); // ruling a: U-28 left E11-ERR-A, so no push mixes a failure cause on one record
   }
   for (const id of ["E3-ENTER-W", "E3-ENTER-HM", "E3-CR400", "E3-Q8OPT", "E4-META", "E4-U1W", "E4-WD", "E4-DUPWD", "E5-BACKUP",
-    "E6-G4", "E6-G5", "E6-U45", "E7-RULES-a", "E7-RULES-b",
+    "E6-G4", "E6-G5", "E7-RULES-a", "E7-RULES-b",
     "E7-RULES-c", "E7-RULES-d", "E7-STAGE", "E7-RELABEL", "E7-OWNER", "E8-SETUP", "E9-RESTORE",
     "E4-FZ2", "E4-ACT", "E4-PH", "E7-SDI", "E8-FZ2", "E10-NJ20", "E11-R89", "E13-SIG",
     "E11-ERR-A", "E11-RESTORE-A", "E11-TERM", "E11-FORCED-LV18-MAL", "E13-BLANK-SRC", "E11-ERR-B", "E11-RESTORE-B", "E11-FORCED-LV18",
@@ -760,20 +876,22 @@ test("[Review 2a decoys] decoy PATCHes are opt-in (--decoys) and listed by the o
   assert.match(src, /if \(decoyPlans\) \{/, "createSet writes decoys only when planned");
 });
 
-test("[Fix pass 12/09, must-fix 6][12/11 pruning] E12-UNLINK: no hold; 2 parts; no LV-12 edit; LV-09 without the creates-box untick", async () => {
+test("[Fix pass 12/09, must-fix 6][12/11 pruning][12/15 R8-2] E12-UNLINK: no hold; 1 part (LV-10 a); no LV-12 or LV-09 edit", async () => {
   const { pushPartPlan } = await import("./create-test-records.mjs");
   assert.deepEqual(P.pushHolds("E12-UNLINK"), [], "no hold on any edit of E12-UNLINK");
   const parts = P.pushParts("E12-UNLINK");
-  assert.equal(parts.length, 2, "12/04: LV-11 and LV-10 (b) moved to HELD-WORKDAY-ESID; 12/11: LV-12 and the LV-09 untick / tick removed");
+  assert.equal(parts.length, 1, "12/04: LV-11 and LV-10 (b) moved to HELD-WORKDAY-ESID; 12/11: LV-12 removed; 12/15 (Zeke Q12-2): the LV-09 part dropped");
   const edits = P.flatEdits("E12-UNLINK");
   assert.ok(!edits.some((e) => e.row === "LV-12"), "LV-12 removed (Zeke 12/11 Q2)");
+  assert.ok(!edits.some((e) => /LV-09/.test(e.row ?? "") || (e.manual && /LV-09/.test(e.manual))), "LV-09 removed (Zeke 12/15 Q12-2)");
+  assert.ok(!edits.some((e) => e.set === "COW"), "no CO-W edit left");
   assert.ok(!edits.some((e) => e.manual && /unticks|ticks the creates box/.test(e.manual)), "no hand tick or untick of the creates box");
   assert.ok(!edits.some((e) => e.props && e.props.workday_id === "5284617"), "5284617 is no longer written");
-  const last = parts[1].filter((e) => !e.manual);
-  assert.deepEqual(last.map((e) => [e.set, e.record, e.row]), [["COW", "deal", "LV-09"], ["COW", "deal", "LV-09"]]);
-  for (const [part, only] of [[1, null], [2, null], [2, "COW"], [2, "NJW"]]) {
-    const plan = pushPartPlan("E12-UNLINK", part, { allowed: new Set(), only, log: { entries: [] } });
-    assert.ok(!plan.problems.some((p) => /^HOLD /.test(p)), `part ${part} only ${only}: no HOLD refuses --write`);
+  assert.deepEqual(parts[0].filter((e) => !e.manual).map((e) => [e.set, e.record, e.row]), [["NJW", "bcba", "LV-10 (a)"], ["NJW", "bt1", "LV-10 (a)"]]);
+  assert.ok(!P.CHECKS["E12-UNLINK"].records.some((r) => r.set === "COW" && r.record === "deal"), "the check reads no CO-W Case");
+  for (const only of [null, "NJW"]) {
+    const plan = pushPartPlan("E12-UNLINK", 1, { allowed: new Set(), only, log: { entries: [] } });
+    assert.ok(!plan.problems.some((p) => /^HOLD /.test(p)), `only ${only}: no HOLD refuses --write`);
   }
 });
 
@@ -955,7 +1073,7 @@ test("[S2] the push-log intent is on disk before the PATCH: a lost answer never 
   assert.equal(ok.rec.status, "done");
 });
 
-test("[S1] a creates-box or run FAIL after an Entered write stops the next Entered write", async () => {
+test("[S1][12/15] a run FAIL after an Entered write stops the next Entered write; no creates-box wait", async () => {
   const { runPushEdits } = await import("./create-test-records.mjs");
   const edits = P.editsToWrite("E3-ENTER-W", 2, { log: { entries: [] } }).edits;
   assert.equal(edits.length, 3);
@@ -965,16 +1083,43 @@ test("[S1] a creates-box or run FAIL after an Entered write stops the next Enter
       afterEntered: async () => P.enteredStopReason(outcome) });
     return { applied, r };
   };
-  const tickFail = await runWith({ tick: { ok: false, detail: "not ticked" }, run: { ok: false } });
-  assert.deepEqual(tickFail.applied, [edits[0].idx], "only the first Entered was written");
-  assert.match(tickFail.r.stopped, /did not tick centralreach_creates_only/);
-  assert.equal(tickFail.r.notWritten.length, 2);
-  const noRun = await runWith({ tick: { ok: true }, run: { ok: false, detail: "no last_sync_at" } });
-  assert.deepEqual(noRun.applied, [edits[0].idx]);
+  // 12/15 (Zeke Messages 6, 7): centralreach_creates_only is no longer the create gate: a missing tick stops nothing.
+  const noTick = await runWith({ tick: { ok: false, detail: "not ticked" }, run: { ok: true } });
+  assert.equal(noTick.r.stopped, null, "the creates-box tick is not read");
+  const noRun = await runWith({ run: { ok: false, detail: "no last_sync_at" } });
+  assert.deepEqual(noRun.applied, [edits[0].idx], "only the first Entered was written");
   assert.match(noRun.r.stopped, /no integration run seen/);
-  const fine = await runWith({ tick: { ok: true }, run: { ok: true } });
+  assert.equal(noRun.r.notWritten.length, 2);
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /waitForCreatesTick/, "no wait for the creates-box tick after an Entered write");
+  const fine = await runWith({ run: { ok: true } });
   assert.equal(fine.applied.length, 3);
   assert.equal(fine.r.stopped, null);
+});
+
+test("[run rule 1][12/15] a push pauses after every written stage update, before the next edit, also when the part stops there", async () => {
+  const { runPushEdits } = await import("./create-test-records.mjs");
+  assert.ok(P.isStageUpdateEdit({ props: { dealstage: "x" } }));
+  assert.ok(P.isStageUpdateEdit({ props: { send_to_onboarding: "true", send_to_credentialing: "Yes" } }), "the create trigger pair: one stage update");
+  assert.ok(P.isStageUpdateEdit({ props: { inactive: "Inactive" } }));
+  assert.ok(P.isStageUpdateEdit({ props: { case_status: "Cold" } }));
+  assert.ok(P.isStageUpdateEdit({ props: { case_fail: "Success BT/RBT1" }, movesTo: "firstThreeDays" }), "a trigger a workflow turns into a move");
+  assert.ok(P.isStageUpdateEdit({ entry: true, props: {} }));
+  assert.ok(P.isStageUpdateEdit({ batch: [{ props: { home_apt: "x" } }, { props: { hs_pipeline_stage: "y" } }] }));
+  assert.ok(!P.isStageUpdateEdit({ props: { home_apt: "x" } }));
+  assert.ok(!P.isStageUpdateEdit({ manual: "click" }));
+  // Every push of the plan that moves a stage is paused by the runner (none is a batch of stage moves).
+  const stageEdits = P.RUN_ORDER.flatMap((id) => P.PUSHES[id].edits.filter((e) => P.isStageUpdateEdit(e)));
+  assert.ok(stageEdits.length > 50);
+  assert.equal(stageEdits.filter((e) => e.batch).length, 0);
+  const order = [];
+  const edits = [{ idx: "0", props: { dealstage: "a" } }, { idx: "1", props: { home_apt: "b" } }, { idx: "2", entry: true, props: {} }, { idx: "3", props: { dealstage: "c" } }];
+  const r = await runPushEdits(edits, { apply: async (e) => { order.push(`write ${e.idx}`); return { wrote: true, time: "t" }; },
+    afterEntered: async (e) => { order.push(`run-seen ${e.idx}`); return "stop"; }, settle: async (e) => { order.push(`pause ${e.idx}`); } });
+  assert.deepEqual(order, ["write 0", "pause 0", "write 1", "write 2", "run-seen 2", "pause 2"], "the stop comes after the pause; edit 3 is not written");
+  assert.equal(r.stopped, "stop");
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(src, /runPushEdits\(edits, \{ apply, afterEntered, wait, settle \}\)/);
 });
 
 test("[S3] no workday_id write without today's SU-9 PASS; a held test Workday ID stops for a new value", async () => {
@@ -997,112 +1142,60 @@ test("[S3] no workday_id write without today's SU-9 PASS; a held test Workday ID
   }
 });
 
-test("[Ruling e] NJ-B BT/RBT 1 is created by the poller inside WH-503; the window needs the operator's flag (LV-26 removed, phase B)", async () => {
-  const part2 = P.pushParts("E5-BACKUP")[1].filter((e) => !e.manual);
-  assert.ok(part2.some((e) => e.set === "NJB" && e.record === "bt1" && e.entry), "NJB BT/RBT 1 Entered inside the window");
-  assert.ok(part2.every((e) => e.window === "WH-503"));
-  assert.ok(P.CHECKS["E5-BACKUP"].records.some((r) => r.set === "NJB" && r.record === "bt1"));
-  const { pushPartPlan, parseArgs } = await import("./create-test-records.mjs");
-  const plan = (windowsOpen) => pushPartPlan("E5-BACKUP", 2, { allowed: new Set(), log: { entries: [] }, windowsOpen, su9: null });
-  assert.ok(plan([]).problems.some((p) => /^WINDOW WH-503 not confirmed open: pass --wh503-window-open/.test(p)));
-  assert.ok(!plan(["WH-503"]).problems.some((p) => /^WINDOW/.test(p)));
-  assert.deepEqual(parseArgs(["--e2e-push", "E5-BACKUP", "--wh503-window-open"]).windowsOpen, ["WH-503"]);
-  assert.deepEqual(parseArgs(["--e2e-push", "E5-BACKUP"]).windowsOpen, []);
-});
-
-test("[12/02, 12/04 Zeke] the NJ-B Case is a backup create only after the wait; one constant, the stamp read-back, WH-503 kept open", () => {
-  // 12/04 Zeke: the sandbox test waits 10 minutes (app setting CASE_BACKUP_CREATE_WAIT_MINUTES=10); the window is the wait plus one poll cycle.
-  assert.equal(P.CASE_BACKUP_CREATE_WAIT_MINUTES, 10);
-  assert.equal(P.BACKUP_WINDOW_MINUTES, 15);
-  assert.doesNotMatch(P.E5_BACKUP_WAIT_TEXT, /\b60 min/, "no 60-minute wait left in the backup text");
-  // 12/04 Zeke (employees: "The pollers are for back ups only"): one employee wait constant, one clock; the window covers the longer wait.
-  assert.equal(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES, 10);
-  assert.equal(P.EMPLOYEE_BACKUP_CLOCK_PROPERTY, "hs_lastmodifieddate");
-  assert.equal(P.BACKUP_WINDOW_MINUTES, Math.max(P.CASE_BACKUP_CREATE_WAIT_MINUTES, P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) + P.POLL_CYCLE_MINUTES);
-  assert.equal(P.CASE_BACKUP_CLOCK_PROPERTY, "entered_in_centralreach_at");
-  assert.deepEqual(P.CASE_BACKUP_SOURCES, ["intakePoller", "dailySweep"]);
-  // 12/02 Zeke: the NJB set's Case is created by the backup create (intakePoller or dailySweep), not at once by the poller.
-  const njb = P.setById("NJB").createdBy;
-  assert.doesNotMatch(njb, /poller \((BCBA|Case)/);
-  assert.match(njb, /backup creates inside WH-503: the Case \(intakePoller or dailySweep\)/);
-  assert.match(njb, /\(employeePoller or dailySweep\)/, "re-review (a): the employee backup source");
-  assert.match(njb, new RegExp(`the Case \\(intakePoller or dailySweep\\) only once entered_in_centralreach_at is ${P.CASE_BACKUP_CREATE_WAIT_MINUTES} min old`));
-  assert.match(njb, new RegExp(`the BCBA and BT/RBT 1 only once hs_lastmodifieddate is ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min old`));
-  // 12/02 Zeke: the NJ-B Case Entered edit names the expected gap (no run during the wait), so S1 does not stop part 2.
-  const part2 = P.pushParts("E5-BACKUP")[1].filter((e) => !e.manual);
-  const njbCase = part2.find((e) => e.set === "NJB" && e.record === "deal" && e.entry);
-  assert.ok(njbCase && njbCase.window === "WH-503");
-  assert.deepEqual(njbCase.expectsMissing.fields, ["client_id_number"]);
-  assert.match(njbCase.expectsMissing.outcome, /skipped backup_create_not_due/);
-  // 12/04 Zeke: the NJ-B BCBA and BT/RBT 1 are employee backup creates: S1 skipped, nothing before the employee wait.
-  for (const record of ["bcba", "bt1"]) {
-    const emp = part2.find((e) => e.set === "NJB" && e.record === record && e.entry);
-    assert.ok(emp && emp.window === "WH-503", `NJB ${record} Entered inside the window`);
-    assert.deepEqual(emp.expectsMissing.fields, ["employee_id"]);
-    assert.match(emp.expectsMissing.outcome, new RegExp(`no run that writes anything for ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min from hs_lastmodifieddate .*skipped backup_create_not_due.*one backup create by the poller or the sweep`));
-    assert.doesNotMatch(emp.expectsMissing.outcome, /one or two poll cycles/);
+test("[12/15 Zeke Q12-3] E5-BACKUP: no WH-503 window; the NJ-B Case, BCBA, BT/RBT 1 and PH-NJ-B are webhook creates at E5.3 a", async () => {
+  const edits = P.flatEdits("E5-BACKUP");
+  assert.ok(!edits.some((e) => e.window || e.pendingZeke), "no window or PENDING ZEKE edit");
+  assert.ok(!edits.some((e) => e.manual && /HUBSPOT_WEBHOOK_CLIENT_SECRET|WH-503 window|E5-BACKUP-EARLY|E5-BACKUP-CLOCK|E5\.4/.test(e.manual)), "no window, wait or restore step");
+  const writes = edits.filter((e) => !e.manual);
+  // (a) the four webhook creates, with S1's run check (no expectsMissing: a create run within the 3 minutes is expected).
+  for (const record of ["deal", "bcba", "bt1"]) {
+    const e = writes.find((x) => x.set === "NJB" && x.record === record && x.entry);
+    assert.ok(e, `NJB ${record} Entered`);
+    assert.equal(e.expectsMissing, undefined, `NJB ${record}: S1 judges the webhook create`);
   }
-  assert.ok(["bcba", "bt1"].every((record) => P.CHECKS["E5-BACKUP"].records.some((r) => r.set === "NJB" && r.record === record)), "E5-BACKUP verifies both employees");
-  // 12/02 Zeke: no "two poll cycles"; stamp read-back with STOP, a check before and after the wait, the window kept open.
-  const text = P.PUSHES["E5-BACKUP"].edits.at(-1).manual;
-  assert.equal(text, P.E5_BACKUP_WAIT_TEXT);
-  assert.doesNotMatch(text, /two poll cycles/);
-  assert.match(text, /read entered_in_centralreach_at on the NJ-B Case/);
-  assert.match(text, /STOP if it is blank .* or date-only \/ exactly 00:00:00 UTC/);
-  assert.match(text, new RegExp(`BEFORE THE WAITS .*before T \\+ ${P.CASE_BACKUP_CREATE_WAIT_MINUTES} min and TE \\+ ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min\\): \`e2e-check.sh E5-BACKUP-EARLY\``));
-  assert.match(text, /read hs_lastmodifieddate on the NJ-B BCBA and BT\/RBT 1 after the creates box tick/);
-  assert.match(text, /reasonCode backup_create_not_due are acceptable evidence \(backup_create_clock_unreadable: FAIL/);
-  assert.match(text, new RegExp(`Keep WH-503 open until at least the later of T and TE \\+ ${P.BACKUP_WINDOW_MINUTES} min`));
-  assert.match(text, /\(d\) AFTER that: `e2e-check.sh E5-BACKUP`/);
-  assert.match(text, /exactly one run per NJ-B record with operation create, outcome success.*the Case from intakePoller or dailySweep, the BCBA and BT\/RBT 1 from employeePoller or dailySweep/);
-  assert.match(text, /JUST BEFORE CLOSING \(re-review d\): `e2e-check.sh E5-BACKUP-CLOCK` re-reads hs_lastmodifieddate/);
-  assert.doesNotMatch(text, /by the poller\./, "no 'created by the poller at once'");
-  assert.ok(text.indexOf("(d) AFTER") < text.indexOf("restores the secret at E5.4"), "the secret is restored only after the after-wait check");
+  assert.deepEqual(writes.filter((e) => e.set === "NJB" && e.entry).map((e) => e.row), ["NJB-C", "NJB-B", "NJB-T"]);
+  const ph = writes.find((e) => e.handmade === "PH-NJ-B");
+  assert.ok(ph && ph.entry && !ph.expectsMissing, "PH-NJ-B Entered here (INA-B1, webhook create)");
+  // (c) the missed edits are removed; (d) GS-1 and (g) X07b-3b are kept.
+  assert.ok(!writes.some((e) => /-BK$/.test(e.row)), "NYW-BK / COW-BK / NJW-BK removed (UNIT-ONLY)");
+  assert.deepEqual(writes.filter((e) => e.row === "GS-1").map((e) => `${e.set}.${e.record}`), ["COW.guardianContact"]);
+  assert.deepEqual(writes.filter((e) => e.row === "X07b-3b").map((e) => e.set), P.W_SETS);
+  // The NJ-B set is made at E2.1 without the trigger (createdBy is not "webhook", so createValues adds no trigger).
+  assert.notEqual(P.setById("NJB").createdBy, "webhook");
+  assert.match(P.setById("NJB").createdBy, /^webhook, Entered at E5\.3 a/);
+  for (const r of ["bcba", "bt1"]) assert.ok(!("send_to_onboarding" in P.createValues("NJB")[r]), `NJB/${r}: no trigger at create`);
+  // The check reads the four creates (created by the workflow, success, the employees' create within the wait after the tick).
+  const c = P.CHECKS["E5-BACKUP"];
+  for (const record of ["deal", "bcba", "bt1"]) assert.ok(c.records.some((r) => r.set === "NJB" && r.record === record), `E5-BACKUP reads NJB ${record}`);
+  assert.ok(c.records.some((r) => r.handmade === "PH-NJ-B" && r.expect?.core?.isActive === "false"), "PH-NJ-B INA-B1: GET isActive false");
+  assert.ok(c.hubspot.some((h) => h.kind === "status" && h.values.join() === "success"));
+  // 12/15 (Zeke Messages 6, 7): no creates-box judge (createsByWorkflow, createAfterTick) on any check.
+  assert.ok(!c.hubspot.some((h) => ["backupCreateAfterWait", "nothingWritten", "clockRead", "createsTickedNoCrId", "createsByWorkflow", "createAfterTick"].includes(h.kind)));
+  for (const id of ["E5-BACKUP-EARLY", "E5-BACKUP-CLOCK", "E5-RETRY"]) assert.ok(!P.CHECKS[id], `${id} removed`);
+  for (const name of ["BACKUP_WINDOW_MINUTES", "E5_BACKUP_WAIT_TEXT", "WINDOW_FLAGS", "PENDING_ZEKE_FLAGS", "nothingWrittenProblems"]) assert.equal(P[name], undefined, `${name} removed`);
+  // The flags are gone: parseArgs keeps no window / pending list; a member that still carries one is refused.
+  const { pushPartPlan, parseArgs, handmadePendingRefusals } = await import("./create-test-records.mjs");
+  const a = parseArgs(["--e2e-push", "E5-BACKUP", "--wh503-window-open", "--wh503-zeke-answered"]);
+  assert.equal(a.windowsOpen, undefined);
+  assert.equal(a.pendingAnswered, undefined);
+  assert.ok(!pushPartPlan("E5-BACKUP", 1, { allowed: new Set(), log: { entries: [] }, su9: null }).problems.some((p) => /window|pendingZeke/.test(p)));
+  assert.deepEqual(handmadePendingRefusals(Object.keys(P.HANDMADE)), [], "no hand-made record is PENDING ZEKE");
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /--wh503-/, "no --wh503-* flag left");
+  assert.match(src, /carries \$\{m\.window \? `window/, "a member with a window or pendingZeke is refused");
 });
 
-test("[12/02 Zeke] S1 does not stop E5-BACKUP part 2 while the NJ-B Case waits for the backup create", async () => {
-  const { runPushEdits } = await import("./create-test-records.mjs");
-  const edits = P.editsToWrite("E5-BACKUP", 2, { log: { entries: [] } }).edits;
-  const applied = [];
-  const checked = [];
-  // No run is seen within S1's 3 minutes on the NJ-B Case (backup create only after the wait) nor on the NJ-B
-  // BCBA and BT/RBT 1 (12/02 Zeke: the poller, every 5 minutes, creates them inside WH-503).
-  const r = await runPushEdits(edits, { apply: async (e) => { applied.push(e.idx); return { wrote: true, object: e.record === "deal" ? "deal" : "bt", id: "1" }; },
-    afterEntered: async (e) => { checked.push(`${e.set} ${e.record}`); return e.set === "NJB" ? P.enteredStopReason({ tick: { ok: true }, run: { ok: false } }) : null; } });
-  assert.equal(r.stopped, null);
-  assert.equal(applied.length, edits.length, "every edit of part 2 written");
-  assert.ok(!checked.some((c) => c.startsWith("NJB ")), "S1 skipped on every NJ-B Entered edit");
-  assert.ok(["deal", "bcba", "bt1"].every((rec) => edits.some((e) => e.set === "NJB" && e.record === rec && e.entry)), "all three NJ-B Entered edits are in part 2");
-});
-
-test("[12/02, 12/04 Zeke] checks before and after the wait (Case and employees); KQL windows cover the wait; the NJ-B steps come after E5-BACKUP", () => {
-  const minutes = (since) => Number(/^(\d+)h$/.exec(since)[1]) * 60;
-  // The negative check: a Case or employee younger than its wait is not created (creates box ticked, no CR ID); the
-  // employees show nothing written by the integration (12/04 "employee backup create not due" row).
-  assert.deepEqual(P.CHECKS["E5-BACKUP-EARLY"].records, [{ set: "NJB", record: "deal" }, { set: "NJB", record: "bcba" }, { set: "NJB", record: "bt1" }]);
-  assert.deepEqual(P.CHECKS["E5-BACKUP-EARLY"].hubspot, [{ kind: "createsTickedNoCrId" }, { kind: "nothingWritten", only: ["bcba", "bt1"] }]);
-  // The "backup create due" row: E5-BACKUP judges the NJ-B employees' create came at least the employee wait after the tick.
-  assert.ok(P.CHECKS["E5-BACKUP"].hubspot.some((h) => h.kind === "backupCreateAfterWait" && h.set === "NJB" && h.only.join() === "bcba,bt1"));
-  assert.ok(minutes(P.CHECKS["E5-BACKUP-EARLY"].kql.since) >= P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES);
-  assert.equal(P.CHECKS["E5-BACKUP-EARLY"].step, "E5-BACKUP");
-  assert.deepEqual(P.checkIds("E5-BACKUP-EARLY"), ["E5-BACKUP-EARLY"]);
-  // 12/02 Zeke: the after-wait and retry windows cover the wait (unchanged 2h / 6h at 60 minutes).
-  assert.ok(minutes(P.CHECKS["E5-BACKUP"].kql.since) >= P.CASE_BACKUP_CREATE_WAIT_MINUTES + 60);
-  assert.ok(minutes(P.CHECKS["E5-BACKUP-EARLY"].kql.since) >= P.CASE_BACKUP_CREATE_WAIT_MINUTES);
-  assert.ok(minutes(P.CHECKS["E5-RETRY"].kql.since) >= P.CASE_BACKUP_CREATE_WAIT_MINUTES + 300);
+test("[12/15] the wait constants stay as setting read-backs and the re-enrolment judge; the NJ-B steps come after E5-BACKUP", () => {
+  assert.equal(P.CASE_BACKUP_CREATE_WAIT_MINUTES, 10);
+  assert.equal(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES, 10);
+  assert.deepEqual(P.APP_SETTING_READS.map((x) => x.name), ["EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES", "CASE_BACKUP_CREATE_WAIT_MINUTES", "INTAKE_POLLER_SCHEDULE"]);
   assert.equal(P.CHECKS["E5-BACKUP"].kql.since, "2h");
-  assert.equal(P.CHECKS["E5-RETRY"].kql.since, "6h");
-  assert.ok(P.CHECKS["E5-BACKUP"].records.some((r) => r.set === "NJB" && r.record === "deal"));
-  // 12/02 Zeke: U2-6, NJ-20 (phase B: E10.2 replaces E10.1) and the E7-RULES / E10 checks need the NJ-B Case created by E5-BACKUP first.
+  // U2-6, NJ-20 (phase B: E10.2 replaces E10.1) and the E7-RULES / E10 checks need the NJ-B Case created by E5-BACKUP first.
   const at = (id) => P.RUN_ORDER.indexOf(id);
+  assert.ok(at("E5-B7C") >= 0 && at("E5-B7C") < at("E5-BACKUP"), "B7-C fills the NJ-B BCBA Contact before the trigger");
   assert.ok(at("E5-BACKUP") >= 0 && at("E5-BACKUP") < at("E7-RULES-c") && at("E5-BACKUP") < at("E10-NJ20"));
   assert.ok(P.flatEdits("E7-RULES-c").some((e) => e.set === "NJB" && e.record === "deal" && e.row === "U2-6"));
   assert.ok(P.flatEdits("E10-NJ20").some((e) => e.set === "NJB" && e.record === "guardianContact" && /NJ-20/.test(e.row)));
-  // 12/02 Zeke: the KQL path proof accepts dailySweep as well as intakePoller and shows the operation.
-  const kql = readFileSync(new URL("./kql/e2e-runs.kql", import.meta.url), "utf8");
-  assert.match(kql, /source intakePoller or\n\/\/ dailySweep \(Case\)/);
-  assert.match(kql, /backup_create_not_due/);
-  assert.match(kql, /operation = kv\(text, "operation"\)/);
 });
 
 test("[Ruling a] U-28 runs after E11-RESTORE-A in its own push; the X01-1 BCBA Resigned move comes from an active stage", () => {
@@ -1262,16 +1355,41 @@ const section9 = async () => {
   return new Set(readRequirements(readFileSync(new URL("../../docs/workstreams/architecture-update/BUILD-PLAN.md", import.meta.url), "utf8")).map((r) => r.id));
 };
 
-test("[12/04 rule 1][12/11] the employee create trigger the sandbox workflows enrol on is send_to_onboarding = true; src names no employee trigger; the old signals neither create nor stop updates", async () => {
+test("[12/15] census match: send_to_onboarding is true in any case, trimmed; the Case option matches exactly", async () => {
+  const { entryValueIsSet } = await import("./create-test-records.mjs");
+  for (const v of ["true", "True", " TRUE ", "NA;true"]) assert.equal(entryValueIsSet(v, "true"), true, v);
+  for (const v of ["false", "NA", "", null, undefined, "Yes"]) assert.equal(entryValueIsSet(v, "true"), false, String(v));
+  assert.equal(entryValueIsSet("Yes;Other", "Yes"), true);
+  assert.equal(entryValueIsSet("yes", "Yes"), false);
+});
+
+test("[12/15 review] run-rule pauses x same-day trigger rule: an employee trigger write is checked again at the write (QF / N-01)", async () => {
+  const { sameDayAtWrite } = await import("./create-test-records.mjs");
+  const now = new Date().toISOString();
+  const twoDaysAgo = new Date(Date.now() - 2 * 86400000).toISOString();
+  const bcba = { object: "bcba", label: "NYW/bcba", id: "1" };
+  assert.doesNotThrow(() => sameDayAtWrite("R", bcba, { ...P.EMPLOYEE_ENTRY_PROPS }, { hs_createdate: now }));
+  assert.throws(() => sameDayAtWrite("R", bcba, { ...P.EMPLOYEE_ENTRY_PROPS }, { hs_createdate: twoDaysAgo }), /same day.*checked again at the write/);
+  assert.throws(() => sameDayAtWrite("R", { ...bcba, object: "bt" }, { send_to_onboarding: "true" }, {}), /not readable/);
+  assert.doesNotThrow(() => sameDayAtWrite("R", bcba, { home_apt: "x" }, { hs_createdate: twoDaysAgo }), "no trigger written");
+  assert.doesNotThrow(() => sameDayAtWrite("R", { object: "deal", label: "NYW/deal", id: "2" }, { enter_in_central_reach: "Yes" }, { hs_createdate: twoDaysAgo }), "the Case has no same-day rule");
+});
+
+test("[12/04 rule 1][12/11][12/15] the employee create trigger is send_to_onboarding = true, in the sandbox workflows and in src (EMPLOYEE_CREATE_SIGNAL_PROPERTY); the old signals neither create nor stop updates", async () => {
   // 12/11 (Danny; Zeke "a"): send_to_onboarding replaces send_to_credentialing; stored value "true" (label Yes).
   assert.deepEqual([P.ENTRY.bcba, P.ENTRY.bt, P.EMPLOYEE_ENTRY_YES], ["send_to_onboarding", "send_to_onboarding", "true"]);
   assert.equal(P.REPLACED_EMPLOYEE_ENTRY, "send_to_credentialing");
   assert.equal(P.ENTRY.deal, "enter_in_central_reach", "the Case is unchanged");
   assert.deepEqual([P.entryYesOf("deal"), P.entryYesOf("bcba"), P.entryYesOf("bt")], ["Yes", "true", "true"]);
-  // 12/11 Zeke: the integration code holds no employee trigger (it reads the creates box the workflow ticks).
+  // 12/15 (Zeke messages 6, 7): the code reads the employee trigger itself, send_to_onboarding, through
+  // EMPLOYEE_CREATE_SIGNAL_PROPERTY; centralreach_creates_only is no longer read. The old 12/04 names stay absent.
   const constants = await import("../../src/constants/hubspot.mjs");
   assert.equal("EMPLOYEE_ENTRY_PROPERTY" in constants, false);
   assert.equal("EMPLOYEE_ENTRY_YES_VALUE" in constants, false);
+  // 12/15: the new create-signal constant is named on purpose: the property is the trigger the code reads, not the creates box.
+  assert.equal(constants.EMPLOYEE_CREATE_SIGNAL_PROPERTY, P.ENTRY.bcba);
+  assert.equal(constants.EMPLOYEE_CREATE_SIGNAL_PROPERTY, P.ENTRY.bt);
+  assert.equal("EMPLOYEE_CREATE_SIGNAL_PROPERTY" in constants, true);
   assert.equal(constants.CASE_ENTRY_PROPERTY, P.ENTRY.deal);
   // QF closed (ledger SH-01 / R01): every employee trigger edit writes both boxes.
   for (const e of P.flatEdits("E3-ENTER-W").filter((x) => x.entry && x.record !== "deal")) assert.deepEqual(e.props, { send_to_onboarding: "true", send_to_credentialing: "Yes" }, `${e.set}.${e.record}`);
@@ -1537,38 +1655,28 @@ test("[12/04 rule 9] a second record with a linked record's Workday ID: E4-DUPWD
   assert.ok(P.CHECKS["E4-DUPWD"].records.every((r) => r.cr === "absent"), "no CentralReach employee");
 });
 
-test("[12/04 state file, review M2] re-enrolment: judged on the create timing, so a backup (poller) create FAILs it; Yes by push judged on the set employees", () => {
+test("[12/15 Zeke Messages 6, 7] no check expects centralreach_creates_only as the create gate (LV-41, REENROL, G0-7b removed)", async () => {
   assert.deepEqual(P.CREATE_WEBHOOK_WORKFLOWS, { bcba: "1928012921", bt: "1927972219" });
-  // Coverage fix 12/11: no extra record and no E3-REENROL leg; the set BCBAs carry Send to Onboarding = true in their
-  // create body, so row REENROL is judged on them (createAfterTick at E3-W / E3-NYW; the REENROL read at E3.1a / b).
   assert.equal(P.HANDMADE["HM-REENROL-B"], undefined, "no extra BCBA");
-  assert.equal(P.HANDMADE["HM-REENROL-T"], undefined, "review S1: no extra BT/RBT; the set employees carry the Yes-by-push case");
   assert.equal(P.PUSHES["E3-REENROL"], undefined);
-  assert.equal(P.CHECKS["E3-REENROL"], undefined);
   for (const s of P.W_SETS) assert.equal(P.createValues(s).bcba.send_to_onboarding, "true", `${s} BCBA: the trigger is in its create body`);
-  for (const id of ["E3-W", "E3-NYW"]) assert.ok(P.CHECKS[id].hubspot.some((h) => h.kind === "createAfterTick" && h.only.join() === "bcba,bt1,bt2"), `${id}: the set employees' create timing`);
-  // The judge (pure): PASS only for a create after the tick and inside the employee wait.
-  const t0 = "2026-12-05T15:00:00.000Z";
-  const plus = (min) => new Date(Date.parse(t0) + min * 60000).toISOString();
-  assert.deepEqual(P.createTimingProblems("webhook", t0, plus(1)), [], "webhook create one minute after the tick");
-  assert.match(P.createTimingProblems("webhook", t0, plus(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES + 1)).join(), /a backup create \(poller \/ sweep\), not the webhook/);
-  assert.match(P.createTimingProblems("webhook", t0, plus(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES)).join(), /backup create/, "exactly the wait counts as a backup create");
-  assert.match(P.createTimingProblems("webhook", t0, plus(-1)).join(), /before the creates box tick/);
-  assert.match(P.createTimingProblems("webhook", null, plus(1)).join(), /never ticked/);
-  assert.match(P.createTimingProblems("webhook", t0, null).join(), /never written/);
-  // The employee backup create due row: the reverse judge.
-  assert.deepEqual(P.createTimingProblems("backup", t0, plus(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES + 2)), []);
-  assert.match(P.createTimingProblems("backup", t0, plus(2)).join(), /before the 10-minute employee backup wait/);
+  const kinds = Object.values(P.CHECKS).flatMap((c) => c.hubspot.map((h) => h.kind));
+  for (const k of ["createsByWorkflow", "createAfterTick", "createsBlank", "backupCreateAfterWait"]) assert.ok(!kinds.includes(k), `${k}: no check uses it`);
+  for (const name of ["createTimingProblems", "REENROL_READ_TEXT", "reenrolmentExercised"]) assert.equal(P[name], undefined, `${name} removed`);
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  for (const re of [/kind === "createsByWorkflow"/, /kind === "createAfterTick"/, /NOT PROVEN REENROL/, /G0-7b \$\{h\.id\}/, /waitForCreatesTick/]) assert.doesNotMatch(src, re);
+  // The scripts still never write the box (decision 2), and the update gate is unchanged.
+  assert.deepEqual(P.GATE_BOXES, ["centralreach_creates_only", "centralreach_updates_only"]);
+  assert.match(P.writeViolations({ centralreach_creates_only: "true" }).join(), /gate box/);
+  assert.ok(Object.values(P.CHECKS).some((c) => c.hubspot.some((h) => h.kind === "promoteTiming")), "BR4-P (the updates-box tick timing) stays");
 });
 
 test("[12/04 Zeke, employee pollers are backups only] not due: nothing written; due: one create after the wait; webhook create unaffected", () => {
-  // Not due (E5-BACKUP-EARLY): the pure judge refuses any integration write.
-  assert.deepEqual(P.nothingWrittenProblems({ last_sync_at: "", last_sync_status: "", employee_id: "" }, "employee_id"), []);
-  assert.deepEqual(P.nothingWrittenProblems({ last_sync_status: "skipped", employee_id: "5" }, "employee_id"), ["last_sync_status is written", "employee_id is written"]);
+  // 12/15 (Zeke Q12-3): the not-due read (E5-BACKUP-EARLY, nothingWritten) is removed; the backup create is UNIT-ONLY.
   assert.equal(P.BACKUP_CREATE_NOT_DUE, "backup_create_not_due");
   assert.equal(P.BACKUP_CREATE_CLOCK_UNREADABLE, "backup_create_clock_unreadable");
   // Webhook unaffected: the S1 run check after an Entered write (3 minutes) is shorter than the employee wait, and
-  // E3-W judges each set employee created inside the wait (createAfterTick).
+  // 12/15: the create-after-tick judge is removed (no create gate box); App Insights `source` names the webhook.
   assert.ok(3 < P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES, "a webhook create is seen inside S1's 3 minutes, well before any backup create");
   // No row expects a poller employee create without the wait.
   for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) {
@@ -1709,7 +1817,8 @@ test("[Zeke 12/04][12/11] Send to Onboarding = true in the create body of every 
   assert.match(srcSets, /carry Send to Onboarding = true at create; E3-NYW is not recorded PASS today/);
   // The S1 stop runs after the create for those records (createSignalChecks).
   const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
-  assert.match(src, /async function createSignalChecks\(object, id, row, sinceIso\) \{\n  const tick = await waitForCreatesTick\(object, id, row\);\n  if \(tick\.ok\) await waitForRunSeen/);
+  // 12/15 (Zeke Messages 6, 7): the S1 run check only; no creates-box tick wait.
+  assert.match(src, /async function createSignalChecks\(object, id, row, sinceIso\) \{\n  await waitForRunSeen\(object, id, row, sinceIso\);/);
   assert.match(src, /if \(h\.entryAtCreate\) await createSignalChecks\(/);
   assert.match(src, /v\[x\]\[P\.ENTRY\.bcba\] === P\.EMPLOYEE_ENTRY_YES\)\) \{\n    await createSignalChecks\(/);
 });
@@ -1766,28 +1875,23 @@ test("[12/04 sandbox read] update-trigger gaps: one switch per property; an edit
   assert.ok(["E11-FORCED-LV18 BCBA-110", "E11-FORCED-LV18 BT-084", "E13-BLANK-b U2-7a"].every((x) => poller.includes(x)), poller.join(" | "));
 });
 
-test("[re-review b, c, d] re-enrolment exercised from App Insights; app settings read back; the employee clock re-read before WH-503 closes", async () => {
-  const run = (runTime, source, outcome, gate = "", operation = "") => ({ runTime, source, outcome, gate, operation });
+test("[re-review c, d][12/15] webhook source name; app settings read back; no employee clock read (WH-503 removed); re-enrolment judge removed", async () => {
   // Final-pass review 2: webhook runs are logged with source hubspotWorkflow (src hubspotWebhook.mjs, serviceBusClient.mjs).
   assert.equal(P.WEBHOOK_SOURCE, "hubspotWorkflow");
   const sbc = readFileSync(new URL("../../src/lib/serviceBusClient.mjs", import.meta.url), "utf8");
   assert.match(sbc, /source = "hubspotWorkflow"/);
-  const W = P.WEBHOOK_SOURCE;
-  assert.equal(P.reenrolmentExercised([run("10:00", W, "skipped", "create"), run("10:01", W, "success", "", "create")]).exercised, "yes");
-  assert.equal(P.reenrolmentExercised([run("10:01", W, "success", "", "create")]).verdict, "NOT PROVEN", "first webhook already after the tick");
-  assert.equal(P.reenrolmentExercised([run("10:00", W, "skipped", "create"), run("10:20", "employeePoller", "success", "", "create")]).verdict, "FAIL", "only a backup create");
-  assert.equal(P.reenrolmentExercised([run("10:00", "webhook", "skipped", "create"), run("10:01", "webhook", "success", "", "create")]).verdict, "FAIL", "\"webhook\" is not a source value");
-  assert.match(P.REENROL_READ_TEXT, /YES only when a run with source hubspotWorkflow, outcome skipped, gate create comes before/);
+  // 12/15 (Zeke Messages 6, 7): reenrolmentExercised / REENROL_READ_TEXT removed (no create-gate skip to re-enrol after).
+  assert.equal(P.reenrolmentExercised, undefined);
   for (const f of ["./e2e-plan.mjs", "./create-test-records.mjs"]) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), "utf8"), /source webhook|source === "webhook"/);
   const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
-  assert.match(src, /NOT PROVEN REENROL \$\{row\} hs:\$\{t\.id\}: \$\{P\.REENROL_READ_TEXT\}/);
+  assert.doesNotMatch(src, /NOT PROVEN REENROL/);
   assert.deepEqual(P.APP_SETTING_READS.map((x) => [x.name, x.expected]), [["EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES", "10"], ["CASE_BACKUP_CREATE_WAIT_MINUTES", "10"], ["INTAKE_POLLER_SCHEDULE", "0 */5 * * * *"]]);
   assert.equal(String(P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES), P.APP_SETTING_READS[0].expected);
   assert.equal(String(P.CASE_BACKUP_CREATE_WAIT_MINUTES), P.APP_SETTING_READS[1].expected);
   assert.match(src, /AZ-READ \$\{s\.name\}: expected/);
-  assert.deepEqual(P.CHECKS["E5-BACKUP-CLOCK"].records, [{ set: "NJB", record: "bcba" }, { set: "NJB", record: "bt1" }]);
-  assert.deepEqual(P.CHECKS["E5-BACKUP-CLOCK"].hubspot, [{ kind: "clockRead" }]);
-  assert.match(src, /kind === "clockRead"/);
+  // 12/15 (Zeke Q12-3): E5-BACKUP-CLOCK and its clockRead judge are removed with the WH-503 window.
+  assert.equal(P.CHECKS["E5-BACKUP-CLOCK"], undefined);
+  assert.doesNotMatch(src, /kind === "clockRead"/);
   assert.deepEqual(P.EMPLOYEE_BACKUP_SOURCES, ["employeePoller", "dailySweep"]);
   const poller = readFileSync(new URL("../../src/workflows/intakePollerWorkflow.mjs", import.meta.url), "utf8");
   assert.match(poller, /pollSource: "employeePoller"/);
@@ -1965,9 +2069,9 @@ test("[coverage fix 12/11] Cleanup 1332962645 update leg, TL3 U1c / U1d, Q8 crea
 
 test("[Zeke QQ; ledger QQ-1, R85] one archive call on the write allow-list: only --e2e-archive, only a negative test record without a CentralReach ID", async () => {
   const { writeDoorProblems, archiveRefusals, parseArgs } = await import("./create-test-records.mjs");
-  // PHASE B: + EM-BAD-B, DOB-U-B, R20-T (errors) and U-45a-T (BT/RBT review M-6: after its last check).
+  // PHASE B: + EM-BAD-B, DOB-U-B, R20-T (errors). 12/15: U-45a-T removed with the U-45a records (Sandbox Test = True on every record).
   assert.deepEqual([...P.NEGATIVE_TEST_RECORDS].sort(), ["CO-30", "CR-400-B", "CR-400-B2", "CR-400-T", "CR-400-T2", "DOB-B", "DOB-T", "DOB-U-B", "EM-BAD-B", "HM-DUPWD-B", "HM-DUPWD-T",
-    "NJ-5", "Q8-4b", "Q8-4b-T", "R20-T", "U-45a-T", "X02-1", "X03-1a", "X03-1b", "X04-3a", "X04-3b"].sort());
+    "NJ-5", "Q8-4b", "Q8-4b-T", "R20-T", "X02-1", "X03-1a", "X03-1b", "X04-3a", "X04-3b"].sort());
   assert.match(writeDoorProblems("DELETE", "/crm/v3/objects/0-3/123", undefined).join(), /archive refused/, "no archive without the mode");
   assert.match(writeDoorProblems("DELETE", "/crm/v3/objects/2-1/123", undefined, { archiveNegative: "U2-3-B" }).join(), /archive refused/, "a positive record is never archived");
   assert.deepEqual(writeDoorProblems("DELETE", "/crm/v3/objects/2-1/123", undefined, { archiveNegative: "NJ-5" }), []);
@@ -2086,13 +2190,14 @@ test("[PHASE B] BCBA fallback legs on PH-NY-B (E4.9, R7-B8) and PH-CO-B (INS-X1 
   assert.ok(P.isValidEmail(P.PH_CO_VALID_UCA));
   assert.equal(P.CHECKS["E11-PH"].records[0].expect.core.isActive, "false");
   assert.ok(P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === "PH-NY-B" && e.entry) && P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === "PH-CO-B" && e.entry));
-  assert.ok(!P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === "PH-NJ-B"), "PH-NJ-B waits on WH-503 (ruling 11)");
+  assert.ok(!P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === "PH-NJ-B"), "PH-NJ-B is Entered at E5.3 a (12/15), not at E3.3");
+  assert.ok(P.flatEdits("E5-BACKUP").some((e) => e.handmade === "PH-NJ-B" && e.entry), "PH-NJ-B Entered at E5.3 a (12/15, webhook create)");
   for (const k of P.PHASE_B_NEGATIVES) {
     assert.ok(P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === k && e.entry && e.error), `${k} entered as an error`);
     assert.ok(P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === k && !e.entry && e.crUnchanged), `${k} cleared (stop rule 2)`);
     assert.ok(P.isNegativeTestRecord(k), `${k} archived (QQ)`);
   }
-  assert.ok(P.isNegativeTestRecord("U-45a-T"), "BT/RBT review M-6");
+  assert.ok(!P.isNegativeTestRecord("U-45a-T"), "12/15: U-45a-T removed (Sandbox Test = True on every record)");
   assert.equal(P.textDateToIso("02/30/1990"), null, "DOB-U-B: a day that does not exist is unreadable");
   assert.equal(P.textDateToIso("02/28/1990"), "1990-02-28");
 });
@@ -2223,18 +2328,49 @@ test("[PHASE B] FZ-2 door (ruling 3): only label POST / contact PUT on confirmed
   assert.deepEqual(C.parseArgs(["--fz2", "E8.2", "--write"]).fz2Yes, [], "no flag: no write");
 });
 
-test("[PHASE B] ruling 11: PENDING ZEKE legs (WH-503: PH-NJ-B, NJB-T INS-X1 / INS-X2) refused unless the flag is passed", async () => {
+test("[12/15 Zeke Q12-3] PH-NJ-B and INS-X1 / INS-X2 are no longer PENDING ZEKE: PH-NJ-B a webhook create, INS-X1 / INS-X2 on NJW-T with a CentralReach pre-read", async () => {
   const C = await import("./create-test-records.mjs");
-  assert.equal(P.HANDMADE["PH-NJ-B"].pendingZeke, "WH-503");
-  assert.ok(P.HANDMADE["PH-NJ-B"].onlyOnRequest, "not made by a default --e2e-handmade");
-  assert.match(C.handmadePendingRefusals(["PH-NJ-B"]).join(), /PENDING ZEKE WH-503/);
-  assert.deepEqual(C.handmadePendingRefusals(["PH-NJ-B"], ["WH-503"]), []);
-  assert.deepEqual(C.handmadePendingRefusals(["PH-NY-B"]), []);
-  assert.ok(P.flatEdits("E13-SIG").filter((e) => !e.manual).every((e) => e.pendingZeke === "WH-503"));
-  const plan = (pendingAnswered) => C.pushPartPlan("E13-SIG", 1, { allowed: new Set(), log: { entries: [] }, pendingAnswered, su9: null });
-  assert.ok(plan([]).problems.some((p) => /^PENDING ZEKE WH-503/.test(p)));
-  assert.ok(!plan(["WH-503"]).problems.some((p) => /^PENDING ZEKE/.test(p)));
-  assert.deepEqual(C.parseArgs(["--e2e-push", "E13-SIG", "--wh503-zeke-answered"]).pendingAnswered, ["WH-503"]);
+  const ph = P.HANDMADE["PH-NJ-B"];
+  assert.equal(ph.pendingZeke, undefined);
+  assert.equal(ph.onlyOnRequest, undefined, "made by a default --e2e-handmade like PH-NY-B");
+  assert.equal(ph.row, "INA-B1");
+  assert.ok(ph.bcbaEmailFallback && ph.extra.ucaba_email_address === "" && P.isValidEmail(ph.extra.email));
+  assert.doesNotMatch(ph.expected, /backup|WH-503|PENDING/);
+  assert.equal(P.handmadeProps("PH-NJ-B").send_to_onboarding, undefined, "no trigger at create: Entered at E5.3 a");
+  assert.deepEqual(C.handmadePendingRefusals(["PH-NJ-B", "PH-NY-B"]), []);
+  // A record or edit that still carried pendingZeke is refused without any flag.
+  const sig = P.flatEdits("E13-SIG").filter((e) => !e.manual);
+  assert.ok(sig.every((e) => e.set === "NJW" && e.record === "bt1" && !e.pendingZeke), "INS-X1 / INS-X2 on the NJ-W BT/RBT 1");
+  assert.deepEqual(sig.map((e) => e.row), ["INS-X1 (BT/RBT, set-up)", "INS-X1 (BT/RBT)", "INS-X2 (BT/RBT)"]);
+  for (const id of ["E13-SIG", "E13-SIG-INA", "E13-PRE-SIG"]) assert.deepEqual(P.CHECKS[id].records.map((r) => `${r.set}.${r.record}`), ["NJW.bt1"], id);
+  // The pre-read (applier log OPEN 2; run sheet R7-T6 "part 0"): run before part 1, named on its plan line; the set-up leg
+  // refuses without a fresh pre-read (M8). Part 1 ends with the E13-SIG-INA read (run sheet numbering).
+  const parts = P.pushParts("E13-SIG");
+  assert.equal(parts.length, 3);
+  assert.match(parts[0].at(-1).manual, /--e2e-status E13-SIG-INA.*then part 2/);
+  assert.deepEqual(sig[0].activePreRead, { pre: "INS-X1 (NJW-T)", check: "E13-PRE-SIG", legChecks: ["E13-SIG"], recordOnly: true, crOnly: true });
+  const { pushPartPlan: plan13 } = await import("./create-test-records.mjs");
+  assert.match(plan13("E13-SIG", 1, { allowed: new Set(), log: { entries: [] }, su9: null }).lines.join("\n"), /run `e2e-check\.sh E13-PRE-SIG` first/);
+  const pre = P.CHECKS["E13-PRE-SIG"].records[0].pre;
+  assert.deepEqual(pre, { row: "INS-X1 (NJW-T)", want: "chain", legChecks: ["E13-SIG"], chainWant: "false" });
+  assert.deepEqual(P.CHECKS["E13-PRE-SIG"].hubspot, [], "only the CentralReach read decides");
+  assert.equal(P.CHECKS["E13-PRE-SIG"].kql, null);
+  // Not false: the isActive rows of E13-SIG are NOT PROVEN (set-up changed), not FAIL; the legs still run (recordOnly).
+  const entry = P.preReadEntry({ push: "E13-PRE-SIG", row: pre.row, source: "CentralReach isActive", legChecks: pre.legChecks, found: "isActive \"true\", not false" });
+  const d = P.activeDowngrade({ entry, checkId: "E13-SIG" });
+  assert.ok(d.always);
+  assert.match(d.reason, /NOT PROVEN \(set-up changed\).*showed isActive "true", not false/);
+  assert.equal(P.activeVerdict(false, "false", d), "NOT PROVEN");
+  assert.equal(P.activeVerdict(true, "false", d), "NOT PROVEN");
+  assert.equal(P.activeVerdict(true, "false", null), "PASS");
+  assert.equal(P.activeVerdict(false, "false", null), "FAIL");
+  assert.equal(P.activeAt("NJW", "bt1", "E13-SIG"), false, "NJW-T stays false through E13.3");
+  const gate = P.preReadGate({ at: "2026-12-16T10:00:00Z", verdict: "RECORDED" }, "2026-12-16T09:00:00Z", pre.row);
+  assert.deepEqual(gate, {}, "a fresh RECORDED pre-read lets the leg run");
+  assert.ok(P.preReadGate(undefined, null, pre.row).refuse, "no pre-read: refused");
+  const cr = readFileSync(new URL("./check-cr-record.mjs", import.meta.url), "utf8");
+  assert.match(cr, /const chainWant = String\(row\.preRead\.chainWant \?\? "true"\);/);
+  assert.match(cr, /if \(got !== chainWant\) \{/);
 });
 
 test("[PHASE C] check-cr-record: full-value Care Coordinator hash (FZ-1), decoys never reach CentralReach, CAT-NONE on hand-made records, GET only", async () => {
@@ -2432,7 +2568,8 @@ test("[FIX PASS M5] check-cr-record and create-test-records apply the pre-read (
   assert.match(cr, /P\.activeDowngrade\(\{ entry: preReads\[/);
   const ct = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
   const apply = ct.slice(ct.indexOf("const apply = async (e) =>"), ct.indexOf("const wait = async (e) =>"));
-  assert.ok(apply.indexOf("e.activePreRead && P.isInactiveValue(read.inactive)") > 0 && apply.indexOf("e.activePreRead && P.isInactiveValue(read.inactive)") < apply.indexOf('hs("PATCH"'), "pre-read before the write");
+  const at = apply.indexOf("e.activePreRead && !e.activePreRead.crOnly && P.isInactiveValue(read.inactive)");
+  assert.ok(at > 0 && at < apply.indexOf('hs("PATCH"'), "pre-read before the write (12/15: a crOnly pre-read skips the HubSpot `inactive` downgrade)");
   assert.match(ct, /\.\.\.\(member\.activePreRead \? \["inactive"\] : \[\]\)/);
 });
 

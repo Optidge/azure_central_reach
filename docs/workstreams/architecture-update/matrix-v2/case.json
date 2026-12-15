@@ -1,0 +1,2979 @@
+{
+ "entity": "case",
+ "builtAt": "2026-12-15T17:34:06Z",
+ "sources": {
+  "requirementsDoc": {
+   "id": "1RP699j5inW4RRyMAVYIxfrvMQClTllQkjeyw8NJhSoE",
+   "tabs": {
+    "t.qyo7zljzpxa": "Case Requirements (read in full)",
+    "t.0": "Start here and shared rules",
+    "t.ijmtzmurm1km": "Open questions (read to 'End of requirements.')"
+   },
+   "read": "2026-12-15"
+  },
+  "changelogDoc": {
+   "id": "1Heyq0Ec1_41duJF5qMbeoDJle45vlaudSEU4VyOzeNY",
+   "tab": "t.ovahx3vm3pat",
+   "newestCaseEntry": "12/11 (D-2026-12-11-01 to -03); 12/14 entry is BCBA only",
+   "read": "2026-12-15"
+  },
+  "workbook": {
+   "id": "19z3vue0JSkE0QlBO34_83EirCok4q65i",
+   "format": "xlsx in Drive, read via Drive download (Sheets connector refuses Office files)",
+   "sheetsUsed": [
+    "Client Metadata Flow (fields, rows R7-R46 and R75; R78-R79 repeat Secondary Insurance)",
+    "Client Dashboard Labels  (labels, rows R3-R48; col E = Sara's explanation)"
+   ],
+   "gid1933796190": "not part of the Case review (question handled outside this file)",
+   "staffingRows": "none (the workbook has no staffing rows)",
+   "read": "2026-12-15"
+  },
+  "staffingStatusTable": "Case tab: section 7 row 'Staffing-status labels — Danny 11/06' (IDs 11/18, rule 12/11), first-table row 'Labels · Staffing', and 'Stage context from 10/30, corrected by 11/06'",
+  "values": "scripts/sandbox/e2e-plan.mjs createValues() and U1() for sets NYW (round 13), COW (round 11), NJW (round 6, pattern C-full), expected() for deal at create and u1; run sheet section 4; run sheet Revisions 7 (12/14) and 8 (12/15) win over older lines",
+  "code": [
+   "src/mappings/client/buildClientPayload.mjs",
+   "src/mappings/client/buildClientMetadata.mjs",
+   "src/mappings/client/caseStageLabels.mjs",
+   "src/mappings/client/clientProperties.mjs",
+   "src/mappings/shared/careCoordinator.mjs",
+   "src/constants/centralReach.mjs"
+  ],
+  "oldMatrix": "docs/workstreams/architecture-update/sandbox-test-matrix.md (Case → CR client, line 178) and uca-sandbox-matrix.html (Case rows)"
+ },
+ "rounds": {
+  "1": "Creates of the brand-new NY-W, CO-W and NJ-W Cases (E3.1). Stage at create: NY Initial Assessment, CO Pending IA Auth, NJ First Three Days; all created Warm.",
+  "2": "U1 updates on the same Cases (E4.4, incl. LB13-COLD on CO-W before U1); later update legs on the same records are named with their step. 'Picked at push time' = the script chooses the first other option; compare by hand. Later legs on the same Cases, named in the rows: E5.3 g (each set Case to Service Ready), E7.1, E7.2 (each set Case to First Three Days), E7.W (stage walk: WALK-C, then CO-W), E7.S (Inactive chain), E11, E12.2, E13.1. 12/15 run rules: 5-minute pause after each stage update, re-read every 5 minutes up to 20."
+ },
+ "tables": [
+  {
+   "id": "case-fields",
+   "title": "Case field requirements",
+   "kind": "fields",
+   "rows": [
+    {
+     "id": "CF-01",
+     "reqIds": [
+      "C1",
+      "BR22"
+     ],
+     "requirement": "Client contact form set on create only",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "(none; Azure setting CR_CLIENT_CONTACT_FORM)",
+      "label": ""
+     },
+     "centralreach": {
+      "field": "ContactForm",
+      "where": "client core payload (POST on create, PUT on update) - create only"
+     },
+     "rule": "Create sends the setting, else 'Public Client Intake Form'. Never sent on update; a later run adds no form.",
+     "source": "Start here t.0 'Client · ContactForm': Public Client Intake Form when the setting is blank.",
+     "round1": {
+      "NY": "Forms list holds 'Public Client Intake Form' (one CentralReach screen look by Zeke, NY only)",
+      "CO": "Sent in the create call (log); no screen look",
+      "NJ": "Sent in the create call (log); no screen look"
+     },
+     "round2": {
+      "NY": "No other form added (screen look again after E4.4)",
+      "CO": "No form sent on update",
+      "NJ": "No form sent on update"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-02",
+     "reqIds": [
+      "C5",
+      "BR22"
+     ],
+     "requirement": "External System ID = the HubSpot Case record ID, on create only",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "hs_object_id",
+      "label": "Record ID"
+     },
+     "centralreach": {
+      "field": "ExternalSystemId",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Create: the Case record ID. Update: sent back only as CentralReach holds it; never changed.",
+     "source": "Old matrix C5 / BR22; code buildClientPayload.mjs ExternalSystemId",
+     "round1": {
+      "NY": "ExternalSystemId = the Case record ID",
+      "CO": "ExternalSystemId = the Case record ID",
+      "NJ": "ExternalSystemId = the Case record ID"
+     },
+     "round2": {
+      "NY": "Unchanged",
+      "CO": "Unchanged",
+      "NJ": "Unchanged"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-03",
+     "reqIds": [
+      "NYW-C",
+      "COW-C",
+      "NJW-C"
+     ],
+     "requirement": "CentralReach Client ID and link written back to the Case (CR to HS)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "client_id_number / central_reach_link_to_client",
+      "label": "Central Reach ID number"
+     },
+     "centralreach": {
+      "field": "Client ID",
+      "where": "HubSpot writeback after create"
+     },
+     "rule": "After a create the CR Client ID goes to client_id_number and the link property is filled; writebacks are not workflow triggers.",
+     "source": "Case tab t.qyo7zljzpxa 'Client ID and link · CR → HS': Write the CR Client ID to client_id_number. / Workbook 'Client Metadata Flow' R7",
+     "round1": {
+      "NY": "client_id_number and link filled; last_sync_status success",
+      "CO": "client_id_number and link filled; last_sync_status success",
+      "NJ": "client_id_number and link filled; last_sync_status success"
+     },
+     "round2": {
+      "NY": "Unchanged (no second client)",
+      "CO": "Unchanged (no second client)",
+      "NJ": "Unchanged (no second client)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-04",
+     "reqIds": [
+      "C2",
+      "DECOY-10"
+     ],
+     "requirement": "Legal name from the sensitive first and last name, never dealname",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "phi_first_name__cloned_ / phi_last_name",
+      "label": "Child First Name / Last Name"
+     },
+     "centralreach": {
+      "field": "FirstName / LastName",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Required on create: a blank name is not sent (create error). dealname is never read.",
+     "source": "Case tab t.qyo7zljzpxa 'Legal Name': Read the sensitive first and last names. Exclude dealname. / Workbook 'Client Metadata Flow' R8",
+     "round1": {
+      "NY": "Test first name / test last name ending R13",
+      "CO": "Same pattern, R11",
+      "NJ": "Same pattern, R6"
+     },
+     "round2": {
+      "NY": "Both + ' U1'",
+      "CO": "Both + ' U1'",
+      "NJ": "Both + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-05",
+     "reqIds": [
+      "C3"
+     ],
+     "requirement": "Date of birth",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "phi_date_of_birth",
+      "label": "Date of Birth"
+     },
+     "centralreach": {
+      "field": "DateOfBirth",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Date sent at midnight UTC. Required on create: blank or unreadable stops the create (error, nothing sent). On update an unreadable value is skipped with a warning (Q8 12/11).",
+     "source": "Case tab t.qyo7zljzpxa 'Gender and DOB'; Mailing Address 12/11 note: Case phi_date_of_birth cannot be skipped on a create",
+     "round1": {
+      "NY": "2016-01-15",
+      "CO": "2017-02-16",
+      "NJ": "2018-03-17"
+     },
+     "round2": {
+      "NY": "2016-01-16",
+      "CO": "2017-02-17",
+      "NJ": "2018-03-18"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-06",
+     "reqIds": [
+      "C4"
+     ],
+     "requirement": "Gender",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "phi_gender",
+      "label": "Gender"
+     },
+     "centralreach": {
+      "field": "Gender",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Stored male/female sent as Male/Female. Unreadable value: skipped with a warning (Q8). Blank on update: CentralReach keeps its value.",
+     "source": "Case tab t.qyo7zljzpxa 'Gender and DOB': Gender stored values: male, female.",
+     "round1": {
+      "NY": "Male",
+      "CO": "Female",
+      "NJ": "Male"
+     },
+     "round2": {
+      "NY": "Female",
+      "CO": "The first other option (picked at push time; compare by hand)",
+      "NJ": "The first other option (picked at push time; compare by hand)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-07",
+     "reqIds": [
+      "C6",
+      "K1"
+     ],
+     "requirement": "Primary email from the Parent/Guardian Contact (Case sync property)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "email",
+      "label": "Email (Guardian sync)"
+     },
+     "centralreach": {
+      "field": "PrimaryEmail",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Read from the Case sync property fed by the single Guardian Contact. Unreadable: skipped with a warning.",
+     "source": "Case tab t.qyo7zljzpxa 'Primary Email and Guardian': Read the Case sync properties from the single Parent/Guardian Contact. / Workbook 'Client Metadata Flow' R11",
+     "round1": {
+      "NY": "Guardian test email (set 13)",
+      "CO": "Guardian test email (set 11)",
+      "NJ": "Guardian test email (set 6)"
+     },
+     "round2": {
+      "NY": "The _u1 Guardian email",
+      "CO": "The _u1 Guardian email",
+      "NJ": "The _u1 Guardian email"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-08",
+     "reqIds": [
+      "C7",
+      "K1",
+      "K2"
+     ],
+     "requirement": "Guardian first and last name",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "guardian_first_name / guardian_last_name",
+      "label": "Guardian sync properties"
+     },
+     "centralreach": {
+      "field": "GuardianFirstName / GuardianLastName",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Read from the Case sync properties of the Guardian Contact; a Guardian edit reaches CR through the Case.",
+     "source": "Case tab t.qyo7zljzpxa section 3 'Guardian': firstname + lastname on the Parent/Guardian Contact / Workbook 'Client Metadata Flow' R12",
+     "round1": {
+      "NY": "Guardian test name R13",
+      "CO": "Guardian test name R11",
+      "NJ": "Guardian test name R6"
+     },
+     "round2": {
+      "NY": "Both + ' U1'",
+      "CO": "Both + ' U1'",
+      "NJ": "Both + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-09",
+     "reqIds": [
+      "C8"
+     ],
+     "requirement": "Mailing address street, apartment, city and ZIP",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "street_address / home_apt / location_city / postal_code",
+      "label": "Case address"
+     },
+     "centralreach": {
+      "field": "AddressLine1 / AddressLine2 / City / ZipPostalCode",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Case address parts sent as stored. Blank on update: CentralReach keeps its value.",
+     "source": "Case tab t.qyo7zljzpxa 'Mailing Address': Use the Case address. / Workbook 'Client Metadata Flow' R13",
+     "round1": {
+      "NY": "1301 Azure Test St / Apt 13A / New York / 10001",
+      "CO": "1101 Azure Test St / Apt 11A / Denver / 80201",
+      "NJ": "601 Azure Test St / Apt 6A / Newark / 07101"
+     },
+     "round2": {
+      "NY": "Street, apt, city + ' U1'; ZIP 10002",
+      "CO": "Street, apt, city + ' U1'; ZIP 80202",
+      "NJ": "Street, apt, city + ' U1'; ZIP 07102"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-10",
+     "reqIds": [
+      "C8"
+     ],
+     "requirement": "Client state",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "stateregion (fallback location)",
+      "label": "State/Region"
+     },
+     "centralreach": {
+      "field": "StateProvince",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "Two-letter code; code or full name accepted. Blank or unreadable stateregion falls back to location with a warning.",
+     "source": "Case tab t.qyo7zljzpxa 'Mailing Address' 11/23: when it is blank or not a state, the Case location is used",
+     "round1": {
+      "NY": "NY",
+      "CO": "CO",
+      "NJ": "NJ"
+     },
+     "round2": {
+      "NY": "NY (stateregion now 'New York', sent as code)",
+      "CO": "CO (stateregion 'Colorado')",
+      "NJ": "NJ (stateregion 'New Jersey')"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-11",
+     "reqIds": [
+      "C8",
+      "K1"
+     ],
+     "requirement": "Cell phone from the Guardian Contact (Case sync property)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "phone",
+      "label": "Phone (Guardian sync)"
+     },
+     "centralreach": {
+      "field": "PhoneCell",
+      "where": "client core payload (POST on create, PUT on update)"
+     },
+     "rule": "10 digits; any US form, a +1/1/001 prefix accepted, extension dropped. Unreadable: skipped with a warning.",
+     "source": "Case tab t.qyo7zljzpxa 'Mailing Address' 12/02 finding: Phone: 10 digits; any US form",
+     "round1": {
+      "NY": "2125551301 (typed '(212) 555-1301')",
+      "CO": "3035551101 (typed '+1 303.555.1101')",
+      "NJ": "9735550601 (typed '(973) 555-0601')"
+     },
+     "round2": {
+      "NY": "2125551321 (typed '+1 212.555.1321')",
+      "CO": "3035551121 (typed '303-555-1121 x12', extension dropped)",
+      "NJ": "9735550621"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-12",
+     "reqIds": [
+      "C10",
+      "U-49",
+      "C10 owner change",
+      "C10 deactivated owner",
+      "DECOY-04"
+     ],
+     "requirement": "Care Coordinator mirrors the Case owner",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "hubspot_owner_id",
+      "label": "Case Owner"
+     },
+     "centralreach": {
+      "field": "Care Coordinator (138851)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Owner first name, last name, email, one per line. Owner changed: new owner sent. Owner removed: cleared. Deactivated owner still on the Case: still sent. Owner ID with no owner returned: left out with warning. Workflow coordinator properties are not read.",
+     "source": "Case tab t.qyo7zljzpxa 'Care Coordinator' 12/04 D-2026-12-04-40: the Care Coordinator (138851) mirrors hubspot_owner_id / Workbook 'Client Metadata Flow' R14",
+     "round1": {
+      "NY": "Owner 161391908's three lines (compare with the owners read-back)",
+      "CO": "Owner 161391908's three lines (compare with the owners read-back)",
+      "NJ": "Owner 161391908's three lines (compare with the owners read-back)"
+     },
+     "round2": {
+      "NY": "Owner 167266469's three lines (U-49); later E7.5: owner 28317035, then deactivated 53599323 still sent",
+      "CO": "Unchanged",
+      "NJ": "Unchanged; later E7.1 a: owner removed, field cleared"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-13",
+     "reqIds": [
+      "C11"
+     ],
+     "requirement": "Initial Assessment BCBA name from the IA BCBA association",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "association Case to BCBA IA (production 86; sandbox 223)",
+      "label": "IA BCBA"
+     },
+     "centralreach": {
+      "field": "Initial Assessment BCBA (131314)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Names of the BCBAs on the IA label; several joined by ', '. Read from associations, not fields.",
+     "source": "Case tab t.qyo7zljzpxa 'IA and Reassessment BCBA': Resolve assigned staff from Case → BCBA associations. / Workbook 'Client Metadata Flow' R15",
+     "round1": {
+      "NY": "The set's BCBA name (first last)",
+      "CO": "The set's BCBA name (first last)",
+      "NJ": "The set's BCBA name (first last)"
+     },
+     "round2": {
+      "NY": "The set's BCBA name + ' U1', then ', ' + BCBA 2 name (BCBA 2 gains IA)",
+      "CO": "The set's BCBA name + ' U1', then ', ' + BCBA 2 name (BCBA 2 gains IA)",
+      "NJ": "The set's BCBA name + ' U1', then ', ' + BCBA 2 name (BCBA 2 gains IA)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-14",
+     "reqIds": [
+      "C11"
+     ],
+     "requirement": "Reassessment BCBA name from the RE BCBA association",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "association Case to BCBA RE (production 145; sandbox 229)",
+      "label": "RE BCBA"
+     },
+     "centralreach": {
+      "field": "Reassessment BCBA (144602)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Names of the BCBAs on the RE label; blank when none.",
+     "source": "Case tab t.qyo7zljzpxa 'IA and Reassessment BCBA' / Workbook 'Client Metadata Flow' R17",
+     "round1": {
+      "NY": "BCBA 2 name",
+      "CO": "BCBA 2 name",
+      "NJ": "BCBA 2 name"
+     },
+     "round2": {
+      "NY": "BCBA 2 name (unchanged)",
+      "CO": "BCBA 2 name (unchanged)",
+      "NJ": "BCBA 2 name (unchanged)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-15",
+     "reqIds": [
+      "C12",
+      "X01-2"
+     ],
+     "requirement": "Supervising BCBA",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "association Supervising BCBA (production 82 → 234 → 288 → 135; sandbox 247 → 217 → 221 → 253), else ongoing_central_reach_provider_supplier",
+      "label": "Supervising BCBA / Ongoing Central Reach Provider Supplier"
+     },
+     "centralreach": {
+      "field": "Supervising BCBA (131308)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "First role holding a BCBA wins, each name + ' BCBA LBA'. None: typed supplier + ' BCBA LBA' (as typed if it already has BCBA/LBA); blank supplier: the field is left out and CentralReach keeps its value (not cleared). Grad Permit holder: his Grad Permit Supervisor (151) instead; no 151 link: not sent, warning grad_permit_supervisor_missing. Holders and non-holders together on Supervising: 131308 and 136052 both left out, warning grad_permit_mixed_supervising_bcba (CK-20). On Leave (236) never sent.",
+     "source": "Case tab t.qyo7zljzpxa section 4 'Supervising BCBA' 11/24: uses the first of 82, 234, 288, 135 / Workbook 'Client Metadata Flow' R16",
+     "round1": {
+      "NY": "The set's BCBA name + ' BCBA LBA'",
+      "CO": "Blank in CentralReach: not sent, the BCBA is a Grad Permit holder with no supervisor link (warning grad_permit_supervisor_missing)",
+      "NJ": "The set's BCBA name + ' BCBA LBA'"
+     },
+     "round2": {
+      "NY": "Not sent, CR keeps its value: the BCBA becomes a Grad Permit holder (warning)",
+      "CO": "The BCBA U1 name + ' BCBA LBA' (no longer a holder)",
+      "NJ": "The BCBA U1 name + ' BCBA LBA'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-16",
+     "reqIds": [
+      "C13"
+     ],
+     "requirement": "Grad Permit Holder",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "association Supervising BCBA (82/247) + BCBA lba_licensure__ny = Grad Permit",
+      "label": "LBA Licensure NY"
+     },
+     "centralreach": {
+      "field": "Grad Permit Holder (136052)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Holder sent as '<First> <Last> Grad Permit Holder'; not a holder: blank. Typed supplier is not compared. Two Supervising BCBAs with only one holder: 131308 and 136052 left out (live at E7.1 b, LV-05, on Zeke's yes FZ-5; unit only if HubSpot refuses the association-limit change).",
+     "source": "Case tab t.qyo7zljzpxa 'Grad Permit Holder' 11/23: holder when that BCBA's lba_licensure__ny is Grad Permit / Workbook 'Client Metadata Flow' R18",
+     "round1": {
+      "NY": "Blank",
+      "CO": "The set's BCBA name + ' Grad Permit Holder'",
+      "NJ": "Blank"
+     },
+     "round2": {
+      "NY": "The BCBA U1 name + ' Grad Permit Holder'",
+      "CO": "Cleared (licence changed)",
+      "NJ": "Blank"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-17",
+     "reqIds": [
+      "C14",
+      "C15",
+      "C16"
+     ],
+     "requirement": "BT #1 Name",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "association Primary BT 1 (production 76; sandbox 238), Outgoing BT 1 (131) while labelled",
+      "label": "Primary BT 1"
+     },
+     "centralreach": {
+      "field": "BT #1 Name (131313)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Names of BT/RBTs on Primary BT 1 and Outgoing BT 1; no date logic. Potential BT and unlabeled links never sent.",
+     "source": "Case tab t.qyo7zljzpxa 'Primary BT names' 11/24: no date logic; the association label is the signal. / Workbook 'Client Metadata Flow' R19",
+     "round1": {
+      "NY": "BT/RBT 1 name",
+      "CO": "BT/RBT 1 name",
+      "NJ": "BT/RBT 1 name"
+     },
+     "round2": {
+      "NY": "BT/RBT 2 name + U1 (labels swapped)",
+      "CO": "BT/RBT 2 name + U1 (labels swapped)",
+      "NJ": "BT/RBT 2 name + U1 (labels swapped)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-18",
+     "reqIds": [
+      "C14",
+      "C15"
+     ],
+     "requirement": "BT #2 Name",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "association Primary BT 2 (production 143; sandbox 240), Outgoing BT 2 (166) while labelled",
+      "label": "Primary BT 2"
+     },
+     "centralreach": {
+      "field": "BT #2 Name (138092)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "As BT #1, for Primary BT 2 / Outgoing BT 2.",
+     "source": "Case tab t.qyo7zljzpxa 'Primary BT names' / Workbook 'Client Metadata Flow' R20",
+     "round1": {
+      "NY": "BT/RBT 2 name",
+      "CO": "BT/RBT 2 name",
+      "NJ": "BT/RBT 2 name"
+     },
+     "round2": {
+      "NY": "BT/RBT 1 name + U1 (labels swapped)",
+      "CO": "BT/RBT 1 name + U1 (labels swapped)",
+      "NJ": "BT/RBT 1 name + U1 (labels swapped)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-19",
+     "reqIds": [
+      "C17"
+     ],
+     "requirement": "Work Schedule #1",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "work_schedule_details",
+      "label": "BT/RBT Work Schedule 1 Details"
+     },
+     "centralreach": {
+      "field": "Work Schedule #1 (132304)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Text as stored. Location #2 variants not read.",
+     "source": "Case tab t.qyo7zljzpxa 'Work Schedule #1 and #2' 11/23: no code for the Location #2 schedules / Workbook 'Client Metadata Flow' R21",
+     "round1": {
+      "NY": "AzT 13 Sched 1 Mon-Fri 9-12",
+      "CO": "AzT 11 Sched 1 Mon-Fri 9-12",
+      "NJ": "AzT 6 Sched 1 Mon-Fri 9-12"
+     },
+     "round2": {
+      "NY": "Same + ' U1'",
+      "CO": "Same + ' U1'",
+      "NJ": "Same + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-20",
+     "reqIds": [
+      "C17"
+     ],
+     "requirement": "Work Schedule #2",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "btrbt_work_schedule_2_details",
+      "label": "BT/RBT Work Schedule 2 Details"
+     },
+     "centralreach": {
+      "field": "Work Schedule #2 (138093)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Text as stored.",
+     "source": "Case tab t.qyo7zljzpxa section 3 'Work Schedule #2': btrbt_work_schedule_2_details / Workbook 'Client Metadata Flow' R22",
+     "round1": {
+      "NY": "AzT 13 Sched 2 Sat 10-1",
+      "CO": "AzT 11 Sched 2 Sat 10-1",
+      "NJ": "AzT 6 Sched 2 Sat 10-1"
+     },
+     "round2": {
+      "NY": "Same + ' U1'",
+      "CO": "Same + ' U1'",
+      "NJ": "Same + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-21",
+     "reqIds": [
+      "C19"
+     ],
+     "requirement": "Client Availability, the text alone",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "finalized_client_service_hours_post_assessment",
+      "label": "Finalized Client Schedule - Post Assessment"
+     },
+     "centralreach": {
+      "field": "Client Availability (126209)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Availability text only; client_service_hours_total is not appended.",
+     "source": "Case tab t.qyo7zljzpxa 'Client Availability' 11/23: send only the availability text / Workbook 'Client Metadata Flow' R23",
+     "round1": {
+      "NY": "AzT 13 weekdays after 3pm",
+      "CO": "AzT 11 weekdays after 3pm",
+      "NJ": "AzT 6 weekdays after 3pm"
+     },
+     "round2": {
+      "NY": "Same + ' U1'",
+      "CO": "Same + ' U1'",
+      "NJ": "Same + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-22",
+     "reqIds": [
+      "C20",
+      "C20-BLANK",
+      "DECOY-02"
+     ],
+     "requirement": "Total Assigned Hours (97153) = sum of the two BT hours",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "hours_bt_work_schedule_1 + bt_rbt_2_work_schedule",
+      "label": "Hours BT/RBT Work Schedule 1 / 2"
+     },
+     "centralreach": {
+      "field": "Total Assigned Hours (134331)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Sum, one blank counts 0; both blank sends blank (never 0). HubSpot totals (total_hours_*) never read.",
+     "source": "Case tab t.qyo7zljzpxa 'Total Assigned Hours (97153)' 11/26: when both hours are blank ... sent as a blank, not 0 / Workbook 'Client Metadata Flow' R24",
+     "round1": {
+      "NY": "16 (10 + 6)",
+      "CO": "11 (7 + 4)",
+      "NJ": "20 (14 + 6)"
+     },
+     "round2": {
+      "NY": "18 (11 + 7)",
+      "CO": "13 (8 + 5)",
+      "NJ": "22 (15 + 7); later E7.2d both cleared: blank, never 0"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-23",
+     "reqIds": [
+      "C22",
+      "EXC-HOURSUNITS"
+     ],
+     "requirement": "Approved Auth Hours by authorization track",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "initial_auth_tracks + n97153_approved_assessment_hours_auth_req / ia_hours_from_the_ia",
+      "label": "Initial Auth Tracks"
+     },
+     "centralreach": {
+      "field": "Approved Auth Hours (132431)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Prior Authorization Required: n97153_approved_assessment_hours_auth_req. No Prior Authorization Required: ia_hours_from_the_ia. Other/blank track: blank. hoursunits__approved_cpt_codes__ongoing not read.",
+     "source": "Case tab t.qyo7zljzpxa 'Approved Auth Hours' 12/02: 'Follow what the guide says' / Workbook 'Client Metadata Flow' R25 (source superseded by the Doc)",
+     "round1": {
+      "NY": "8 (Prior Auth Required)",
+      "CO": "6 (No Prior Auth Required)",
+      "NJ": "8 (Prior Auth Required)"
+     },
+     "round2": {
+      "NY": "7 (track changed to No Prior Auth Required)",
+      "CO": "The other track picked at push time: '9' if Prior Auth Required (compare by hand)",
+      "NJ": "The other track picked at push time: '7' if No Prior Auth Required (compare by hand)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-24",
+     "reqIds": [
+      "C23",
+      "X01-3",
+      "DECOY-05"
+     ],
+     "requirement": "Auth Period",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "ongoing_auth_period_start_date / ongoing_autrh_period_end_date",
+      "label": "Ongoing auth period start / end date"
+     },
+     "centralreach": {
+      "field": "Auth Period (134672)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Text 'MM/DD/YYYY - MM/DD/YYYY'. The _f twins are never read. Code: one date blank sends the other date alone (see open question).",
+     "source": "Case tab t.qyo7zljzpxa 'Auth Period' 11/24: goes to a CentralReach text field as 'MM/DD/YYYY - MM/DD/YYYY' / Workbook 'Client Metadata Flow' R26",
+     "round1": {
+      "NY": "11/01/2026 - 04/30/2027",
+      "CO": "12/01/2026 - 05/31/2027",
+      "NJ": "01/01/2027 - 06/30/2027"
+     },
+     "round2": {
+      "NY": "05/01/2027 (start cleared)",
+      "CO": "12/02/2026 - 06/01/2027",
+      "NJ": "01/02/2027 - 07/01/2027"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-25",
+     "reqIds": [
+      "C24",
+      "C24-F",
+      "EXC-OTHERADDR"
+     ],
+     "requirement": "Service Location Address (two lines)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "specific_home_location + street_address/home_apt/location_city/postal_code or service__street_address/service__apt/service__city/service__stateregion_2/service__postal_code",
+      "label": "Specific Service Location"
+     },
+     "centralreach": {
+      "field": "Service Location Address (137697)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Child's House and More Than One Location: home parts. Other Location: service parts, state from service__stateregion_2 else the Case state. '<street> <apt>' line break '<City> <ST> <ZIP>'. full_home_address not read. Blank street sends nothing. An apartment of 'none' or 'NA' is dropped. A street that already holds a whole one-line address is split only when a state comes before the ZIP at its end (11/24).",
+     "source": "Case tab t.qyo7zljzpxa 'Service Location Address and Address 2' 11/23: built from the structured address parts / Workbook 'Client Metadata Flow' R27",
+     "round1": {
+      "NY": "1301 Azure Test St Apt 13A / New York NY 10001 (Child's House)",
+      "CO": "200 Service Rd Suite 11 / Denver CO 80202 (Other Location)",
+      "NJ": "601 Azure Test St Apt 6A / Newark NJ 07101 (More Than One Location)"
+     },
+     "round2": {
+      "NY": "200 Service Rd U1 Suite 13 U1 / New York U1 NY 10003 (Other Location; service state cleared, falls back to NY)",
+      "CO": "1101 Azure Test St U1 Apt 11A U1 / Denver U1 CO 80202 (More Than One Location)",
+      "NJ": "601 Azure Test St U1 Apt 6A U1 / Newark U1 NJ 07102 (Child's House)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-26",
+     "reqIds": [
+      "C25",
+      "R2-27"
+     ],
+     "requirement": "Service Location Address 2 (More Than One Location only)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "service_address__other",
+      "label": "Location #2-Other"
+     },
+     "centralreach": {
+      "field": "Service Location Address 2 (138091)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Sent as stored only for More Than One Location. Only commas and one state counts as blank. Not More Than One Location: blank (clears a value the integration wrote).",
+     "source": "Case tab t.qyo7zljzpxa 'Service Location Address 2' 11/24: treated as blank when it holds nothing but commas and one state / Workbook 'Client Metadata Flow' R28",
+     "round1": {
+      "NY": "Blank (Child's House)",
+      "CO": "Blank (Other Location)",
+      "NJ": "300 Second Site Ave, Newark NJ 07106"
+     },
+     "round2": {
+      "NY": "Blank (Other Location)",
+      "CO": "300 Second Site Ave, Denver CO 80206 U1",
+      "NJ": "Cleared (now Child's House)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-27",
+     "reqIds": [
+      "C26",
+      "R3-17"
+     ],
+     "requirement": "Known Allergies",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "allergies + allergies__yes__explain",
+      "label": "Allergies / Allergies-Yes_Explain"
+     },
+     "centralreach": {
+      "field": "Known Allergies (126214)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Denial: 'None'. Confirmed + explanation: the explanation alone. Confirmed + blank/NA/N/A/none: 'Yes'. Other text (Not sure, unknown, NKA) sent as typed.",
+     "source": "Case tab t.qyo7zljzpxa 'Known Allergies' 11/24 and 11/25 notes / Workbook 'Client Metadata Flow' R29",
+     "round1": {
+      "NY": "AzT 13 peanuts",
+      "CO": "None",
+      "NJ": "AzT 6 peanuts"
+     },
+     "round2": {
+      "NY": "unknown",
+      "CO": "Not sure",
+      "NJ": "NKA"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-28",
+     "reqIds": [
+      "C27"
+     ],
+     "requirement": "Comorbid Diagnosis (main field only)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "does_your_child_have_any_other_comorbid_diagnoses_",
+      "label": "Comorbid Diagnosis"
+     },
+     "centralreach": {
+      "field": "Comorbid Diagnosis (132303)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Main field only; clinical copy not read.",
+     "source": "Case tab t.qyo7zljzpxa 'Comorbid and Maladaptive': Map the main fields only. / Workbook 'Client Metadata Flow' R30",
+     "round1": {
+      "NY": "AzT 13 comorbid",
+      "CO": "AzT 11 comorbid",
+      "NJ": "AzT 6 comorbid"
+     },
+     "round2": {
+      "NY": "Same + ' U1'",
+      "CO": "Same + ' U1'",
+      "NJ": "Same + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-29",
+     "reqIds": [
+      "C27",
+      "C27-MULTI"
+     ],
+     "requirement": "Maladaptive Behaviors (main field only)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "maladaptive_behaviors__parentguardian",
+      "label": "Maladaptive Behaviors"
+     },
+     "centralreach": {
+      "field": "Maladaptive Behaviors (126207)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Stored values; several joined by ';' with no space (e.g. 'Aggression;Elopement').",
+     "source": "Case tab t.qyo7zljzpxa 'Maladaptive stored options' 11/26: separated by a semicolon with no space / Workbook 'Client Metadata Flow' R31",
+     "round1": {
+      "NY": "Aggression",
+      "CO": "Elopement",
+      "NJ": "Mouthing Non Food Itemsth"
+     },
+     "round2": {
+      "NY": "Elopement",
+      "CO": "Mouthing Non Food Itemsth",
+      "NJ": "Aggression; later E7.2d: 'Aggression;Elopement'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-30",
+     "reqIds": [
+      "C28"
+     ],
+     "requirement": "Severity Level, digit only",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "severity_level_clinical",
+      "label": "Severity Level"
+     },
+     "centralreach": {
+      "field": "Severity Level (133826)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "'Level 2' sends '2'; a value with no digit sent as stored.",
+     "source": "Case tab t.qyo7zljzpxa 'Severity and parent notes' 11/24: the digit only / Workbook 'Client Metadata Flow' R32",
+     "round1": {
+      "NY": "2",
+      "CO": "1",
+      "NJ": "3"
+     },
+     "round2": {
+      "NY": "1",
+      "CO": "3",
+      "NJ": "2"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-31",
+     "reqIds": [
+      "C28"
+     ],
+     "requirement": "Important information - Parent",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "important_information",
+      "label": "Important Information Re Home"
+     },
+     "centralreach": {
+      "field": "Important information - Parent (138378)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Text as stored.",
+     "source": "Case tab t.qyo7zljzpxa section 3 'Important information - Parent' / Workbook 'Client Metadata Flow' R33",
+     "round1": {
+      "NY": "AzT 13 parent note",
+      "CO": "AzT 11 parent note",
+      "NJ": "AzT 6 parent note"
+     },
+     "round2": {
+      "NY": "Same + ' U1'",
+      "CO": "Same + ' U1'",
+      "NJ": "Same + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-32",
+     "reqIds": [
+      "C29"
+     ],
+     "requirement": "Current Primary Insurance",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "insurance_primary (Other: insurance_1__other__summary)",
+      "label": "Insurance Primary"
+     },
+     "centralreach": {
+      "field": "Current Primary Insurance (126210)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Stored option; Other sends the summary (code: 'Other' when the summary is blank).",
+     "source": "Case tab t.qyo7zljzpxa 'Primary Insurance and ID': Use the summary when insurance_primary is Other. / Workbook 'Client Metadata Flow' R34",
+     "round1": {
+      "NY": "Medicaid FFS",
+      "CO": "AzT 11 other carrier",
+      "NJ": "Aetna"
+     },
+     "round2": {
+      "NY": "AzT 13 other carrier U1 (now Other)",
+      "CO": "Aetna",
+      "NJ": "Medicaid FFS"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-33",
+     "reqIds": [
+      "C29"
+     ],
+     "requirement": "Primary Insurance ID",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "insurance_id_1",
+      "label": "Insurance ID Primary"
+     },
+     "centralreach": {
+      "field": "Primary Insurance ID (131316)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Sensitive; as stored.",
+     "source": "Case tab t.qyo7zljzpxa 'Primary Insurance and ID': insurance_id_1 is sensitive. / Workbook 'Client Metadata Flow' R35",
+     "round1": {
+      "NY": "AZT-13-INS1",
+      "CO": "AZT-11-INS1",
+      "NJ": "AZT-6-INS1"
+     },
+     "round2": {
+      "NY": "Same + ' U1'",
+      "CO": "Same + ' U1'",
+      "NJ": "Same + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-34",
+     "reqIds": [
+      "C30",
+      "DECOY-01"
+     ],
+     "requirement": "Secondary Insurance (carrier)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "insurance_2 (Other: insurance_2__other__summary)",
+      "label": "Insurance 2"
+     },
+     "centralreach": {
+      "field": "Secondary Insurance (144600)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "The carrier, never n2_what_type_of_insurance; Other sends the summary; blank carrier sends blank.",
+     "source": "Case tab t.qyo7zljzpxa 'Secondary Insurance and ID': exclude n2_what_type_of_insurance as a carrier source / Workbook 'Client Metadata Flow' R45 (source superseded by the Doc)",
+     "round1": {
+      "NY": "Cigna",
+      "CO": "AzT 11 other carrier 2",
+      "NJ": "Cigna"
+     },
+     "round2": {
+      "NY": "AzT 13 other carrier 2 U1 (now Other)",
+      "CO": "The first other option (picked at push time; compare by hand)",
+      "NJ": "The first other option (picked at push time; compare by hand)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-35",
+     "reqIds": [
+      "C30"
+     ],
+     "requirement": "Secondary Insurance ID",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "insurance_id_2",
+      "label": "Insurance ID 2"
+     },
+     "centralreach": {
+      "field": "Secondary Insurance ID (144601)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Sensitive; as stored.",
+     "source": "Case tab t.qyo7zljzpxa 'Secondary Insurance and ID': insurance_id_2 is sensitive. / Workbook 'Client Metadata Flow' R46",
+     "round1": {
+      "NY": "AZT-13-INS2",
+      "CO": "AZT-11-INS2",
+      "NJ": "AZT-6-INS2"
+     },
+     "round2": {
+      "NY": "Same + ' U1'",
+      "CO": "Same + ' U1'",
+      "NJ": "Same + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-36",
+     "reqIds": [
+      "C31"
+     ],
+     "requirement": "Referring Physician, Credentials and NPI",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "n1_what_type_of_insurance + physician_name/npi_number (Medicaid) or physician_name__commercial/npi_number__commercial",
+      "label": "Type of insurance 1"
+     },
+     "centralreach": {
+      "field": "Referring Physician, Credentials & NPI (131151)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Pair chosen by insurance type; '<name> <NPI>' one space, no comma; name kept as stored (', MD' stays). Unsure or blank type: no pair, field blank. Name only or NPI only is sent alone; a trailing comma or space on the name is dropped (11/23).",
+     "source": "Case tab t.qyo7zljzpxa 'Referring Physician, Credentials and NPI' 11/23 and 11/26 notes / Workbook 'Client Metadata Flow' R36",
+     "round1": {
+      "NY": "Dr AzT 13 Medicaid 1000000013",
+      "CO": "Dr AzT 11 Medicaid 1000000011",
+      "NJ": "Dr AzT 6 Medicaid 1000000006"
+     },
+     "round2": {
+      "NY": "Dr AzT 13 U1, MD 1000000014",
+      "CO": "Dr AzT 11 U1, MD 1000000012",
+      "NJ": "Dr AzT 6 U1, MD 1000000007"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-37",
+     "reqIds": [
+      "C32",
+      "MCD-END"
+     ],
+     "requirement": "Referring Physician Medicaid ID with its state",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "referring_provider_medicaid_id + referring_provider_medicaid_id_state",
+      "label": "Medicaid ID / Medicaid ID State - Referring Provider"
+     },
+     "centralreach": {
+      "field": "Referring Physician Medicaid ID (141233)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "'<ID> <ST>'; ID alone when state blank; ID as stored when it already ends with the code; nothing when ID blank.",
+     "source": "Case tab t.qyo7zljzpxa 'Referring Physician Medicaid ID' 12/11: Zeke confirmed 'Medicaid format - confirmed' / Workbook 'Client Metadata Flow' R38",
+     "round1": {
+      "NY": "AZTMCD0013 NY",
+      "CO": "AZTMCD0011 CO",
+      "NJ": "AZTMCD006 NJ"
+     },
+     "round2": {
+      "NY": "AZTMCD0013 U1 CO",
+      "CO": "AZTMCD0011 U1 NJ",
+      "NJ": "AZTMCD006 U1 NY; later E7.2d 'AZTMCD006NY' sent as stored, never doubled"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-38",
+     "reqIds": [
+      "C33"
+     ],
+     "requirement": "Diagnosis",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "phi_diagnosis + diagnosis_other",
+      "label": "Diagnosis / Diagnosis Other"
+     },
+     "centralreach": {
+      "field": "Diagnosis (144793)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Stored Yes shows 'Yes-F84.0'; then ', ' + diagnosis_other when filled.",
+     "source": "Case tab t.qyo7zljzpxa 'Diagnosis' 11/26: show 'Yes-F84.0' (as built) / Workbook 'Client Metadata Flow' R37",
+     "round1": {
+      "NY": "Yes-F84.0, AzT 13 dx note",
+      "CO": "Other, AzT 11 dx note",
+      "NJ": "Yes- Down's Syndrome, AzT 6 dx note"
+     },
+     "round2": {
+      "NY": "Other, AzT 13 dx note U1",
+      "CO": "Yes- Down's Syndrome, AzT 11 dx note U1",
+      "NJ": "Yes-F84.0, AzT 6 dx note U1"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-39",
+     "reqIds": [
+      "C34"
+     ],
+     "requirement": "Date of Most Recent ASD Diagnosis",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "most_recent_asd_diagnosis_date_1",
+      "label": "Most Recent ASD Date w/ Diagnosis 1"
+     },
+     "centralreach": {
+      "field": "Date of Most Recent ASD Diagnosis (131195)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "MM/DD/YYYY.",
+     "source": "Case tab t.qyo7zljzpxa 'Diagnosis and ASD dates': Map both ASD-date fields / Workbook 'Client Metadata Flow' R39",
+     "round1": {
+      "NY": "03/10/2025",
+      "CO": "04/10/2025",
+      "NJ": "05/10/2025"
+     },
+     "round2": {
+      "NY": "03/11/2025",
+      "CO": "04/11/2025",
+      "NJ": "05/11/2025"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-40",
+     "reqIds": [
+      "C34"
+     ],
+     "requirement": "Date of Most Recent ASD Diagnosis Medicaid FFS NY",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "most_recent_asd_diagnosis_date_medicaid",
+      "label": "Most Recent ASD Diagnosis Date (Medicaid)"
+     },
+     "centralreach": {
+      "field": "Date of Most Recent ASD Diagnosis Medicaid FFS NY (138701)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "MM/DD/YYYY.",
+     "source": "Case tab t.qyo7zljzpxa section 3 '... Medicaid FFS NY' / Workbook 'Client Metadata Flow' R40",
+     "round1": {
+      "NY": "04/11/2025",
+      "CO": "05/11/2025",
+      "NJ": "06/11/2025"
+     },
+     "round2": {
+      "NY": "04/12/2025",
+      "CO": "05/12/2025",
+      "NJ": "06/12/2025"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-41",
+     "reqIds": [
+      "C35"
+     ],
+     "requirement": "Policyholder Name",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "policy_holder_name",
+      "label": "Policy Holder Name 1"
+     },
+     "centralreach": {
+      "field": "Policyholder Name (138090)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Text as stored.",
+     "source": "Case tab t.qyo7zljzpxa 'Policyholder and Referral Source' / Workbook 'Client Metadata Flow' R41",
+     "round1": {
+      "NY": "The plan's policy_holder_name test value (one value, the same on the three sets)",
+      "CO": "The plan's policy_holder_name test value (one value, the same on the three sets)",
+      "NJ": "The plan's policy_holder_name test value (one value, the same on the three sets)"
+     },
+     "round2": {
+      "NY": "That value + ' U1'",
+      "CO": "That value + ' U1'",
+      "NJ": "That value + ' U1'"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-42",
+     "reqIds": [
+      "C35"
+     ],
+     "requirement": "Policyholder Date of Birth",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "phi__policy_holder_dob",
+      "label": "Policy Holder DOB-1"
+     },
+     "centralreach": {
+      "field": "Policyholder Date of Birth (137667)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "Sensitive; MM/DD/YYYY.",
+     "source": "Case tab t.qyo7zljzpxa 'Policyholder and Referral Source': Policyholder DOB is sensitive. / Workbook 'Client Metadata Flow' R42",
+     "round1": {
+      "NY": "06/20/1985",
+      "CO": "06/20/1985",
+      "NJ": "06/20/1985"
+     },
+     "round2": {
+      "NY": "06/21/1985",
+      "CO": "06/21/1985",
+      "NJ": "06/21/1985"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-43",
+     "reqIds": [
+      "C36",
+      "UNF-C"
+     ],
+     "requirement": "Referral Source",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "referral_source (Other: referral_other)",
+      "label": "Referral Source / Referral - Other"
+     },
+     "centralreach": {
+      "field": "Referral Source (126222)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "As stored; Other sends referral_other; Other with blank referral_other sends 'Other'. Both are syncs of the Guardian Contact.",
+     "source": "Case tab t.qyo7zljzpxa 'Policyholder and Referral Source' 11/23: if that is blank, send 'Other' / Workbook 'Client Metadata Flow' R75",
+     "round1": {
+      "NY": "Blank (not set)",
+      "CO": "AzT 11 referral other",
+      "NJ": "AzT 6 referral other"
+     },
+     "round2": {
+      "NY": "Other (Guardian set to Other, Referral - Other blank)",
+      "CO": "The new option as stored (picked at push time)",
+      "NJ": "The new option as stored (picked at push time)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CF-44",
+     "reqIds": [
+      "C37"
+     ],
+     "requirement": "HubSpot Link to Case Record",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "hs_object_id",
+      "label": "Record ID"
+     },
+     "centralreach": {
+      "field": "HubSpot Link to Case Record (138702)",
+      "where": "client metadata (create and update)"
+     },
+     "rule": "https://app.hubspot.com/contacts/52311591/record/0-3/{Case ID} (sandbox portal).",
+     "source": "Case tab t.qyo7zljzpxa 'Client ID and link' 11/25: the URL of the HubSpot Case record goes to ... (138702)",
+     "round1": {
+      "NY": "Link to the Case record",
+      "CO": "Link to the Case record",
+      "NJ": "Link to the Case record"
+     },
+     "round2": {
+      "NY": "Unchanged",
+      "CO": "Unchanged",
+      "NJ": "Unchanged"
+     },
+     "unitOnly": false
+    }
+   ]
+  },
+  {
+   "id": "client-labels",
+   "title": "Client dashboard labels",
+   "kind": "labels",
+   "rows": [
+    {
+     "id": "CL-01",
+     "reqIds": [
+      "CL6"
+     ],
+     "requirement": "All Clients base label on every client",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "(none)",
+      "label": ""
+     },
+     "centralreach": {
+      "field": "All Clients 1052619",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Always sent, never removed. Workbook col E: parent, 'does not require a label flow'; Zeke 12/09 keeps it sent.",
+     "source": "Start here t.0 12/09 Zeke: 'base labels All Clients / All Employees / Clinical always sent' / Case tab t.qyo7zljzpxa Client state 12/11 note / Workbook 'Client Dashboard Labels ' R3",
+     "round1": {
+      "NY": "Held",
+      "CO": "Held",
+      "NJ": "Held"
+     },
+     "round2": {
+      "NY": "Held",
+      "CO": "Held",
+      "NJ": "Held"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-02",
+     "reqIds": [
+      "CL1",
+      "U-48"
+     ],
+     "requirement": "NY Client state label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "location = New York",
+      "label": "Location (calculated)"
+     },
+     "centralreach": {
+      "field": "NY Client 1082499",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "From location; replaced when location changes; kept across Active/Inactive. Workbook col E: 'based on client location in hubspot, label should flow to CR'.",
+     "source": "Case tab t.qyo7zljzpxa 'Labels · State': New York → NY Client. / Workbook 'Client Dashboard Labels ' R6",
+     "round1": {
+      "NY": "Held",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Removed (Guardian state → New Jersey, U-48)",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-03",
+     "reqIds": [
+      "CL1",
+      "R2-11",
+      "WALK-MR"
+     ],
+     "requirement": "CO Client state label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "location = Colorado",
+      "label": "Location"
+     },
+     "centralreach": {
+      "field": "CO Client 1132648",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As CL-02.",
+     "source": "Case tab t.qyo7zljzpxa 'Labels · State': Colorado → CO Client. Preserve the state label when the Case moves between Active and Inactive. / Workbook 'Client Dashboard Labels ' R4",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Held",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent",
+      "CO": "Held through Cold (LB13-COLD) and Warm (U1)",
+      "NJ": "Absent"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-04",
+     "reqIds": [
+      "CL1",
+      "U-17",
+      "U-48"
+     ],
+     "requirement": "NJ Client state label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "location = New Jersey",
+      "label": "Location"
+     },
+     "centralreach": {
+      "field": "NJ Client 1132647",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As CL-02.",
+     "source": "Case tab t.qyo7zljzpxa 'Labels · State': New Jersey → NJ Client. / Workbook 'Client Dashboard Labels ' R5",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Held from the create"
+     },
+     "round2": {
+      "NY": "Added (U-48)",
+      "CO": "Absent",
+      "NJ": "Held through Warm → Cold (U-17)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-05",
+     "reqIds": [
+      "CL3",
+      "BR19-S",
+      "ST-01",
+      "R2-11",
+      "LB13-COLD"
+     ],
+     "requirement": "Active Client main label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "case_status = Warm (shown Active)",
+      "label": "Case Status"
+     },
+     "centralreach": {
+      "field": "Active Client 1125427",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "With case_status filled, follows case_status on every stage (12/11 round 5), sent with the stage labels. Paused, Discharged, Disqualified, Closed Lost: never (In-Active Client forced). Blank case_status: not managed. Workbook col E: remains while the client is in an active stage.",
+     "source": "Case tab t.qyo7zljzpxa 'Label · Active / Inactive' 12/11: the main label follows case_status on every stage / Workbook 'Client Dashboard Labels ' R17",
+     "round1": {
+      "NY": "Held (Warm on Initial Assessment)",
+      "CO": "Held (created Warm on Pending IA Auth; ruling 4)",
+      "NJ": "Held (Warm on First Three Days)"
+     },
+     "round2": {
+      "NY": "Held (U1 writes no case_status; every later stage move writes Warm again)",
+      "CO": "Removed at LB13-COLD (Cold written), back at U1 (Warm)",
+      "NJ": "Removed (Cold, U-17); back at E5.3 g (the move to Service Ready writes Warm)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-06",
+     "reqIds": [
+      "CL3",
+      "U-17",
+      "LB13-COLD"
+     ],
+     "requirement": "In-Active Client main label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "case_status = Cold (shown Inactive); forced on Paused, Discharged, Disqualified, Closed Lost",
+      "label": "Case Status / dealstage"
+     },
+     "centralreach": {
+      "field": "In-Active Client 1121488",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Never together with Active Client. Workbook col E: 'when client changes to inactive in hubspot should change in CR'.",
+     "source": "Case tab t.qyo7zljzpxa 'Label · Active / Inactive' 12/11 notes / Workbook 'Client Dashboard Labels ' R28",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent",
+      "CO": "Added at LB13-COLD with warning case_status_stage_mismatch, removed at U1",
+      "NJ": "Added at U1 with warning case_status_stage_mismatch (expected_Warm); removed at E5.3 g (Warm after the move)"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-07",
+     "reqIds": [
+      "BR19-S",
+      "ST-01"
+     ],
+     "requirement": "Active Client IA on the five Initial Assessment stages",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage in 1213681739, 1348616086, 1216864594, 1348616087, 1263094171",
+      "label": "Deal stage"
+     },
+     "centralreach": {
+      "field": "Active Client IA 1142656",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Held with the IA stage label on any IA stage; removed when the Case leaves them. Workbook col E: stays while the client is in any IA stage; sublabels change with the stage.",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Active Client IA and the five Initial Assessment stage labels' 12/11 / Workbook 'Client Dashboard Labels ' R10",
+     "round1": {
+      "NY": "Held",
+      "CO": "Held",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Held at U1; removed at E5.3 g (move to Service Ready)",
+      "CO": "Held at U1 (also while Cold at LB13-COLD); removed at E5.3 g (move to Service Ready)",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W): WALK-A2 to A6 held, removed at A7"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-08",
+     "reqIds": [
+      "ST-01",
+      "WALK-A2"
+     ],
+     "requirement": "Initial Assessment stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1213681739",
+      "label": "Initial Assessment"
+     },
+     "centralreach": {
+      "field": "Initial Assessment 1121491",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Stage labels come from the current stage only; the 15-ID group is replaced whole on every sync.",
+     "source": "Case tab t.qyo7zljzpxa section 7 IA row: Initial Assessment 1121491 / Workbook 'Client Dashboard Labels ' R11",
+     "round1": {
+      "NY": "Held",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Held at U1; removed at E5.3 g (move to Service Ready)",
+      "CO": "Absent",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A2"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-09",
+     "reqIds": [
+      "WALK-A3",
+      "NYW-C, COW-C, NJW-C"
+     ],
+     "requirement": "Pending IA Auth stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1348616086",
+      "label": "Pending IA Auth"
+     },
+     "centralreach": {
+      "field": "Pending IA Auth 1052657",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 IA row: Pending IA Auth 1052657 / Workbook 'Client Dashboard Labels ' R12",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Held",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent",
+      "CO": "Held at U1; removed at E5.3 g (move to Service Ready)",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A3"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-10",
+     "reqIds": [
+      "WALK-A4"
+     ],
+     "requirement": "IA In Process stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1216864594",
+      "label": "IA - in Process"
+     },
+     "centralreach": {
+      "field": "IA In Process 1082206",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 IA row: IA In Process 1082206 / Workbook 'Client Dashboard Labels ' R13",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A4: added, removed at A5",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A4: added, removed at A5",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A4: added, removed at A5"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-11",
+     "reqIds": [
+      "WALK-A6"
+     ],
+     "requirement": "IA Complete stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1263094171",
+      "label": "IA Complete"
+     },
+     "centralreach": {
+      "field": "IA Complete 1132634",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 IA row: IA Complete 1132634 / Workbook 'Client Dashboard Labels ' R14",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A6: added, removed at A7",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A6: added, removed at A7",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A6: added, removed at A7"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-12",
+     "reqIds": [
+      "WALK-A5"
+     ],
+     "requirement": "Pending Ongoing Auth stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1348616087",
+      "label": "Pending Ongoing Auth"
+     },
+     "centralreach": {
+      "field": "Pending Ongoing Auth 1121490",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 IA row: Pending Ongoing Auth 1121490 / Workbook 'Client Dashboard Labels ' R15",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A5: added, removed at A6",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A5: added, removed at A6",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A5: added, removed at A6"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-13",
+     "reqIds": [
+      "WALK-A7",
+      "X07b-3b",
+      "ST-06"
+     ],
+     "requirement": "Service Ready stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1136629068",
+      "label": "Service Ready"
+     },
+     "centralreach": {
+      "field": "Service Ready 1132635",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Under Active Client. As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Active Client sub-labels': Service Ready 1132635 / Workbook 'Client Dashboard Labels ' R18",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent at U1; added at E5.3 g (set Case moved to Service Ready, with Active Client), removed at E7.2. Also WALK-C A7 (E7.W): added, removed at A8",
+      "CO": "Absent at U1; added at E5.3 g (set Case moved to Service Ready, with Active Client), removed at E7.2. Also WALK-C A7 (E7.W): added, removed at A8",
+      "NJ": "Absent at U1; added at E5.3 g (set Case moved to Service Ready, with Active Client), removed at E7.2. Also WALK-C A7 (E7.W): added, removed at A8"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-14",
+     "reqIds": [
+      "WALK-B4"
+     ],
+     "requirement": "Restaffing- Paused (no BT) stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1341412154",
+      "label": "Restaffing- Paused-No BT"
+     },
+     "centralreach": {
+      "field": "Restaffing- Paused (no BT) 1052664",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Under Active Client. As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Active Client sub-labels' / Workbook 'Client Dashboard Labels ' R19",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B4",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B4",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B4"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-15",
+     "reqIds": [
+      "WALK-A10",
+      "WALK-B2",
+      "NJW-C",
+      "ST-09"
+     ],
+     "requirement": "Ongoing middle label (Ongoing stage and its four child stages)",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1310034488, or 1278121498 / 1341412767 / 1350979584 / 1348616088",
+      "label": "Ongoing"
+     },
+     "centralreach": {
+      "field": "Ongoing 1052646",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Held on Ongoing and its four child stages; kept (not removed and re-added) when a child label changes. Workbook col E: 'when the below labels are added or removed ... this label remains'.",
+     "source": "Case tab t.qyo7zljzpxa section 7 sub-labels 12/04: Ongoing stays as the middle label with the child label / Workbook 'Client Dashboard Labels ' R20",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Held (First Three Days)"
+     },
+     "round2": {
+      "NY": "Absent at U1; added at E7.2 (moved to First Three Days by the workflow)",
+      "CO": "Absent at U1; added at E7.2 (moved to First Three Days by the workflow)",
+      "NJ": "Held at U1 (also while Cold); removed at E5.3 g, back at E7.2"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-16",
+     "reqIds": [
+      "NJW-C",
+      "WALK-A9",
+      "ST-09"
+     ],
+     "requirement": "First three days child label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1278121498",
+      "label": "First Three Days"
+     },
+     "centralreach": {
+      "field": "First three days 1132637",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Under Ongoing. As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 sub-labels: First three days 1132637 / Workbook 'Client Dashboard Labels ' R21",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Held"
+     },
+     "round2": {
+      "NY": "Absent at U1; added at E7.2",
+      "CO": "Absent at U1; added at E7.2",
+      "NJ": "Held at U1 (also while Cold); removed at E5.3 g, back at E7.2"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-17",
+     "reqIds": [
+      "WALK-B1"
+     ],
+     "requirement": "Ongoing- 2nd BT needed child label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1341412767",
+      "label": "Ongoing-2nd BT Needed"
+     },
+     "centralreach": {
+      "field": "Ongoing- 2nd BT needed 1132638",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Under Ongoing. As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 sub-labels / Workbook 'Client Dashboard Labels ' R22",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B1",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B1",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B1"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-18",
+     "reqIds": [
+      "WALK-B2"
+     ],
+     "requirement": "Restaffing-BCBA Needed child label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1350979584",
+      "label": "Restaffing-BCBA Needed"
+     },
+     "centralreach": {
+      "field": "Restaffing-BCBA Needed 1052663",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Under Ongoing. As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 sub-labels / Workbook 'Client Dashboard Labels ' R23",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B2",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B2",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B2"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-19",
+     "reqIds": [
+      "WALK-B3"
+     ],
+     "requirement": "Reasessment child label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1348616088",
+      "label": "Reassessment"
+     },
+     "centralreach": {
+      "field": "Reasessment 1132640",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Under Ongoing (CentralReach spelling). As CL-08.",
+     "source": "Case tab t.qyo7zljzpxa section 7 sub-labels: Reasessment 1132640 / Workbook 'Client Dashboard Labels ' R24",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B3",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B3",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B3"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-20",
+     "reqIds": [
+      "WALK-B8",
+      "DIS-COLD"
+     ],
+     "requirement": "Discharged stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1315313037",
+      "label": "Discharged"
+     },
+     "centralreach": {
+      "field": "Discharged 1052647",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Always with In-Active Client; Active Client removed whatever case_status says. Workbook col E: 'when client case stage is changed to discharged, label in CR should be changed'.",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Discharged' 12/09 (Q7) and 12/11: Paused and Discharged always hold In-Active Client / Workbook 'Client Dashboard Labels ' R29",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B8: In-Active Client + Discharged, no staffing label",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B8: In-Active Client + Discharged, no staffing label",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B8: In-Active Client + Discharged, no staffing label"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-21",
+     "reqIds": [
+      "WALK-B7",
+      "U-16"
+     ],
+     "requirement": "Paused stage label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage = 1344955718",
+      "label": "Paused"
+     },
+     "centralreach": {
+      "field": "Paused 1052650",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Always with In-Active Client (12/11 round 5). Workbook col E: 'when client case stage is changed to paused, label in CR should be changed' (sits under 'Case Stage' R31, not Inactive Client).",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Paused' 12/11: Paused and Discharged always hold In-Active Client + the stage label / Workbook 'Client Dashboard Labels ' R32",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B7: In-Active Client + Paused, back to Ongoing restores Active Client",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B7: In-Active Client + Paused, back to Ongoing restores Active Client",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B7: In-Active Client + Paused, back to Ongoing restores Active Client"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "CL-22",
+     "reqIds": [
+      "CL2"
+     ],
+     "requirement": "Home service-location label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "specific_home_location = Child's House or More Than One Location",
+      "label": "Specific Service Location"
+     },
+     "centralreach": {
+      "field": "Home 1052656",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Added for those two values; removed otherwise. full_home_address does not turn it on.",
+     "source": "Case tab t.qyo7zljzpxa 'Labels · Service location' 12/02 (Q-032): use Specific Service Location to decide the Home label / Workbook 'Client Dashboard Labels ' R35",
+     "round1": {
+      "NY": "Held (Child's House)",
+      "CO": "Absent (Other Location)",
+      "NJ": "Held (More Than One Location)"
+     },
+     "round2": {
+      "NY": "Removed (Other Location)",
+      "CO": "Added (More Than One Location)",
+      "NJ": "Held (Child's House)"
+     },
+     "unitOnly": false
+    }
+   ]
+  },
+  {
+   "id": "staffing-status",
+   "title": "Staffing status",
+   "kind": "labels",
+   "rows": [
+    {
+     "id": "SS-01",
+     "reqIds": [
+      "CL4-P97151",
+      "WALK-A1"
+     ],
+     "requirement": "Pending 97151 Services staffing label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "staffing_status = Pending 97151 Services (set by the Stage Detail workflow at Intake Complete)",
+      "label": "Staffing Status"
+     },
+     "centralreach": {
+      "field": "Pending 97151 Services 1156742",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Sent since 12/11. Value read back from HubSpot first; no script writes staffing_status.",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Staffing-status labels' 12/11 (Z4 2 b): four sent ... Pending 97151 Services (1156742)",
+     "round1": {
+      "NY": "Absent (no set Case at Intake Complete)",
+      "CO": "Absent (no set Case at Intake Complete)",
+      "NJ": "Absent (no set Case at Intake Complete)"
+     },
+     "round2": {
+      "NY": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A1: added at create on Intake Complete, removed at A2",
+      "CO": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A1: added at create on Intake Complete, removed at A2",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A1: added at create on Intake Complete, removed at A2"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "SS-02",
+     "reqIds": [
+      "CL4",
+      "ST-01"
+     ],
+     "requirement": "97151 Services staffing label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "staffing_status = 97151 Services (IA stages except IA Complete)",
+      "label": "Staffing Status"
+     },
+     "centralreach": {
+      "field": "97151 Services 1156743",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Matched by value; previous staffing label replaced; blank or unmatched value removes it.",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Staffing-status labels' 11/18 IDs and 12/11 note",
+     "round1": {
+      "NY": "Held (Initial Assessment; value read back)",
+      "CO": "Held (Pending IA Auth; value read back)",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Held at U1 (no stage move); removed at E5.3 g (Service Ready reads Pending 97153 Services, a retired value)",
+      "CO": "Held at U1; removed at E5.3 g (Service Ready reads Pending 97153 Services, a retired value)",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) A2-A5 held, removed at A6"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "SS-03",
+     "reqIds": [
+      "CL4",
+      "NJW-C",
+      "WALK-A9"
+     ],
+     "requirement": "Staffed 97153 staffing label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "staffing_status = Staffed 97153",
+      "label": "Staffing Status"
+     },
+     "centralreach": {
+      "field": "Staffed 97153 1156746",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As SS-02.",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Staffing-status labels' 12/09 note: Staffed 97153 (1156746) is sent",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Held (First Three Days; value read back)"
+     },
+     "round2": {
+      "NY": "Absent at U1; added at E7.2 (First Three Days; value read back)",
+      "CO": "Absent at U1; added at E7.2 (First Three Days; value read back); WALK-R1 / R3 on CO-W",
+      "NJ": "Held at U1; removed at E5.3 g; back at E7.2"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "SS-04",
+     "reqIds": [
+      "CL4",
+      "WALK-B3",
+      "WALK-R2"
+     ],
+     "requirement": "X 97153 staffing label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "staffing_status = X 97153",
+      "label": "Staffing Status"
+     },
+     "centralreach": {
+      "field": "X 97153 1156747",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "As SS-02. A managed label the value does not call for is removed (hand-add leg).",
+     "source": "Case tab t.qyo7zljzpxa section 7 'Staffing-status labels' 12/11",
+     "round1": {
+      "NY": "Absent",
+      "CO": "Absent",
+      "NJ": "Absent"
+     },
+     "round2": {
+      "NY": "Hand-added by the script at E4.1; removed at the E4.3 label run (managed, not called for)",
+      "CO": "Absent; later WALK-R2/R4 on CO-W",
+      "NJ": "Absent; Stage walk on WALK-C (extra brand-new Case, E7.W) B3-B5"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "SS-05",
+     "reqIds": [
+      "CL4",
+      "WALK-A6",
+      "WALK-A7",
+      "WALK-A8",
+      "X07b-3b"
+     ],
+     "requirement": "Retired values send no staffing label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "staffing_status = Pending 97153 Services or Starting 97153 Services",
+      "label": "Staffing Status"
+     },
+     "centralreach": {
+      "field": "Pending 97153 Services 1156744 / Starting 97153 Services 1156745 (remove-only)",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Never sent; removed if held. A retired value sends no staffing label and the held one is removed. Unit-only leg: the removal of a held 1156744 / 1156745 (not in the CentralReach catalogue, so it cannot be held).",
+     "source": "Case tab t.qyo7zljzpxa section 7 12/11: Pending 97153 Services (1156744) and Starting 97153 Services (1156745) are never sent",
+     "round1": {
+      "NY": "Not applicable",
+      "CO": "Not applicable",
+      "NJ": "Not applicable"
+     },
+     "round2": {
+      "NY": "E5.3 g: the set Case on Service Ready reads Pending 97153 Services: no staffing label, the held one removed. Also WALK-C A6-A8 (E7.W): no staffing label, 1156743 removed at A6",
+      "CO": "E5.3 g: the set Case on Service Ready reads Pending 97153 Services: no staffing label, the held one removed. Also WALK-C A6-A8 (E7.W): no staffing label, 1156743 removed at A6",
+      "NJ": "E5.3 g: the set Case on Service Ready reads Pending 97153 Services: no staffing label, the held one removed. Also WALK-C A6-A8 (E7.W): no staffing label, 1156743 removed at A6"
+     },
+     "unitOnly": false,
+     "unitTest": "src/tests/smoke/stage4CaseLabels.test.mjs, src/tests/smoke/stageP3SendableLabels.test.mjs (removal of 1156744/1156745: not in the CentralReach catalog, cannot be held)"
+    },
+    {
+     "id": "SS-06",
+     "reqIds": [
+      "X05-1",
+      "ST-NOLABEL"
+     ],
+     "requirement": "Lead values and blank send no staffing label",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "staffing_status = Hot Lead, Warm Lead, Cold Lead, Processing Leads or blank",
+      "label": "Staffing Status"
+     },
+     "centralreach": {
+      "field": "(none)",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "No staffing label; a held one is removed. Lead values stay in HubSpot.",
+     "source": "Case tab t.qyo7zljzpxa Stage context 11/06 — Danny: do not send these lead values as CR staffing labels",
+     "round1": {
+      "NY": "Not applicable",
+      "CO": "Not applicable",
+      "NJ": "Not applicable"
+     },
+     "round2": {
+      "NY": "Not applicable",
+      "CO": "Not applicable",
+      "NJ": "Later E7.2b: moved to Contact Client, lead value or blank read back: no staffing label"
+     },
+     "unitOnly": false
+    },
+    {
+     "id": "SS-07",
+     "reqIds": [
+      "WALK-X4",
+      "WALK-B7",
+      "WALK-B8",
+      "WALK-B9",
+      "WALK-B10"
+     ],
+     "requirement": "No staffing label on Paused, Discharged, Disqualified, Closed Lost",
+     "hubspot": {
+      "object": "Case",
+      "internalName": "dealstage in 1344955718, 1315313037, 1136629070, closedlost",
+      "label": "Deal stage"
+     },
+     "centralreach": {
+      "field": "(none of 1156742/3/6/7)",
+      "where": "client labels (label POST replaces the managed set)"
+     },
+     "rule": "Whatever staffing_status holds; a held staffing label is removed. Unit-only leg: a staffing_status value still held on one of these stages (Stage Detail writes blank there).",
+     "source": "Case tab t.qyo7zljzpxa Stage context 11/06: staffing_status is blank on Paused, Disqualified, Discharged, Closed Lost ... send no staffing label",
+     "round1": {
+      "NY": "Not applicable",
+      "CO": "Not applicable",
+      "NJ": "Not applicable"
+     },
+     "round2": {
+      "NY": "Not applicable on the set Cases; WALK-C B7-B10 (E7.W): Staffed 97153 held on Ongoing is removed on each move in, value read blank, no staffing label; back on Ongoing it returns",
+      "CO": "Not applicable on the set Cases; WALK-C B7-B10 (E7.W): Staffed 97153 held on Ongoing is removed on each move in, value read blank, no staffing label; back on Ongoing it returns",
+      "NJ": "Not applicable on the set Cases; WALK-C B7-B10 (E7.W): Staffed 97153 held on Ongoing is removed on each move in, value read blank, no staffing label; back on Ongoing it returns"
+     },
+     "unitOnly": false,
+     "unitTest": "src/tests/smoke/caseStageLabels.test.mjs:720-787 (leg with a value held on those stages)"
+    }
+   ]
+  },
+  {
+   "id": "case-checks",
+   "title": "Case behaviour checks",
+   "kind": "checks",
+   "rows": [
+    {
+     "id": "CK-01",
+     "reqIds": [
+      "NYW-C",
+      "COW-C",
+      "NJW-C",
+      "BR1"
+     ],
+     "requirement": "A Case is created in CentralReach by the webhook when Entered in CentralReach contains Yes, sandbox_test_field = true and it is unlinked (12/15: the creates box is not read)",
+     "howTested": "E3.1: set the entry value on each brand-new Case (NY-W, CO-W, NJ-W)",
+     "expected": "One webhook create each (first source hubspotWorkflow), HS success, CR ID and link written",
+     "round": "1",
+     "source": "Start here t.0 Requirement 1: Create ... when Entered in CentralReach is Yes and there is no linked CentralReach record; BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-02",
+     "reqIds": [
+      "BR5",
+      "U-18",
+      "U-20"
+     ],
+     "requirement": "A linked Case keeps updating whatever Entered holds (Yes, No, blank)",
+     "howTested": "U-20 at E7.1 a: Entered set to Insurance Card(s) only on the linked NY-W Case. U-18 at E12.2: Entered blank with one mapped edit, then Insurance Card(s) only",
+     "expected": "Update sent; no new client",
+     "round": "2",
+     "source": "Start here t.0 Requirement 2: Entered in CentralReach may be Yes, No, or blank",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-03",
+     "reqIds": [
+      "C3",
+      "R2-30",
+      "X02-1",
+      "X02-2"
+     ],
+     "requirement": "A create missing a required field sends nothing",
+     "howTested": "Hand-made Cases entered at E3.3: CO-30 (blank phi_date_of_birth) and X02-1 (blank phi_last_name). X02-2 at E13.1: first name cleared on the linked NJ-W Case, then restored",
+     "expected": "HS error naming the property; no CentralReach call; CR name unchanged on the update leg",
+     "round": "both",
+     "source": "Start here t.0 Client · FirstName/LastName/DateOfBirth rows",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-04",
+     "reqIds": [
+      "BR6",
+      "R2-12",
+      "X01-4",
+      "X01-4b, X01-4c, X01-4d"
+     ],
+     "requirement": "Cases in the four Cleanup stages are skipped for create and update",
+     "howTested": "Script moves a linked Case through 1383894301, 1383894303, 1383894302, 1332962645; hand-made Cases created in each",
+     "expected": "Webhook run skipped excluded_stage; poller queues none; CR unchanged; no client for the new Cases",
+     "round": "both",
+     "source": "Case tab t.qyo7zljzpxa 'Record exclusions': Skip these Client Pipeline stages for both create and update",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-05",
+     "reqIds": [
+      "BR7",
+      "U-29b"
+     ],
+     "requirement": "test_record = true is skipped in normal processing",
+     "howTested": "E11.1 (push E11-ERR-A, row U-29b): test_record = true plus one mapped edit on the linked CO-W Case; cleared again by E11-RESTORE-A",
+     "expected": "Run skipped test_record; no CentralReach call; CentralReach unchanged",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Record exclusions': Skip test_record = true in normal live processing",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-06",
+     "reqIds": [
+      "DECOY-01",
+      "DECOY-02",
+      "DECOY-04",
+      "DECOY-05",
+      "DECOY-10",
+      "EXC-HOURSUNITS",
+      "EXC-OTHERADDR",
+      "EXC-PRIOR",
+      "C16"
+     ],
+     "requirement": "Decoy properties and candidate associations never reach CentralReach",
+     "howTested": "E2.1 with --decoys: n2_what_type_of_insurance, total_hours_*, _f auth dates, coordinator workflow properties, dealname; Potential IA/Supervising BCBA, Previous IA, Potential BT, unlabeled links",
+     "expected": "No decoy value in any CR field; 131314/131313 hold only the real role names",
+     "round": "both",
+     "source": "Case tab t.qyo7zljzpxa 'Field and API exclusions' and section 4 (candidates only, never sync)",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-07",
+     "reqIds": [
+      "WALK-C",
+      "BR19-S",
+      "WALK-A1",
+      "WALK-A10",
+      "WALK-B1",
+      "WALK-B10",
+      "WALK-R1",
+      "WALK-R4",
+      "ST-EIGHT"
+     ],
+     "requirement": "Case stage walk: the 15-ID stage-label group is replaced whole from the current stage; the ten unmapped stages get no stage label",
+     "howTested": "E7.W, scripts/sandbox/stage-walk.mjs: --walk case (WALK-C, a brand-new Case created on Intake Complete: A1-A10), --walk after-ongoing (B1-B6, then B7-B10 each with a move back to Ongoing), --walk restaffing (CO-W: R1-R4 and back). No script writes case_status or staffing_status; both are read back at each step. 5-minute pause after each move, re-read every 5 minutes up to 20",
+     "expected": "Each stage holds exactly its labels (label table); unmapped stages: main label + staffing label only; Ongoing kept across its child stages",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa section 7 12/04 D-2026-12-04-31 and 12/11 ten-stage note",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-08",
+     "reqIds": [
+      "U-17",
+      "R2-11",
+      "LB13-COLD"
+     ],
+     "requirement": "Main label follows a case_status change, including Cold on an IA stage",
+     "howTested": "LB13-COLD: CO-W Cold written at E4.4, then Warm at U1; U-17: NJ-W Warm → Cold",
+     "expected": "Active/In-Active swap, stage labels and state label kept; warning case_status_stage_mismatch while Cold on an active stage",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Label · Active / Inactive' 12/11 round 5",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-09",
+     "reqIds": [
+      "LV-34"
+     ],
+     "requirement": "Blank case_status: no main or stage label is sent or removed",
+     "howTested": "E13.1 (push E13-BLANK-d, row LV-34) on the NJ-W Case after its E12.2 move back: the script clears case_status, reads it back blank (not blank = NOT RUN), the run is judged, then the script writes the earlier value back and reads it back",
+     "expected": "No main label and none of the 15 stage labels sent or removed (the labels held stay); warning case_status_blank_stage_labels_skipped",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa section 7 12/04 (1) Blank case_status",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-10",
+     "reqIds": [
+      "WALK-X2",
+      "WALK-X3",
+      "ST-DISQ",
+      "ST-CLOSEDLOST"
+     ],
+     "requirement": "Warm on Paused, Discharged, Disqualified or Closed Lost still gives In-Active Client (forced) with a warning",
+     "howTested": "Read-back only on WALK-C; the Warm leg needs a case_status write",
+     "expected": "In-Active Client + stage label (Paused/Discharged) or alone (Disqualified/Closed Lost); warning case_status_stage_mismatch",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa section 7 12/11 ten-stage note: whatever case_status says",
+     "unitOnly": true,
+     "unitTest": "src/tests/smoke/caseStageLabels.test.mjs:208, :222, :653, :666, :707"
+    },
+    {
+     "id": "CK-11",
+     "reqIds": [
+      "SDI-CHAIN",
+      "SDI-C0",
+      "SDI-C1",
+      "SDI-C2",
+      "SDI-C3",
+      "SDI-C4",
+      "SDI-C5",
+      "SDI-C6"
+     ],
+     "requirement": "Inactive chain: when every Case linked to a BCBA or BT/RBT sits in Paused, Disqualified, Discharged or Closed Lost, the employee goes Inactive in CentralReach; it is never set Active again by a Case moving back",
+     "howTested": "E7.S on brand-new sets SDI-PAU, SDI-DISQ, SDI-DIS, SDI-CL and SDI-2C (two Cases): API dealstage moves SDI-C1 to SDI-C5; chain reads about 10 minutes after each move and again 10 minutes later (SDI-C0); SDI-C6 moves the SDI-PAU Case back to Ongoing",
+     "expected": "Case Cold by flow 1925703301 -> employee inactive = Inactive -> CentralReach isActive false; SDI-2C: only once both Cases are in one of the four stages; SDI-C6: employees stay isActive false; any missing link NOT PROVEN",
+     "round": "2",
+     "source": "Changelog D-2026-12-11-11; BCBA tab Trigger row and BT/RBT tab Trigger / status row (12/11); run sheet R7-C16",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-12",
+     "reqIds": [
+      "BR19",
+      "HAND-L",
+      "R1F-5",
+      "CL5",
+      "FUT-NONE",
+      "RP-NONE"
+     ],
+     "requirement": "Label send: managed labels out, required in, hand-added and unmanaged labels kept, never an empty POST",
+     "howTested": "E4.1 (FZ-2, BL-CLIENT): the script hand-adds School 1052688, Clinic 1052655, Aetna NY 1082497 and X 97153 1156747 on the NY-W client; E4.3 (HAND-L): one mapped edit, then every label read",
+     "expected": "School, Clinic and Aetna NY kept; X 97153 removed (managed, not called for); no funding, School, Clinic or Referring Provider label ever sent; labels read no sooner than 150 s after the label call",
+     "round": "both",
+     "source": "Case tab t.qyo7zljzpxa section 7 sub-labels 12/09: funding, Billing Hold, Clinic, School and any label outside the list are always kept",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-13",
+     "reqIds": [
+      "WALK-MR"
+     ],
+     "requirement": "State, Home and All Clients held across Active ↔ In-Active",
+     "howTested": "Every Active/In-Active switch on WALK-C and CO-W",
+     "expected": "Never removed and re-added",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Labels · State': Preserve the state label when the Case moves between Active and Inactive",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-14",
+     "reqIds": [
+      "C8",
+      "CASE-045",
+      "CASE-050",
+      "CASE-112",
+      "Q8-PAIR"
+     ],
+     "requirement": "Unreadable value on an update is skipped, the rest syncs",
+     "howTested": "E11.1 (push E11-ERR-A, row C8 unreadable): the NJ-W Guardian phone set to an unreadable value, then one good paired edit while it is held. E11.3 (push E11-FORCED-LV18): unreadable phi_gender on NJ-W (CASE-045), Guardian email on CO-W (CASE-050), hours text on NY-W (CASE-112), each only if the G0-18 read gives a value HubSpot stores; a leg HubSpot refuses is unit only (src/tests/smoke/q8SkipBadField.test.mjs, src/tests/smoke/f1UnreadableValues.test.mjs)",
+     "expected": "Run success; last_sync_error 'Synced; not sent (unreadable value): <property>'; CentralReach keeps its value; the paired good edit reaches CentralReach",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Mailing Address' 12/11 Q8: skip only the bad field with a warning",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-15",
+     "reqIds": [
+      "U2-6",
+      "BR16"
+     ],
+     "requirement": "A blank core field on update never clears CentralReach",
+     "howTested": "NJ-B (extra brand-new NJ Case, a webhook create at E5.3 a, with gender, email, phone, state and ZIP blank); U2-6 at E7.1 c: one core edit (location_city)",
+     "expected": "success; CR blanks stay blank; no CR_CLIENT_READ_FAILED",
+     "round": "2",
+     "source": "Start here t.0 Client · DateOfBirth 11/23: a core field that is blank in HubSpot never clears CentralReach",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-16",
+     "reqIds": [
+      "LOOP-C"
+     ],
+     "requirement": "The integration's own writeback does not loop",
+     "howTested": "E5.6: one important_information edit on NY-W, watch 30 minutes",
+     "expected": "After the first writing run, no further CR or HubSpot write",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Integration writebacks': Keep CR ID writebacks out of workflow triggers",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-17",
+     "reqIds": [
+      "BK-CLOCK",
+      "NJB-C-ND"
+     ],
+     "requirement": "Backup create by poller/sweep only after the wait",
+     "howTested": "Not run live (12/15, R8-3: no forced webhook failure; the NJ-B Case is a webhook create at E5.3 a). If a real create failure happens during the run, the operator records whether the backup job created the record once after the wait",
+     "expected": "Unstamped or too-new Case skipped backup_create_not_due; created once after the wait",
+     "round": "1",
+     "source": "Start here t.0 Requirement 1 12/02: create ... only after it has waited 60 minutes",
+     "unitOnly": true,
+     "unitTest": "src/tests/smoke/caseCreateWebhookOnly.test.mjs:65, :88, :177; NOT PROVEN end-to-end (run sheet R8-3)"
+    },
+    {
+     "id": "CK-18",
+     "reqIds": [
+      "K1",
+      "K2",
+      "U-48",
+      "UNF-C"
+     ],
+     "requirement": "A Guardian Contact edit reaches the client through the Case",
+     "howTested": "U1 (E4.4): Guardian phone, email, names and location edited on the Contact; GS-1 at E5.3 (CO-W Guardian phone); UNF-C at E7.1e (NY-W Guardian other___hear_about_us_, scripted and restored)",
+     "expected": "Case sync properties follow, the Case webhook fires, the client is updated (source recorded; a poller-only pick-up is NOT PROVEN end-to-end)",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Production workflows · To create' 11/24: a Guardian edit reaches the integration through the Case",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-19",
+     "reqIds": [
+      "BR18",
+      "X07b-3b"
+     ],
+     "requirement": "A case_status or staffing_status change with no user edit (5 AM / 1 PM refresh) is caught",
+     "howTested": "E9.2 (e2e-check.sh E9-0500), only if the G0-15 read shows Daily Counter Refresh 1925725367 changes staffing_status on a test Case; no 13:00 wait. E5.3 g proves only that a stage move's staffing value and stage labels reach CentralReach (source recorded)",
+     "expected": "A staffing_status change with no user edit is consumed and the labels follow (first source recorded). The workflow changes nothing on the test Cases: named exception. The 1 PM leg and every poller-only claim: NOT PROVEN end-to-end, never PASS",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa Scheduled updates 10/30, 11/06: Consume the resulting staffing_status changes even without a manual Case edit; run sheet R7-C17, R8-3 (d)",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-20",
+     "reqIds": [
+      "C12",
+      "C13",
+      "LV-05",
+      "CO-4"
+     ],
+     "requirement": "Two Supervising BCBAs, only one a Grad Permit holder: 131308 and 136052 left out",
+     "howTested": "E7.1 b (push E7-RULES-b) on the CO-W Case, on Zeke's yes at the step (FZ-5): the script raises the sandbox Supervising 247 limit 1 -> 3, adds CO-W BCBA 2 and the NJ-W BCBA, runs LV-05 (i) and (ii), removes both and restores the limit to 1. HubSpot refuses the limit write: unit only (src/tests/smoke/stage7GradPermitRoles.test.mjs:306, :405), listed as an exception",
+     "expected": "LV-05 (ii), one holder and one not: 131308 and 136052 neither sent nor cleared; warning grad_permit_mixed_supervising_bcba",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Grad Permit Holder' 11/24: both 136052 and 131308 are left out",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-21",
+     "reqIds": [
+      "U-14",
+      "U-14b",
+      "U-14c"
+     ],
+     "requirement": "Supervising BCBA typed-supplier fallback",
+     "howTested": "NY-W Case: U-14 at E7.1 d (no Supervising, SUB or Outgoing BCBA left; typed supplier without BCBA/LBA), U-14b at E11.1 (supplier typed with BCBA), U-14c at E11 (supplier blank)",
+     "expected": "'<supplier> BCBA LBA'; as typed when it holds BCBA or LBA; blank: the field is left out and CentralReach keeps its value",
+     "round": "2",
+     "source": "Case tab t.qyo7zljzpxa 'Supervising BCBA' 11/23: unless the typed text already contains BCBA or LBA",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-22",
+     "reqIds": [
+      "U-45",
+      "BR4"
+     ],
+     "requirement": "Record gate: only a record with sandbox_test_field = true syncs, on the create path and the update path",
+     "howTested": "Every test Case is created with sandbox_test_field = true (read back at E2.1). No live negative record since 12/15 (R8-5)",
+     "expected": "Gate blank or false: run skipped record_gate on every source, no CentralReach call, no HubSpot write; the poller does not queue the record. Production portal with no record gate: a record with no CR ID in HubSpot is refused, reason create_gate_not_configured (fail closed until the gate re-review, Zeke 12/15; CK-26)",
+     "round": "both",
+     "source": "Run sheet R8-5 (Zeke 12/15: every record gets Sandbox Test Field = True); src/lib/syncEligibility.mjs gateProperties, createPathRefused, decide",
+     "unitOnly": true,
+     "unitTest": "src/tests/smoke/stage7RecordGateEveryPath.test.mjs:164, src/tests/smoke/stage3Poller.test.mjs:662; NOT PROVEN end-to-end"
+    },
+    {
+     "id": "CK-23",
+     "reqIds": [
+      "BR4",
+      "G0-6",
+      "CU-2"
+     ],
+     "requirement": "Update gate: a linked Case updates only with centralreach_updates_only = true, ticked by the promote workflow after the create; no script ticks it",
+     "howTested": "After each create the promote workflow 1935391552 ticks the box (G0-6); the box is read back before the first update leg (precondition CU-2); every Round 2 update then runs with it. Negative leg (linked Case, box blank): not run live since 12/11 (E6.2 removed); unit src/tests/smoke/stage7TwoGates.test.mjs:388",
+     "expected": "Create runs with the record gate and the entry value alone (12/15: the creates box is not read). Updates run once the box is ticked. Box blank on a linked Case: skipped record_gate (gate: update), no CentralReach call",
+     "round": "2",
+     "source": "Run sheet decisions 11/25 item 2, G0-6, R6-9; Zeke 12/15 'Keep the update gate' (src/lib/syncEligibility.mjs gateProperties)",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-24",
+     "reqIds": [
+      "G-5",
+      "BR1"
+     ],
+     "requirement": "An unlinked Case without Yes in Entered in CentralReach is never created, also when its Guardian Contact is edited",
+     "howTested": "Hand-made Case G-5 (unlinked, Entered blank, gate boxes blank): E6.4 (push E6-G5) edits firstname on its Guardian Contact; then e2e-check.sh E6-NEG",
+     "expected": "No CentralReach call on any path, no client; a run that shows is skipped (entry_not_yes)",
+     "round": "1",
+     "source": "Start here t.0 Requirement 1: create only when Entered in CentralReach contains Yes; run sheet E6.4; src/lib/syncEligibility.mjs decide",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-25",
+     "reqIds": [
+      "NYW-C",
+      "COW-C",
+      "NJW-C",
+      "K1",
+      "K2"
+     ],
+     "requirement": "Guardian-first create: the Guardian Contact exists and is associated before the Case is entered; the Case reads the Guardian values from its own sync properties",
+     "howTested": "E2.1 (create-test-records.mjs --e2e-sets): Guardian Contact first, then the Case associated to it; the script never writes guardian_first_name, guardian_last_name, email, phone, location, referral_source or referral_other on the Case (read back after 60 s; a blank one is noted). Entered = Yes is set last, at E3.1 (push E3-ENTER-W)",
+     "expected": "The create call carries the Guardian names, email, phone and state from the synced Case properties (CF-07, CF-08, CF-10, CF-11, CF-43); one client per Case",
+     "round": "1",
+     "source": "Zeke 11/25 (scripts/sandbox/e2e-plan.mjs header; create-test-records.mjs --e2e-sets); Case tab t.qyo7zljzpxa section 3 'Guardian'; Start here t.0 Guardian routing 12/02 'Allow': a Guardian Contact edit may create an unlinked Case with Entered = Yes at once, counted as the webhook path",
+     "unitOnly": false
+    },
+    {
+     "id": "CK-26",
+     "reqIds": [
+      "BR4",
+      "G-1c",
+      "LV-10"
+     ],
+     "requirement": "Production with no record gate refuses the Case create path: an unlinked Case, and a Case linked only in Cosmos (no CentralReach ID in HubSpot), whatever Entered and the boxes hold; the update path is unchanged",
+     "howTested": "Not run live: the sandbox always runs with the record gate (production portal 50317927 is never written). UNIT-ONLY",
+     "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot write, no Cosmos write. A Case with a CentralReach ID in HubSpot still updates with centralreach_updates_only = true. NOT PROVEN end-to-end",
+     "round": "both",
+     "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs createPathRefused",
+     "unitOnly": true,
+     "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged); NOT PROVEN end-to-end"
+    },
+    {
+     "id": "CK-27",
+     "reqIds": [
+      "SU-3",
+      "BR4"
+     ],
+     "requirement": "Gate settings (decision 77, 12/15): SYNC_CREATE_GATE_PROPERTY is no longer read; a left-over value logs one warning and changes nothing; centralreach_creates_only can never be the sandbox record gate",
+     "howTested": "E0.2 read-back: SYNC_CREATE_GATE_PROPERTY expected absent (run sheet R9-4; present = the one warning, reported, not a stop). The rest UNIT-ONLY",
+     "expected": "Settings read back by name: record gate sandbox_test_field, update gate centralreach_updates_only, no create gate setting. Units: the retired box as the record gate is refused (any letter case); a left-over create setting gives one warning at config load and no other change",
+     "round": "1",
+     "source": "BUILD-PLAN.md decisions 77 and 78; src/lib/config.mjs; run sheet E0.2, R9-4",
+     "unitOnly": true,
+     "unitTest": "src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting)"
+    }
+   ]
+  }
+ ],
+ "notMapped": [
+  {
+   "item": "School 1052688, Clinic 1052655 labels",
+   "why": "Future state: no HubSpot option, 0 Cases hold either (read 12/04)",
+   "source": "Case tab t.qyo7zljzpxa 'Labels · Service location' 12/04 (D-2026-12-04-25); Workbook 'Client Dashboard Labels ' R36-R37 'does not yet exist'"
+  },
+  {
+   "item": "Funding-source labels (Aetna NY, Anthem BCBS 1052620, Carelon, Cigna CO/NY, Medicaid CO/NJ/NY, UHC 1052534)",
+   "why": "Zeke 12/04: 'No funding label'; future state",
+   "source": "Case tab t.qyo7zljzpxa 'Labels · Funding source' 12/04; Workbook 'Client Dashboard Labels ' R39-R48, R41 col E: 'We don't need tags for payors'"
+  },
+  {
+   "item": "Referring Provider labels 1158184-1158189",
+   "why": "Not in Sara's workbook, so not mapped (Zeke 12/09, Q-066)",
+   "source": "Open questions Q-066; old matrix RP-NONE"
+  },
+  {
+   "item": "Parent / category labels: Case Stage, Client Service location, Funding Source category, Staffing Status 1156741",
+   "why": "Workbook col E: parent label, 'does not require a label flow'; Staffing Status parent never sent (code)",
+   "source": "Workbook 'Client Dashboard Labels ' R9, R27, R31, R34, R39; src/constants/centralReach.mjs"
+  },
+  {
+   "item": "Stage labels for the ten unmapped stages (Intake Complete, Service Ready w/Start Date, five Restaffing stages, Restaffing- First Three Days, Disqualified, Closed Lost)",
+   "why": "No workbook row; Zeke 12/11: no stage label, main + staffing label only (Disqualified/Closed Lost: In-Active Client only)",
+   "source": "Case tab t.qyo7zljzpxa section 7 12/11 ten-stage note; checked in CK-07"
+  },
+  {
+   "item": "Work schedules for Location #2 (work_schedule_*_details__for_location_2_other) - old C18",
+   "why": "No code by decision (Zeke 11/23); both empty on every production Case",
+   "source": "Case tab t.qyo7zljzpxa 'Work Schedule #1 and #2' 11/23"
+  },
+  {
+   "item": "Per-BT hours as separate fields - old C21",
+   "why": "No CentralReach field; used only in the sum (Zeke 12/02)",
+   "source": "Case tab t.qyo7zljzpxa 'Total Assigned Hours' 12/02"
+  },
+  {
+   "item": "insurance_id_3 / insurance_id_4 - old C38",
+   "why": "CentralReach has only primary and secondary ID fields (Zeke 11/26)",
+   "source": "Case tab t.qyo7zljzpxa 'Field and API exclusions' 11/26"
+  },
+  {
+   "item": "phone_number__second_ / PhoneHome - old C9",
+   "why": "Not built (decision 36); not in the Doc field table",
+   "source": "Old matrix C9; code buildClientPayload.mjs 'Decision 36: no second phone'"
+  },
+  {
+   "item": "client_service_hours_total appended to availability",
+   "why": "Zeke 11/23: send only the availability text",
+   "source": "Case tab t.qyo7zljzpxa 'Client Availability' 11/23"
+  },
+  {
+   "item": "full_home_address",
+   "why": "Format cannot be converted reliably (Zeke 11/23)",
+   "source": "Case tab t.qyo7zljzpxa 'Service Location Address' 11/23"
+  },
+  {
+   "item": "hoursunits__approved_cpt_codes__ongoing (workbook R25 source)",
+   "why": "Zeke 12/02: 'Follow what the guide says'; track properties are the source",
+   "source": "Case tab t.qyo7zljzpxa 'Approved Auth Hours' 12/02"
+  },
+  {
+   "item": "n2_what_type_of_insurance (workbook R45 source)",
+   "why": "Sara 10/22: the carrier insurance_2 is the source",
+   "source": "Case tab t.qyo7zljzpxa section 3 'Secondary Insurance'"
+  },
+  {
+   "item": "total_hours_bt1bt2_work_schedule, total_hours_bt_12_work_schedule, total_hours_btrbt_12",
+   "why": "Integration sums the two hours itself",
+   "source": "Case tab t.qyo7zljzpxa 'Total Assigned Hours' 11/21, 11/23"
+  },
+  {
+   "item": "care_coordinator_first_name/last_name/email, coordinator_export_status, care_coordinator_name (old C10 source)",
+   "why": "Replaced by the Case owner (12/04)",
+   "source": "Case tab t.qyo7zljzpxa 'Care Coordinator' 12/04"
+  },
+  {
+   "item": "Typed supplier compared to the Supervising BCBA for Grad Permit (old rule)",
+   "why": "Replaced 11/23: lba_licensure__ny = Grad Permit only",
+   "source": "Case tab t.qyo7zljzpxa 'Grad Permit Holder' 11/23"
+  },
+  {
+   "item": "if_services_will_be_in_more_than_one_location__list_the_other_address copy workflow",
+   "why": "Zeke 11/23: no copy workflow is needed",
+   "source": "Case tab t.qyo7zljzpxa 'Production follow-up · Pending' 11/23"
+  },
+  {
+   "item": "ongoing_auth_period_*_f twins, 34 archived Prior fields, clinical comorbid/maladaptive copies, Case History Log",
+   "why": "Excluded by the Doc",
+   "source": "Start here t.0 section 2; Case tab t.qyo7zljzpxa 'Field and API exclusions', 'Comorbid and Maladaptive'"
+  },
+  {
+   "item": "Hot Lead, Warm Lead, Cold Lead, Processing Leads staffing values",
+   "why": "Stay in HubSpot; no CR label (Danny 11/06)",
+   "source": "Case tab t.qyo7zljzpxa Stage context 11/06"
+  }
+ ],
+ "openQuestions": [
+  {
+   "question": "Auth Period (134672) when only one of the two dates is filled: what should CentralReach show? As built the one date is sent alone; NY-W Round 2 clears the start date and expects '05/01/2027' (row X01-3). The Doc gives only the two-date form 'MM/DD/YYYY - MM/DD/YYYY'; the Open questions tab has no row for it.",
+   "options": [
+    "a) keep as built: the one date alone",
+    "b) send blank until both dates are filled (clears the field)",
+    "c) leave the field out so CentralReach keeps the last full period"
+   ],
+   "recommendation": "a) keep as built and add one line to the Case tab 'Auth Period' cell; NY-W Round 2 already tests it, so the verdict stands on that line",
+   "source": "Case tab t.qyo7zljzpxa 'Auth Period' 11/24; src/mappings/client/buildClientMetadata.mjs getAuthPeriodValue"
+  },
+  {
+   "question": "Current Primary Insurance (126210) or Secondary Insurance (144600) = Other with the 'other' summary blank: as built the word 'Other' is sent. The Doc says only 'Use the summary when ... is Other' and writes the 'Other' fallback for Referral Source alone. No planned Round 1 or Round 2 leg targets this case (every planned Other carries a summary), so it is code behaviour with no run verdict.",
+   "options": [
+    "a) keep as built: send 'Other'",
+    "b) send blank",
+    "c) leave the field out so CentralReach keeps its value"
+   ],
+   "recommendation": "a) keep as built (same as the Referral Source rule) and add the line to the Case tab insurance cells; add a run leg only once the line is in the Doc",
+   "source": "Case tab t.qyo7zljzpxa 'Primary Insurance and ID', 'Secondary Insurance and ID'; buildClientMetadata.mjs optionOrOtherText"
+  },
+  {
+   "question": "Ten stages have no workbook label: Intake Complete, Service Ready w/Start Date, six Restaffing stages, Disqualified, Closed Lost. Zeke's 12/11 rule is built and walked (WALK-A1, A8, B5, B6, B9, B10, R1-R4): eight follow case_status plus the staffing label, Disqualified and Closed Lost get In-Active Client alone. Q-064 Question 3 (Sara's examples for these stages) is still Open with United Care.",
+   "options": [
+    "a) run as built and judge against the 12/11 rule; production sign-off of these ten stages waits on Q-064 Question 3",
+    "b) hold the ten-stage walk steps until United Care answers",
+    "c) treat the 12/11 rule as final and close Q-064 Question 3"
+   ],
+   "recommendation": "a) run as built; only Zeke can close Q-064 Question 3",
+   "source": "Open questions Q-064 (Status Open); Case tab t.qyo7zljzpxa section 7 12/11 ten-stage note; Changelog D-2026-12-11-02; scripts/sandbox/stage-walk.mjs"
+  }
+ ],
+ "review": {
+  "reviewer": "Fable 5.2 high",
+  "reviewedAt": "2026-12-15T17:50:26Z",
+  "corrections": [
+   {
+    "rowId": "sources",
+    "what": "Workbook field rows are R7-R46 and R75 (not R7-R52); gid pointer to the dropped open question removed; later Round 2 legs and the 12/15 run rules named in rounds.2",
+    "source": "Workbook 'Client Metadata Flow' (xlsx re-read); run sheet Revisions 7-8"
+   },
+   {
+    "rowId": "CF-15",
+    "what": "Rule: a blank typed supplier leaves the field out (CentralReach keeps its value), it is not a clear; mixed-holder rule added; CO create value stated as blank in CentralReach",
+    "source": "src/mappings/client/buildClientMetadata.mjs supervisingBcbaValue; Case tab 'Grad Permit Holder' 11/24; e2e-plan.mjs expected() C12"
+   },
+   {
+    "rowId": "CF-16",
+    "what": "Mixed-holder leg is live at E7.1 b (LV-05), not unit only",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C10 (b); scripts/sandbox/e2e-plan.mjs push E7-RULES-b"
+   },
+   {
+    "rowId": "CF-25",
+    "what": "Rule: the 11/24 one-line-address split rule and the placeholder-apartment rule were missing",
+    "source": "Case tab 'Service Location Address and Address 2' 11/24; buildClientMetadata.mjs twoLineAddress"
+   },
+   {
+    "rowId": "CF-36",
+    "what": "Rule: name-only / NPI-only and trailing-comma handling were missing",
+    "source": "Case tab 'Referring Physician, Credentials and NPI' 11/23; buildClientMetadata.mjs"
+   },
+   {
+    "rowId": "CF-41",
+    "what": "Round values point at the plan value (policy_holder_name; same on all sets, + ' U1' at U1) instead of a placeholder text",
+    "source": "scripts/sandbox/e2e-plan.mjs createValues(), U1(), expected() C35"
+   },
+   {
+    "rowId": "CF-43",
+    "what": "Workbook row is R75, not R52",
+    "source": "Workbook 'Client Metadata Flow' R75 (xlsx re-read)"
+   },
+   {
+    "rowId": "CL-05, CL-06",
+    "what": "NJ Round 2: the Cold state ends at E5.3 g (the move to Service Ready writes Warm); NY wording",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C9; scripts/sandbox/e2e-plan.mjs push E5-BACKUP (g)"
+   },
+   {
+    "rowId": "CL-07, CL-08, CL-09, CL-13, CL-15, CL-16",
+    "what": "Round 2 expected values missed the stage moves on the set Cases themselves: E5.3 g moves NY-W, CO-W and NJ-W to Service Ready, E7.2 moves all three to First Three Days",
+    "source": "scripts/sandbox/e2e-plan.mjs pushes E5-BACKUP (X07b-3b) and E7-STAGE; docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C9, R7-C11"
+   },
+   {
+    "rowId": "SS-02, SS-03, SS-04",
+    "what": "Round 2 values follow the E5.3 g and E7.2 stage moves on the set Cases; the hand-added X 97153 is removed at E4.3",
+    "source": "scripts/sandbox/e2e-plan.mjs pushes E5-BACKUP, E7-STAGE, E4-FZ2, E4-META; docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C6, R7-C7, R7-C9, R7-C11"
+   },
+   {
+    "rowId": "SS-05",
+    "what": "unitOnly true -> false: a retired value sending no staffing label runs live (E5.3 g on the three set Cases, WALK-A6 to A8); only the removal of a held retired label is unit only",
+    "source": "scripts/sandbox/stage-walk.mjs steps A6-A8; scripts/sandbox/e2e-plan.mjs push E5-BACKUP; docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C21"
+   },
+   {
+    "rowId": "SS-07",
+    "what": "unitOnly true -> false: the four stages are walked live (WALK-B7 to B10, WALK-X4); only the leg with a value held on those stages is unit only",
+    "source": "scripts/sandbox/stage-walk.mjs steps B7-B10; docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C15"
+   },
+   {
+    "rowId": "CK-02",
+    "what": "Steps named: U-20 at E7.1 a, U-18 at E12.2 (not U1)",
+    "source": "scripts/sandbox/e2e-plan.mjs pushes E7-RULES-a, E12-LINKED"
+   },
+   {
+    "rowId": "CK-03",
+    "what": "Records and steps named (CO-30 / R2-30, X02-1 at E3.3; X02-2 at E13.1 on NJ-W)",
+    "source": "scripts/sandbox/e2e-plan.mjs HANDMADE, pushes E3-ENTER-HM, E13-BLANK"
+   },
+   {
+    "rowId": "CK-05",
+    "what": "Wrong record and round: the test_record leg is U-29b on the linked CO-W Case at E11.1 (Round 2), not an extra Case at create",
+    "source": "scripts/sandbox/e2e-plan.mjs push E11-ERR-A"
+   },
+   {
+    "rowId": "CK-07",
+    "what": "Walk segments and the 12/15 wait rule named",
+    "source": "scripts/sandbox/stage-walk.mjs WALK_PLANS; docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C15, run rules 12/15"
+   },
+   {
+    "rowId": "CK-09",
+    "what": "unitOnly true -> false: LV-34 runs live and unconditionally at E13.1 on the NJ-W Case",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C19; scripts/sandbox/e2e-plan.mjs push E13-BLANK-d"
+   },
+   {
+    "rowId": "CK-11",
+    "what": "Requirement was Paused-only: it is every linked Case in Paused, Disqualified, Discharged or Closed Lost, never re-activated (SDI-C6); Doc source and SDI rows added",
+    "source": "Changelog D-2026-12-11-11; docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C16"
+   },
+   {
+    "rowId": "CK-12",
+    "what": "Hand-added set was incomplete: School, Clinic, Aetna NY and X 97153; three kept, X 97153 removed",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C6, R7-C7; scripts/sandbox/e2e-plan.mjs push E4-FZ2"
+   },
+   {
+    "rowId": "CK-14",
+    "what": "unitOnly true -> false: the Case legs run live at E11.1 (C8) and E11.3 (CASE-045 / -050 / -112, gated on G0-18); reqIds corrected",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R6-5; scripts/sandbox/e2e-plan.mjs pushes E11-ERR-A, E11-FORCED-LV18"
+   },
+   {
+    "rowId": "CK-15",
+    "what": "Step named (U2-6 at E7.1 c; NJ-B is a webhook create since 12/15)",
+    "source": "scripts/sandbox/e2e-plan.mjs push E7-RULES-c; docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R8-3"
+   },
+   {
+    "rowId": "CK-17",
+    "what": "Marked NOT PROVEN end-to-end with the R8-3 observation rule",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R8-3"
+   },
+   {
+    "rowId": "CK-18",
+    "what": "GS-1 and UNF-C steps named; poller-only claim marked NOT PROVEN",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C25, R8-3 (d)"
+   },
+   {
+    "rowId": "CK-19",
+    "what": "'Poller path proven at E5.3 g' was wrong: since 12/15 poller-only claims and the 1 PM leg are NOT PROVEN; E9.2 is conditional",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C17, R8-3 (d)"
+   },
+   {
+    "rowId": "CK-20",
+    "what": "unitOnly true -> false: LV-05 runs live at E7.1 b with the association limit raised by script (FZ-5); unit only as the fallback",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R7-C10 (b); scripts/sandbox/e2e-plan.mjs push E7-RULES-b, SUPERVISING_LIMIT"
+   },
+   {
+    "rowId": "CK-21",
+    "what": "Steps named; blank supplier keeps the CentralReach value (not a clear)",
+    "source": "scripts/sandbox/e2e-plan.mjs pushes E7-RULES-d, E11-ERR-A (U-14c crUnchanged)"
+   },
+   {
+    "rowId": "CK-22",
+    "what": "Row added: record gate (unit only, NOT PROVEN end-to-end)",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md R8-5; src/lib/syncEligibility.mjs"
+   },
+   {
+    "rowId": "CK-23",
+    "what": "Row added: update gate ticked by the promote workflow; negative leg unit only",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md decisions item 2, G0-6, R6-9; src/tests/smoke/stage7TwoGates.test.mjs:388"
+   },
+   {
+    "rowId": "CK-24",
+    "what": "Row added: unlinked Case without Yes is not created (G-5 at E6.4)",
+    "source": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md E6.4; scripts/sandbox/e2e-plan.mjs push E6-G5"
+   },
+   {
+    "rowId": "CK-25",
+    "what": "Row added: Guardian-first create order",
+    "source": "scripts/sandbox/create-test-records.mjs --e2e-sets; Start here t.0 Guardian routing 12/02"
+   },
+   {
+    "rowId": "openQuestions",
+    "what": "gid 1933796190 question dropped (not a Case question); the three kept questions confirmed against Doc and code and given a third option and a sharper recommendation",
+    "source": "Case tab 'Auth Period', 'Primary Insurance and ID'; Open questions Q-064; buildClientMetadata.mjs getAuthPeriodValue, optionOrOtherText"
+   },
+   {
+    "rowId": "CK-01",
+    "what": "Create rule: the record gate sandbox_test_field = true added next to the entry value (12/15 create gate); the creates box is not read",
+    "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); run sheet R9-1",
+    "by": "12/15 alignment"
+   },
+   {
+    "rowId": "CK-22",
+    "what": "Test cites re-pointed after the 12/15 build (SF5): stage7RecordGateEveryPath :148 -> :164, stage3Poller :659 -> :662; production refusal reason named and pointed to CK-26",
+    "source": "src/tests/smoke/stage7RecordGateEveryPath.test.mjs:164; src/tests/smoke/stage3Poller.test.mjs:662 (titles read 12/15)",
+    "by": "12/15 alignment"
+   },
+   {
+    "rowId": "CK-26",
+    "what": "ADDED: production with no record gate refuses the Case create path (create_gate_not_configured), UNIT-ONLY",
+    "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged)",
+    "by": "12/15 alignment"
+   },
+   {
+    "rowId": "CK-27",
+    "what": "ADDED: decision 77 gate-settings check (retired create setting ignored with one warning; the retired box refused as the record gate), UNIT-ONLY plus the E0.2 read-back",
+    "source": "src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting)",
+    "by": "12/15 alignment"
+   }
+  ],
+  "confirmedRows": 61
+ }
+}

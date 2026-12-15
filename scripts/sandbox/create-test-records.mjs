@@ -13,7 +13,9 @@
 //     created on or after this run's start, sandbox_test_field as expected), finding S1;
 //   - properties holding centralreach_creates_only / centralreach_updates_only (decision 2);
 //   - a property name holding ssn / social, an SSN-shaped value (except hubspot_owner_id, spec 10.1);
-//   - sandbox_test_field = true on an existing record (never re-ticked), and any untick but E6-U45U's;
+//   - sandbox_test_field = true on an existing record (never re-ticked), and any untick (E6-U45U removed 12/11);
+//   - a Case, BCBA or BT/RBT create body without sandbox_test_field = "true" (Zeke 12/15; P.createRecordGateProblems),
+//     and a create of any object type but Case, BCBA, BT/RBT and Contact;
 //   - a workflow-set or Contact-fed property unless the edit's workflowValue names THAT property with its spec
 //     line (finding M4; review 2 M5: per property, never a blanket pass, never a gate property);
 //   - any write when e2e-run.json is from an earlier New York day (review 2 M4: one shared guard, every mode).
@@ -40,11 +42,15 @@
 //   --e2e-handmade [--only <key>] [--write] [--offline]                the hand-made records (spec 3.3)
 //   --e2e-archive --only <HM key>[,...] [--write] [--offline]         QQ: archive a negative test record right after its check
 //   --assoc-limit raise|restore [--fz5-zeke-yes] [--write] [--offline] FZ-5: Case -> BCBA Supervising 247 limit (raise needs Zeke's yes)
-//   --e2e-push <PUSH> [--only <SET>] [--part N] [--write] [--at HH:MM:SSZ] [--offline] [--wh503-window-open]   one push
+//   --e2e-push <PUSH> [--only <SET>] [--part N] [--write] [--at HH:MM:SSZ] [--offline]   one push
 //       (--only: one set's edits; an Entered edit already in e2e-pushes.json for this push, done or intent, is never written
-//       again; every write is logged as an intent before it is sent; a creates-box or run FAIL after an Entered stops the part;
-//       a workday_id write needs today's SU-9 PASS; the WH-503 edits need --wh503-window-open, the client's go-ahead at the step)
+//       again; every write is logged as an intent before it is sent; a run FAIL after an Entered stops the part (12/15: no creates-box wait);
+//       a workday_id write needs today's SU-9 PASS; 12/15: no WH-503 window and no PENDING ZEKE leg, their flags are removed)
 //   --e2e-status <CHECK>                                               READ-ONLY HubSpot state + KQL file
+// Run rules 2026-12-15 (settle.mjs; run sheet "Run rules (2026-12-15)"): --e2e-push pauses SETTLE_FIRST_WAIT_MS after each
+// stage update (P.isStageUpdateEdit) before its next edit, then reads the record and prints a STEP line with a paste-ready
+// KQL file; --e2e-status writes its KQL with a fixed time window for Zeke (no az from the run). The judged read with the
+// 5-minute rechecks up to 20 minutes is e2e-check.sh.
 //   --census                                                           READ-ONLY
 //   --grad-permit-link --set COW|NJW [--write]                         the 227 link (E7-RULES a, b)
 //   --round N [--offline]                                              legacy plan print only
@@ -60,6 +66,9 @@ import * as P from "./e2e-plan.mjs";
 import { careCoordinatorValue } from "../../src/mappings/shared/careCoordinator.mjs";
 import { updateBodyFromRead, clientPutKey, unsendableSsnKey } from "../../src/lib/mappedState.mjs";
 import { CENTRAL_REACH_SENDABLE_LABEL_IDS } from "../../src/constants/centralReach.mjs";
+import { SETTLE_FIRST_WAIT_MS, SETTLE_MAX_MS, FUNCTION_APP, pushSettleSchedule, settleLoop, pushSettleProblems, stepRecord, recordTimelineKql, saveStepOutput,
+  windowKql } from "./settle.mjs";
+import * as CR from "./check-cr-record.mjs";
 
 const { TYPES, SANDBOX_PORTAL, PRODUCTION_PORTAL, GATE_BOXES, RECORD_GATE } = P;
 // E2E_ROUNDS_DIR: the offline tests point it at a temporary folder (they never touch the real run files).
@@ -79,16 +88,17 @@ const OBJECT_OF_TYPE = Object.fromEntries(Object.entries(OBJECT_TYPE).map(([o, t
 const NAME_PROPS = { deal: ["dealname"], bcba: ["bcba_name", "last_name", "first_name"], bt: ["bt_name", "last_name", "first_name"], contact: ["firstname", "lastname"] };
 
 // ---- Run state ----
-const run = { write: false, portalConfirmed: false, hubspotCalls: 0, crCalls: 0, pass: 0, fail: 0, skip: 0, records: new Set(), verified: new Set() };
+const run = { write: false, portalConfirmed: false, hubspotCalls: 0, crCalls: 0, pass: 0, fail: 0, skip: 0, notProven: 0, records: new Set(), verified: new Set() };
 const line = (status, text) => {
   if (status === "PASS") run.pass += 1;
   if (status === "FAIL") run.fail += 1;
   if (status === "SKIP") run.skip += 1;
+  if (status === "NOT PROVEN") run.notProven += 1; // 12/15: PROMOTE-TICK blocks (set-up changed) are counted, not FAIL
   console.log(`${status} ${text}`);
 };
 function summary(mode, id) {
   const code = run.fail ? 1 : 0;
-  console.log(`\nSUMMARY ${mode} ${id ?? "-"}: PASS ${run.pass}, FAIL ${run.fail}, SKIP ${run.skip}; records [${[...run.records].join(", ")}]; ` +
+  console.log(`\nSUMMARY ${mode} ${id ?? "-"}: PASS ${run.pass}, FAIL ${run.fail}, SKIP ${run.skip}${run.notProven ? `, NOT PROVEN ${run.notProven}` : ""}; records [${[...run.records].join(", ")}]; ` +
     `HubSpot calls ${run.hubspotCalls}; CentralReach calls ${run.crCalls}; exit ${code}`);
   process.exitCode = code;
 }
@@ -151,9 +161,13 @@ export function writeDoorProblems(method, path, body, opts = {}) {
     : [`archive refused: only --e2e-archive, for a negative test record (${P.NEGATIVE_TEST_RECORDS.join(", ")}), right after its check (QQ)`];
   if (rule.assocLimit) return assocLimitProblems(body, opts);
   const object = OBJECT_OF_TYPE[path.match(rule.re)[1]];
+  // 12/15: a create names a known object, so the Sandbox Test guard (P.createRecordGateProblems) always applies.
+  if (rule.create && !object) return [`create of an unknown object type ${path.match(rule.re)[1]}: only ${Object.keys(OBJECT_TYPE).join(", ")}`];
   const except = rule.create && object === "deal" ? (opts.allowedWorkflowProps ?? []).filter((p) => p === "case_status") : [];
   return propertyMaps(body).flatMap((props) => [
-    ...P.writeViolations(props, { atCreate: Boolean(rule.create), forcedRecordGateUntick: Boolean(opts.forcedRecordGateUntick) }),
+    ...P.writeViolations(props, { atCreate: Boolean(rule.create), object, forcedRecordGateUntick: Boolean(opts.forcedRecordGateUntick) }),
+    ...(rule.create && object === "deal" ? P.caseCreateEntryProblems(props) : []),
+    ...(rule.create && (object === "bcba" || object === "bt") ? P.employeeCreateEntryProblems(props) : []),
     ...P.workflowOwnedViolations(object, props, { allowed: opts.workflowValue ?? {}, except })]);
 }
 export async function hs(method, path, body, opts = {}) {
@@ -351,6 +365,9 @@ async function settable(typeId, props) {
 }
 // Review 2a finding 4: a read-only property is dropped (and printed) only when the create does not need it;
 // a dropped required-for-create property stops the run, named.
+// Census match for the create trigger. Same rule as the code: send_to_onboarding "true" is trimmed and any case
+// (syncEligibility isTestRecord style); the Case enter_in_central_reach multi-select is matched on the exact option.
+export const entryValueIsSet = (value, yes) => String(value ?? "").split(";").map((x) => x.trim()).some((x) => (yes === "true" ? x.toLowerCase() === "true" : x === yes));
 export const requiredDropped = (object, p) => p.readOnly.filter((n) => (P.REQUIRED_CREATE_PROPERTIES[object] ?? []).includes(n));
 const describe = (p) => `${Object.keys(p.set).length} to set` +
   (p.readOnly.length ? `; read-only, not sent: ${p.readOnly.join(", ")}` : "") +
@@ -567,6 +584,8 @@ export function setPlan(setId, { gate = P.GATE, caseStatusSetByWorkflow = gate.c
   for (const record of P.pushedRecords(setId)) {
     for (const p of P.createRequirementProblems(P.objectOfRecord(record), records[record])) problems.push(`${setId}/${record}: required field: ${p}`);
   }
+  // 12/15 (Zeke: create = Sandbox Test + the record's own trigger): the plan-wide Case and employee trigger guards.
+  for (const p of P.createTriggerProblems()) problems.push(p);
   return { v, records, holds, problems };
 }
 
@@ -582,7 +601,7 @@ async function e2eSets({ offline, only, decoys = false }) {
   const plans = Object.fromEntries(setIds.map((id) => [id, setPlan(id)]));
   console.log(`E2E sets ${setIds.join(", ")} (spec 3.2). Guardian Contact first, then the records; employees record first with their email, no employee Contact (a workflow makes it); ` +
     "date of birth in the create body of every Case and BCBA (BT/RBT: on its workflow-made Contact by --e2e-contact-dob); Send to Onboarding = true " +
-    "in the create body of the webhook sets' BCBAs (NJ-B blank: set inside WH-503; BT/RBTs by E3-ENTER-W after their date); Case Entered blank " +
+    "in the create body of the webhook sets' BCBAs (NJ-B blank: Entered at E5.3 a, a webhook create, 12/15; BT/RBTs by E3-ENTER-W after their date); Case Entered blank " +
     "(E3-ENTER-W); no gate box, sandbox_test_field true, no Workday ID; every Case in its planned stage.");
   console.log(`Expected after E3: every employee create ends ${P.EMPLOYEE_CREATE_OUTCOME.status} with a blank last_sync_error (External System ID = ${P.EMPLOYEE_CREATE_OUTCOME.externalSystemId}; 148668 not sent while workday_id is blank).`);
   for (const [id, plan] of Object.entries(plans)) {
@@ -818,12 +837,11 @@ async function readBackSet(setId) {
     await createSignalChecks(P.objectOfRecord(record), out.ids[record], `${setId}-${record}`, out.createdAt);
   }
 }
-// The S1 stop for a record created with its create signal in the body (Zeke 12/04): the creates workflow ticked the
-// creates box, then an integration run was seen. It replaces the after-Entered check for those records. A FAIL is
-// printed; nothing more is written for that record by this script.
+// The S1 stop for a record created with its create signal in the body (Zeke 12/04): an integration run was seen. It
+// replaces the after-Entered check for those records. A FAIL is printed; nothing more is written for that record by
+// this script. 12/15 (Zeke Messages 6, 7): no wait for the creates-box tick (no longer the create gate).
 async function createSignalChecks(object, id, row, sinceIso) {
-  const tick = await waitForCreatesTick(object, id, row);
-  if (tick.ok) await waitForRunSeen(object, id, row, sinceIso);
+  await waitForRunSeen(object, id, row, sinceIso);
 }
 
 // --e2e-readback [--only <SETS>] (read-only): the same read-back again, for sets already created (a workflow
@@ -845,7 +863,9 @@ export function handmadePlan(key, { su9 = readJson(P.SU9_FILE), now = Date.now()
   const props = P.handmadeProps(key);
   // QP 3.3 item 4: WALK-C keeps its case_status (QO), passed through P.createAllowedWorkflowProps like a set Case.
   const except = h.keepCaseStatus ? P.createAllowedWorkflowProps(h.object) : [];
-  const problems = [...P.writeViolations(props, { atCreate: true }), ...P.workflowOwnedViolations(h.object, props, { except })];
+  const problems = [...P.writeViolations(props, { atCreate: true, object: h.object }), ...P.workflowOwnedViolations(h.object, props, { except }),
+    ...(h.object === "deal" ? P.caseCreateEntryProblems(props) : []), ...(h.object === "deal" ? [] : P.employeeCreateEntryProblems(props)),
+    ...P.createTriggerProblems()];
   const expectsMissing = h.expectsMissing?.fields ?? [];
   if (!h.copiesFrom) {
     for (const p of P.createRequirementProblems(h.object, props, { expectsMissing, stageId: props.dealstage, workdayAtCreate: Boolean(h.workdayAtCreate), bcbaEmailFallback: Boolean(h.bcbaEmailFallback) })) problems.push(`required field: ${p}`);
@@ -855,15 +875,16 @@ export function handmadePlan(key, { su9 = readJson(P.SU9_FILE), now = Date.now()
   return { key, h, props, problems, holds };
 }
 
-export function handmadePendingRefusals(keys, pendingAnswered = []) {
-  return keys.filter((k) => P.HANDMADE[k]?.pendingZeke && !pendingAnswered.includes(P.HANDMADE[k].pendingZeke))
-    .map((k) => `${k} is PENDING ZEKE ${P.HANDMADE[k].pendingZeke} (ruling 11): not created; pass ${P.PENDING_ZEKE_FLAGS[P.HANDMADE[k].pendingZeke]} only once Zeke's answer is recorded.`);
+// 12/15 (Zeke Q12-3): no hand-made record is PENDING ZEKE; one that still carries `pendingZeke` is refused (no flag).
+export function handmadePendingRefusals(keys) {
+  return keys.filter((k) => P.HANDMADE[k]?.pendingZeke)
+    .map((k) => `${k} carries pendingZeke ${P.HANDMADE[k].pendingZeke}: not created (12/15: no PENDING ZEKE record; the flag is removed).`);
 }
-async function e2eHandmade({ offline, only, pendingAnswered = [] }) {
+async function e2eHandmade({ offline, only }) {
   // Ruling d: approved exceptions are never created (not held: dropped).
   const keys = only ? only.split(",") : Object.keys(P.HANDMADE).filter((k) => !P.HANDMADE[k].onlyOnRequest && !P.HANDMADE[k].exception);
   for (const key of keys) if (!P.HANDMADE[key]) throw new Error(`Unknown hand-made key ${key}. Known: ${Object.keys(P.HANDMADE).join(", ")}`);
-  const pending = handmadePendingRefusals(keys, pendingAnswered);
+  const pending = handmadePendingRefusals(keys);
   if (pending.length) throw new Error(pending.join(" "));
   for (const key of keys) if (P.HANDMADE[key].exception) throw new Error(`${key} is an approved EXCEPTION (${P.HANDMADE[key].exception}): never created.`);
   const plans = keys.map((k) => handmadePlan(k));
@@ -1147,14 +1168,15 @@ export function targetProblem(t, allowed) {
   if (!t.id) return `${t.label}: no saved HubSpot ID yet`;
   return allowed.has(String(t.id)) ? null : `${t.label}: record ${t.id} is not in this run's set or hand-made files (rule 5: fresh records of this run only)`;
 }
-// opts: allowed (this run's IDs), only (one set), log (e2e-pushes.json), windowsOpen (ruling e: windows the operator
-// confirmed open with their flag), su9 (S3: today's SU-9 record), now, hubspotState (the CR IDs --e2e-status saved).
-export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), only = null, log = pushLog(), windowsOpen = [], pendingAnswered = [],
+// opts: allowed (this run's IDs), only (one set), log (e2e-pushes.json), su9 (S3: today's SU-9 record), now,
+// hubspotState (the CR IDs --e2e-status saved). 12/15 (Zeke Q12-3): windowsOpen / pendingAnswered and their flags removed.
+export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), only = null, log = pushLog(),
   su9 = readJson(P.SU9_FILE), now = Date.now(), hubspotState = readJson(HUBSPOT_STATE_FILE) ?? {} } = {}) {
   const parts = P.pushParts(pushId);
   if (partIndex < 1 || partIndex > parts.length) throw new Error(`${pushId} has parts 1 to ${parts.length}.`);
   const lines = [];
-  const problems = [...P.validatePush(pushId), ...P.pushHolds(pushId).map((h) => `HOLD ${h.row}: ${h.hold}`)];
+  const problems = [...P.validatePush(pushId), ...P.pushHolds(pushId).map((h) => `HOLD ${h.row}: ${h.hold}`),
+    ...P.createTriggerProblems().map((x) => `${x} (12/15)`)];
   // S2: a write logged as an intent and never marked done. An Entered one is never written again (editsToWrite);
   // any other refuses the part until the tester resolves it by hand.
   for (const x of P.pendingIntents(pushId, log).filter((i) => !i.entry)) {
@@ -1163,13 +1185,9 @@ export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), on
   }
   const { edits: toWrite, alreadyEntered } = P.editsToWrite(pushId, partIndex, { only, log });
   const toWriteMembers = toWrite.flatMap((e) => members(e).map((m) => ({ ...m, window: m.window ?? e.window, row: m.row ?? e.row })));
-  // Ruling e: a window edit needs the operator's flag (the client's Azure go-ahead at the step; no Azure call here).
-  for (const w of new Set(toWriteMembers.map((m) => m.window).filter(Boolean))) {
-    if (!windowsOpen.includes(w)) problems.push(`WINDOW ${w} not confirmed open: pass ${P.WINDOW_FLAGS[w]} only after the client's Azure go-ahead and once the window is open (read back). The script makes no Azure call.`);
-  }
-  // PHASE B (ruling 11): a leg PENDING ZEKE runs only with its flag (passed only after Zeke's answer is recorded).
-  for (const q of new Set(toWriteMembers.map((m) => m.pendingZeke).filter(Boolean))) {
-    if (!pendingAnswered.includes(q)) problems.push(`PENDING ZEKE ${q}: refused (ruling 11); pass ${P.PENDING_ZEKE_FLAGS[q]} only once Zeke's answer is recorded.`);
+  // 12/15 (Zeke Q12-3): no Azure window and no PENDING ZEKE leg is planned; a member that still carries one is refused.
+  for (const m of toWriteMembers.filter((x) => x.window || x.pendingZeke)) {
+    problems.push(`${m.row}: carries ${m.window ? `window ${m.window}` : `pendingZeke ${m.pendingZeke}`}: refused (12/15: no WH-503 window, no PENDING ZEKE leg; their flags are removed)`);
   }
   // S3: SU-9 PASS recorded today before any workday_id write.
   for (const m of toWriteMembers) for (const pr of P.workdayWriteProblems(m.props, su9, now)) problems.push(`${m.row}: ${pr}`);
@@ -1211,11 +1229,11 @@ export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), on
         `${m.waitSeconds ? ` (after ${m.waitSeconds} s)` : ""}${m.at ? " (at --at)" : ""}${m.beforePollTickSeconds ? ` (${m.beforePollTickSeconds} s before a poll tick)` : ""}` +
         `${m.error ? " [error row]" : ""}${m.crUnchanged ? " [nothing sent]" : ""}${m.expectsMissing ? ` [expectsMissing ${m.expectsMissing.fields.join(", ")}: ${m.expectsMissing.outcome}]` : ""}` +
         `${wv ? ` [workflow-set value allowed: ${wv}]` : ""}${m.forcedRecordGateUntick ? " [the one forced record-gate untick]" : ""}` +
-        `${(m.window ?? e.window) ? ` [inside ${m.window ?? e.window}]` : ""}${m.precondition ? ` [read back first: ${m.precondition.property} ${m.precondition.want}, by a workflow]` : ""}` +
+        `${(m.window ?? e.window) ? ` [inside ${m.window ?? e.window}]` : ""}${m.activePreRead?.check ? ` [run \`e2e-check.sh ${m.activePreRead.check}\` first (CentralReach pre-read, read only)]` : ""}${m.precondition ? ` [read back first: ${m.precondition.property} ${m.precondition.want}, by a workflow]` : ""}` +
         `${path === "poller" ? " [no workflow trigger on these properties: reaches Azure by the poller only (P.UPDATE_TRIGGER)]"
           : path === "createFlow" ? " [no update-workflow trigger: its webhook comes from the CREATE flow (P.CREATE_FLOW_TRIGGERS)]"
             : path === "none" ? " [unlinked, entry set to a non-Yes value: no webhook and nothing sent]" : ""}` +
-        `${m.note ? ` (expected: ${m.note})` : ""}`);
+        `${m.note ? ` (expected: ${m.note})` : ""}${P.isStageUpdateEdit(m) ? ` [stage update: then a ${SETTLE_FIRST_WAIT_MS / 60000}-min pause (run rule 1, 12/15)]` : ""}`);
     }
   });
   return { lines, problems, parts: parts.length };
@@ -1309,28 +1327,38 @@ export async function writeWithIntent(log, details, send) {
   log.done(rec);
   return { rec, answer };
 }
+// 12/15 review (run rules x create gate): the run-rule pauses (5 to 20 minutes after each stage update) can carry one part
+// past midnight New York, so the employee same-day trigger rule (QF / N-01: the creates flow ticks only on the record's
+// create day, and the promote list needs that tick) is checked again at the write, not only before the part. Throws: the
+// part stops there, as for a Workday problem.
+export function sameDayAtWrite(row, target, props, read) {
+  if (target.object !== "bcba" && target.object !== "bt") return;
+  const day = P.triggerSameDayProblem(props, read?.hs_createdate ?? read?.createdate);
+  if (day) throw new Error(`${row} ${target.label} hs:${target.id}: ${day} (checked again at the write)`);
+}
 // S1: the write loop. `apply(e)` writes one edit (through writeWithIntent) and returns { wrote, time };
 // after a written Entered edit, `afterEntered` returns a stop reason (P.enteredStopReason) or null. A stop
 // leaves every later edit of the part unwritten.
-export async function runPushEdits(edits, { apply, afterEntered = async () => null, wait = async () => {} }) {
+// Run rule 1 (12/15): after a written stage update (P.isStageUpdateEdit), `settle(e, result)` pauses before anything else
+// is written (one stage update at a time), also when the part stops there.
+export async function runPushEdits(edits, { apply, afterEntered = async () => null, wait = async () => {}, settle = async () => {} }) {
   const written = [];
   for (let i = 0; i < edits.length; i += 1) {
     const e = edits[i];
     await wait(e);
     const result = await apply(e);
     if (result?.wrote) written.push(e);
-    if (e.entry && !e.expectsMissing && result?.wrote) {
-      const reason = await afterEntered(e, result);
-      if (reason) return { written, stopped: reason, notWritten: edits.slice(i + 1) };
-    }
+    const reason = e.entry && !e.expectsMissing && result?.wrote ? await afterEntered(e, result) : null;
+    if (result?.wrote && P.isStageUpdateEdit(e)) await settle(e, result);
+    if (reason) return { written, stopped: reason, notWritten: edits.slice(i + 1) };
   }
   return { written, stopped: null, notWritten: [] };
 }
 
-async function e2ePush(pushId, { part, offline, at, only, windowsOpen = [], pendingAnswered = [] }) {
+async function e2ePush(pushId, { part, offline, at, only }) {
   const partIndex = part ?? 1;
   if (only) P.setById(only);
-  const plan = pushPartPlan(pushId, partIndex, { only, windowsOpen, pendingAnswered });
+  const plan = pushPartPlan(pushId, partIndex, { only });
   console.log(`Push ${pushId} (run sheet ${P.PUSHES[pushId].step}), part ${partIndex} of ${plan.parts}${only ? `, only set ${only}` : ""}:`);
   for (const l of plan.lines) console.log(l);
   for (const p of plan.problems) line("FAIL", `guard: ${p}`);
@@ -1350,16 +1378,21 @@ async function e2ePush(pushId, { part, offline, at, only, windowsOpen = [], pend
   // Before the first write: every target verified (S1) and every required field read (dry run included).
   const reads = new Map();
   const lastWriteAt = P.lastPushWriteAt(pushLog()); // REBIND M8: taken before this part writes anything
+  const ticks = readJson(P.PROMOTE_TICK_FILE) ?? {}; // 12/15 (item 5): the saved PROMOTE-TICK verdicts
   for (const e of edits) {
     for (const m of members(e)) {
       const member = { ...m, set: m.set ?? e.set };
       if (member.create || (member.created && edits.some((x) => x.create === member.created))) continue;
+      // 12/15 (item 5): a leg on a record whose PROMOTE-TICK FAILed is not written (apply says NOT PROVEN): no pre-check.
+      const promoteBlock = promoteLegBlock(member, ticks);
+      if (promoteBlock) { console.log(`PLAN ${member.row ?? e.row} ${resolveTarget(member).label}: ${promoteBlock}; will not be written`); continue; }
       const a = assocOf(member);
       const t = resolveTarget(member);
       if (t.owner && !t.id) continue; // PHASE C: the workflow-made Contact was not found (FAIL above): nothing is written
       const object = t.object;
-      const recordGate = object === "contact" ? null : member.handmade && P.HANDMADE[member.handmade]?.expectsMissing?.fields.includes(RECORD_GATE) ? "blank"
-        : member.expectsMissing?.fields.includes(RECORD_GATE) && !member.forcedRecordGateUntick ? null : "true";
+      // 12/15 (Zeke: Sandbox Test = True on every record): every Case, BCBA and BT/RBT target must read sandbox_test_field
+      // true before a write (the U-45a "blank" branch is removed with its records).
+      const recordGate = object === "contact" ? null : "true";
       const extra = [...(REQUIRED_READ[object] ?? []), ...Object.keys(member.props ?? {}).filter((k) => !k.startsWith("$")), ...(member.activePreRead ? ["inactive"] : [])];
       if (!reads.has(t.id)) reads.set(t.id, await verifyTarget(object, t.id, { extra, recordGate }));
       if (a) {
@@ -1417,20 +1450,26 @@ async function e2ePush(pushId, { part, offline, at, only, windowsOpen = [], pend
       return { wrote: true, time: rec.time };
     }
     if (e.batch) {
-      const typeId = OBJECT_TYPE[resolveTarget(e.batch[0]).object];
+      // 12/15 (item 5): the members on a record whose PROMOTE-TICK FAILed are left out (NOT PROVEN, set-up changed).
+      const batch = e.batch.filter((m) => !promoteBlockedLine({ ...m, set: m.set ?? e.set }, e.row));
+      if (!batch.length) return { wrote: false };
+      const typeId = OBJECT_TYPE[resolveTarget(batch[0]).object];
       const inputs = [];
-      for (const m of e.batch) {
+      for (const m of batch) {
         const t = resolveTarget(m);
-        inputs.push({ id: t.id, properties: (await resolveProps(m, reads.get(t.id) ?? {}, typeId, logCtx, pushId)).props });
+        const properties = (await resolveProps(m, reads.get(t.id) ?? {}, typeId, logCtx, pushId)).props;
+        if (t.object === "bcba" || t.object === "bt") sameDayAtWrite(e.row, t, properties, reads.get(t.id) ?? await verifyTarget(t.object, t.id, { recordGate: null }));
+        inputs.push({ id: t.id, properties });
       }
       for (const i of inputs) for (const pr of P.workdayWriteProblems(i.properties, su9)) throw new Error(`${e.row}: ${pr}`);
-      const recs = e.batch.map((m, j) => log.begin({ idx: `${e.idx}.${j}`, row: e.row, target: P.targetKey(m), hsId: inputs[j].id, props: Object.keys(inputs[j].properties), entry: Boolean(m.entry) }));
+      const recs = batch.map((m, j) => log.begin({ idx: `${e.idx}.${j}`, row: e.row, target: P.targetKey(m), hsId: inputs[j].id, props: Object.keys(inputs[j].properties), entry: Boolean(m.entry) }));
       await hs("POST", `/crm/v3/objects/${typeId}/batch/update`, { inputs });
       for (const rec of recs) log.done(rec);
       line("PASS", `${e.row} batch applied: ${inputs.map((i) => i.id).join(", ")}`);
       return { wrote: true, time: recs[0]?.time };
     }
     const t = resolveTarget(e);
+    if (promoteBlockedLine(e, e.row)) return { wrote: false };
     const a = assocOf(e);
     if (a) {
       if (a[1].to.created) run.verified.add(String(resolveTarget(a[1].to).id));
@@ -1457,14 +1496,17 @@ async function e2ePush(pushId, { part, offline, at, only, windowsOpen = [], pend
         return { wrote: false };
       }
     }
-    if (e.activePreRead && P.isInactiveValue(read.inactive)) {
+    // 12/15 (E13_SIG_PRE): a crOnly pre-read is decided by the CentralReach read alone (the leg expects Inactive).
+    if (e.activePreRead && !e.activePreRead.crOnly && P.isInactiveValue(read.inactive)) {
       notProvenPreRead(P.targetKey(e), { push: pushId, row: e.row, source: "HubSpot `inactive`", legChecks: e.activePreRead.legChecks }, `${t.label} hs:${t.id}`, { recordOnly: e.activePreRead.recordOnly });
       if (!e.activePreRead.recordOnly) return { wrote: false };
     }
-    if (e.activePreRead) console.log(`PRE-READ ${e.row} ${t.label} hs:${t.id}: HubSpot \`inactive\` ${read.inactive ? JSON.stringify(read.inactive) : "blank"} (not Inactive: the leg runs)`);
+    if (e.activePreRead) console.log(`PRE-READ ${e.row} ${t.label} hs:${t.id}: HubSpot \`inactive\` ${read.inactive ? JSON.stringify(read.inactive) : "blank"} ` +
+      `(${e.activePreRead.crOnly ? "recorded; the CentralReach pre-read decides" : "not Inactive"}: the leg runs)`);
     const { props, resolved, notes } = await resolveProps(e, read, typeId, { ...logCtx, before: { ...logCtx.before } }, pushId);
     for (const n of notes) console.log(`NOTE ${e.row} ${t.label}: ${n}`);
     if (!Object.keys(props).length) return { wrote: false };
+    sameDayAtWrite(e.row, t, props, read);
     for (const pr of P.workdayWriteProblems(props, su9)) throw new Error(`${e.row}: ${pr}`);
     const before = Object.fromEntries(Object.keys(props).map((k) => [k, String(read[k] ?? "")]));
     // M5: only the allowance entries for properties this write still holds (a $caseStatus leg may be skipped).
@@ -1485,16 +1527,92 @@ async function e2ePush(pushId, { part, offline, at, only, windowsOpen = [], pend
   };
   const afterEntered = async (e, result) => {
     if (result.object === "contact") return null;
-    const tick = await waitForCreatesTick(result.object, result.id, e.row);
-    const runSeen = tick.ok ? await waitForRunSeen(result.object, result.id, e.row, result.time) : { ok: false, detail: "not checked after the creates-box FAIL" };
-    return P.enteredStopReason({ tick, run: runSeen });
+    // 12/15 (Zeke Messages 6, 7): no wait for the creates-box tick (no longer the create gate); S1 waits for the run only.
+    return P.enteredStopReason({ run: await waitForRunSeen(result.object, result.id, e.row, result.time) });
   };
-  const outcome = await runPushEdits(edits, { apply, afterEntered, wait });
+  // Run rules 1 and 2 (12/15, settle.mjs): after a stage update, the rest of the 5-minute pause, then a HubSpot AND
+  // CentralReach read (check-cr-record.mjs: GET only) of each record it wrote; while one has not settled
+  // (pushSettleProblems), read again every 5 minutes up to 20 minutes after the write, all before the part's next edit
+  // (so never a second stage move on a record before its read). Not settled at 20 minutes = FAIL with the time. A STEP
+  // line and a paste-ready KQL file (first record) per stage update. The row verdicts stay with e2e-check.sh after the part.
+  const settle = async (e, result) => {
+    const startUtc = result?.time ?? new Date().toISOString();
+    const writeMs = Date.parse(startUtc) || Date.now();
+    const schedule = pushSettleSchedule(writeMs, Date.now());
+    console.log(`PAUSE ${e.row}: ${Math.round(schedule.firstWaitMs / 1000)} s (run rule 1, 12/15: ${SETTLE_FIRST_WAIT_MS / 60000} min after a stage update), ` +
+      `then a HubSpot + CentralReach read, rechecked every 5 min up to ${SETTLE_MAX_MS / 60000} min, before the next edit...`);
+    const ids = { hubspot: [], cr: [] };
+    const readAll = async () => {
+      const problems = [];
+      ids.hubspot = [];
+      ids.cr = [];
+      for (const m of members(e)) {
+        const t = resolveTarget({ ...m, set: m.set ?? e.set });
+        if (!t.id) continue;
+        const crProp = P.CR_ID_PROPERTY[t.object];
+        const shown = [...new Set([P.STAGE_PROPERTY[t.object], ...Object.keys(m.props ?? {}).filter((k) => P.STAGE_UPDATE_PROPERTIES.includes(k)),
+          ...(t.object === "deal" ? ["case_status", "staffing_status"] : t.object === "contact" ? [] : ["inactive"]), "last_sync_status", "last_sync_at"].filter(Boolean))];
+        const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[t.object]}/${t.id}?properties=${[...shown, ...(crProp ? [crProp] : [])].join(",")}`);
+        const p = rec?.properties ?? {};
+        ids.hubspot.push(t.id);
+        // CentralReach (production, read only): the record found by External System ID = the HubSpot ID, then its
+        // labels (a Case) or its isActive (an employee). A Contact has no CentralReach record of its own.
+        let cr;
+        if (t.object !== "contact") {
+          await CR.openSession();
+          const kind = t.object === "deal" ? "client" : "employee";
+          const lookup = await CR.crGet(`/contacts/${kind}/byExternalSystemId?ExternalSystemId=${encodeURIComponent(t.id)}`, `/contacts/${kind}/byExternalSystemId`);
+          const crId = /^\d+$/.test(String(lookup?.contact?.contactId ?? "")) ? String(lookup.contact.contactId) : null;
+          if (!crId) cr = null;
+          else if (t.object === "deal") cr = { crId, labels: CR.readLabelIds(await CR.freshLabels(crId)) };
+          else {
+            const contact = await CR.crGet(`/contacts/${kind}/${crId}`, `/contacts/${kind}/{id}`);
+            cr = { crId, isActive: CR.findField(contact?.contact && typeof contact.contact === "object" ? contact : { contact }, "isActive")?.value };
+          }
+        }
+        ids.cr.push(cr?.crId ?? p[crProp] ?? "");
+        const path = m.props ? P.updatePath(t.object, m.props, { linked: Boolean(m.set) }) : null;
+        const judge = t.object !== "contact" && !m.error && !m.crUnchanged && !m.expectsMissing && !m.forcedRecordGateUntick;
+        const found = pushSettleProblems({ object: t.object, props: p, writeMs, expectRun: path === "webhook" || path === "createFlow" || Boolean(m.entry), judge, cr });
+        problems.push(...found.map((x) => `${t.label} hs:${t.id}: ${x}`));
+        console.log(`READ ${e.row} ${t.label} hs:${t.id} at ${Math.round((Date.now() - writeMs) / 60000)} min: ${shown.map((n) => `${n} ${p[n] || "blank"}`).join("; ")}; ` +
+          `CentralReach ${cr === undefined ? "-" : cr === null ? "none" : `cr:${cr.crId} ${cr.labels !== undefined ? `labels [${cr.labels?.join(", ") ?? "not readable"}]` : `isActive ${cr.isActive ?? "-"}`}`}` +
+          `${judge ? "" : " (read only: not judged)"}${found.length ? `; NOT SETTLED: ${found.join("; ")}` : ""}`);
+      }
+      return { settled: !problems.length, problems };
+    };
+    const r = await settleLoop({ read: readAll, sleep, settle: schedule });
+    const endUtc = new Date().toISOString();
+    const sinceWrite = Math.round((Date.parse(endUtc) - writeMs) / 60000);
+    if (!r.settled) line("FAIL", `${e.row}: not settled at ${sinceWrite} min after the stage update (run rule 1 cap): ${r.problems.join("; ")}`);
+    const stageUpdate = [...new Set(members(e).flatMap((m) => [...Object.keys(m.props ?? {}).filter((k) => P.STAGE_UPDATE_PROPERTIES.includes(k)),
+      ...(m.movesTo ? [`workflow move to ${m.movesTo}`] : []), ...(m.entry ? ["Entered"] : [])]))].join(", ");
+    const saved = saveStepOutput(ROUNDS_DIR, stepRecord({ script: "e2e-push", run: `${pushId} part ${partIndex}`, step: e.row, stageUpdate, hubspotIds: ids.hubspot, crIds: ids.cr,
+      startUtc, endUtc, settled: r.settled, settleMinutes: r.settled ? sinceWrite : null, waitedMinutes: sinceWrite, reads: r.reads,
+      verdict: r.settled ? "SETTLED (row verdicts: e2e-check.sh)" : "FAIL", problems: r.problems }),
+    ids.hubspot.length ? recordTimelineKql({ recordId: ids.hubspot[0], startUtc, endUtc,
+      title: `e2e-push ${pushId} part ${partIndex} ${e.row}: HubSpot ${ids.hubspot[0]}, CentralReach ${ids.cr[0] || "-"}` }) : null);
+    console.log(`STEP ${JSON.stringify(saved)}`);
+    if (saved.kqlFile) console.log(`  KQL for Application Insights (${FUNCTION_APP}): ${saved.kqlFile}`);
+  };
+  const outcome = await runPushEdits(edits, { apply, afterEntered, wait, settle });
   if (outcome.stopped) {
     line("FAIL", `STOP (S1): ${outcome.stopped}. The remaining ${outcome.notWritten.length} edit(s) of this part are NOT written: ` +
-      `${outcome.notWritten.map((x) => x.row).join(" | ") || "none"}. Find the cause (creates workflow ON and its date filter, the webhook) before any further Entered write.`);
+      `${outcome.notWritten.map((x) => x.row).join(" | ") || "none"}. Find the cause (the create webhook flow, G0-5b; the record's sandbox_test_field and its trigger; 12/15: the creates box is not read) before any further Entered write.`);
   }
   return summary("e2e-push", pushId);
+}
+// 12/15 (item 5, pure): the PROMOTE-TICK block of one push member: a saved FAIL on the record the leg updates (a Contact
+// edit: the record it feeds). An Entered (create) leg is never blocked. null = not blocked.
+export function promoteLegBlock(member, ticks) {
+  if (member.entry || member.create) return null;
+  const key = P.targetKey(fedTargetOf(member) ?? member);
+  return key ? P.promoteSetUpBlock(ticks?.[key]) : null;
+}
+function promoteBlockedLine(member, row) {
+  const block = promoteLegBlock(member, readJson(P.PROMOTE_TICK_FILE) ?? {});
+  if (block) line("NOT PROVEN", `${row} ${resolveTarget(member).label}: ${block}; nothing written`);
+  return Boolean(block);
 }
 // FIX PASS M5: a pre-read that shows Inactive: NOT PROVEN (set-up changed), saved for the leg's checks (local file only).
 function notProvenPreRead(key, entry, where, { recordOnly = false } = {}) {
@@ -1512,25 +1630,7 @@ async function checkPrecondition(member, t) {
   const problems = P.preconditionProblems(member.precondition, rec?.properties?.[prop], rec?.propertiesWithHistory?.[prop], ownSourceOf(rec?.propertiesWithHistory?.[own]));
   line(problems.length ? "FAIL" : "PASS", `read-back ${member.row} ${t.label} hs:${t.id}: ${problems.length ? problems.join("; ") : `${prop} ${member.precondition.want} by a workflow (not this script)`}`);
 }
-// After an Entered edit: the creates box ticked by the creates workflow, waited for (up to 3 minutes).
-async function waitForCreatesTick(object, id, row) {
-  if (object === "contact") return { ok: true };
-  for (let i = 0; i < 12; i += 1) {
-    await sleep(15000);
-    const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[object]}/${id}?properties=${P.CREATES_BOX}&propertiesWithHistory=${P.CREATES_BOX}`);
-    const h = (rec?.propertiesWithHistory?.[P.CREATES_BOX] ?? []).find((x) => String(x.value) === "true");
-    if (h) {
-      const ok = byWorkflow(h, P.CREATES_WORKFLOWS[object]);
-      const detail = `creates box ticked at ${h.timestamp} by ${h.sourceType} ${h.sourceId ?? ""} (expected workflow ${P.CREATES_WORKFLOWS[object]})`;
-      line(ok ? "PASS" : "FAIL", `LV-41 ${row} hs:${id}: ${detail}`);
-      return { ok, detail };
-    }
-  }
-  const detail = "creates box not ticked within 3 minutes (G0-5 date filter? workflow ON?)";
-  line("FAIL", `LV-41 ${row} hs:${id}: ${detail}`);
-  return { ok: false, detail };
-}
-// S1: after the tick, an integration run on the record (last_sync_at at or after the Entered write), up to 3 minutes.
+// S1: after the Entered write, an integration run on the record (last_sync_at at or after the Entered write), up to 3 minutes.
 async function waitForRunSeen(object, id, row, sinceIso) {
   const since = Date.parse(sinceIso ?? "") || Date.now();
   for (let i = 0; i < 12; i += 1) {
@@ -1571,6 +1671,16 @@ export function kqlFor(checkId, template, logCtx) {
     .replace(/^let since = .*$/m, `let since = ${check.kql?.since ?? "6h"};`)
     .replace(/^let editTimes = .*$/m, `let editTimes = dynamic(${JSON.stringify(editTimes)});`);
 }
+// The start of a check's KQL window (run rule 2): its records' earliest edit time in the push log, else `since` back.
+export function checkWindowStart(checkId, logCtx, endUtc) {
+  const check = P.CHECKS[checkId];
+  const step = check.step === "create" ? "E2-SETS" : check.step;
+  const ids = new Set(checkTargets(checkId).map((t) => String(t.id)));
+  const times = Object.entries(logCtx.editTimes[step] ?? {}).filter(([id]) => ids.has(String(id))).map(([, at]) => at).sort();
+  if (times.length) return new Date(times[0]).toISOString();
+  const hours = Number(/^(\d+)h$/.exec(check.kql?.since ?? "6h")?.[1] ?? 6);
+  return new Date(Date.parse(endUtc) - hours * 3600000).toISOString();
+}
 export const azCommand = (file, since) =>
   `az monitor app-insights query --app ${APP_INSIGHTS_APP} --offset ${since} --analytics-query @${file} -o json --query "tables[0].rows"`;
 const WORKFLOW_KIND = { dailyCounter: [P.DAILY_COUNTER_REFRESH] };
@@ -1582,6 +1692,8 @@ export function recordCheckResult(checks, checkId, part, pass, at = new Date().t
 async function e2eStatus(checkId) {
   const check = P.CHECKS[checkId];
   const failsBefore = run.fail;
+  const startUtc = new Date().toISOString();
+  const stepIds = { hubspot: [], cr: [] }; // run rule 2 (12/15): the step's record IDs for the ledger
   if (!run.portalConfirmed) await confirmSandbox();
   const state = readJson(HUBSPOT_STATE_FILE) ?? {};
   for (const t of checkTargets(checkId)) {
@@ -1600,6 +1712,8 @@ async function e2eStatus(checkId) {
     const historyNames = t.object === "deal" ? HISTORY_PROPERTIES : [...HISTORY_PROPERTIES, "inactive"];
     const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[t.object]}/${t.id}?properties=${names.join(",")}&propertiesWithHistory=${[...new Set([...historyNames, ...extraHistory, crId, "first_name", "dealname"])].join(",")}`);
     const p = rec?.properties ?? {};
+    stepIds.hubspot.push(t.id);
+    stepIds.cr.push(p[crId] ?? "");
     const code = String(p.last_sync_error ?? "").match(/^[A-Z][A-Z0-9_]+/)?.[0] ?? (p.last_sync_error ? "(text)" : "");
     console.log(`\n${t.label} hs:${t.id} ${P.recordLink(OBJECT_TYPE[t.object], t.id)}: ${entryProp} ${JSON.stringify(p[entryProp] ?? "")}; ${RECORD_GATE} ${p[RECORD_GATE] || "blank"}; ` +
       `creates ${p[P.CREATES_BOX] || "blank"}; updates ${p[P.UPDATES_BOX] || "blank"}; CR ID ${p[crId] || "-"}; link ${p[P.LINK_PROPERTY[t.object]] ? "yes" : "no"}; ` +
@@ -1623,6 +1737,18 @@ async function e2eStatus(checkId) {
     console.log(`  lists: [${listIds.join(", ")}]; promote segment ${promote ?? "(not filled, G0-6)"} ${promote ? (listIds.includes(promote) ? "member" : "not a member") : ""}`);
     if (!promote) line("FAIL", `G0-6 ${t.label}: ${P.gateHold("promoteSegments", t.object)}`);
     const own = ownSourceOf(history[t.object === "deal" ? "dealname" : "first_name"]);
+    // 12/15 (item 5): PROMOTE-TICK-<row>, from this same counted GET (it holds centralreach_updates_only and the CR ID
+    // history). A FAIL saved at an earlier check makes this record's judgements NOT PROVEN (set-up changed), not FAIL.
+    const key = P.targetKey(t);
+    const ticks = readJson(P.PROMOTE_TICK_FILE) ?? {};
+    const crIdAt = (history[crId] ?? []).filter((h) => String(h.value ?? "").trim()).sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0]?.timestamp;
+    const tick = P.promoteTickRead({ saved: ticks[key], row: rowOf(t), object: t.object, checkId, updatesBox: p[P.UPDATES_BOX], crId: p[crId], crIdAt });
+    if (tick) {
+      line(tick.status, tick.text);
+      if (tick.entry) writeJson(P.PROMOTE_TICK_FILE, { ...ticks, [key]: tick.entry });
+    }
+    const block = P.promoteSetUpBlock(tick?.entry ?? ticks[key], checkId);
+    if (block) { line("NOT PROVEN", `${checkId} ${rowOf(t)} hs:${t.id}: ${block}`); continue; }
     for (const exp of check.hubspot) judge(exp, t, p, history, checkId, own);
   }
   writeJson(HUBSPOT_STATE_FILE, state);
@@ -1631,8 +1757,32 @@ async function e2eStatus(checkId) {
   if (check.kql) {
     const template = readFileSync(resolve(KQL_TEMPLATE), "utf8");
     const file = join(tmpdir(), `e2e-${checkId}.kql`);
-    writeFileSync(file, kqlFor(checkId, template, P.pushLogContext(pushLog())));
+    const logCtx = P.pushLogContext(pushLog());
+    const text = kqlFor(checkId, template, logCtx);
+    writeFileSync(file, text);
     console.log(`\nKQL written: ${file}\nAZ: ${azCommand(file, check.kql.since)}`);
+    // Run rule 2 (12/15): the same query with a fixed window (the check's first edit, else `since` back, to this read),
+    // saved with the step record for Zeke to paste into Application Insights > Logs. No az from the run.
+    const endUtc = new Date().toISOString();
+    const windowStart = checkWindowStart(checkId, logCtx, endUtc);
+    const saved = saveStepOutput(ROUNDS_DIR, stepRecord({ script: "e2e-status", run: checkId, step: check.step, stageUpdate: "none (read)",
+      hubspotIds: stepIds.hubspot, crIds: stepIds.cr, startUtc, endUtc, reads: 1, verdict: run.fail === failsBefore ? "PASS" : "FAIL" }),
+    `// e2e-status ${checkId} (step ${check.step}): HubSpot ${stepIds.hubspot.join(", ") || "-"}; CentralReach ${stepIds.cr.filter(Boolean).join(", ") || "-"}\n` +
+      `// Paste into Application Insights > Logs of Function App ${FUNCTION_APP}. Window from ${windowStart} to ${endUtc} (UTC), padded.\n` +
+      windowKql(text, { startUtc: windowStart, endUtc }));
+    console.log(`STEP ${JSON.stringify(saved)}`);
+    console.log(`KQL for Application Insights (${FUNCTION_APP}): ${saved.kqlFile}`);
+  } else {
+    // Run rule 2 for a check with no kql entry: the step record still goes to the ledger, with the record-timeline query
+    // of its first record (the window from the check's first push edit, else `since` back, to this read; padded).
+    const endUtc = new Date().toISOString();
+    const windowStart = checkWindowStart(checkId, P.pushLogContext(pushLog()), endUtc);
+    const saved = saveStepOutput(ROUNDS_DIR, stepRecord({ script: "e2e-status", run: checkId, step: check.step, stageUpdate: "none (read)",
+      hubspotIds: stepIds.hubspot, crIds: stepIds.cr, startUtc, endUtc, reads: 1, verdict: run.fail === failsBefore ? "PASS" : "FAIL" }),
+    stepIds.hubspot.length ? recordTimelineKql({ recordId: stepIds.hubspot[0], startUtc: windowStart, endUtc,
+      title: `e2e-status ${checkId} (step ${check.step}): HubSpot ${stepIds.hubspot[0]}, CentralReach ${stepIds.cr[0] || "-"}` }) : null);
+    console.log(`STEP ${JSON.stringify(saved)}`);
+    if (saved.kqlFile) console.log(`KQL for Application Insights (${FUNCTION_APP}): ${saved.kqlFile}`);
   }
   return summary("e2e-status", checkId);
 }
@@ -1657,24 +1807,22 @@ async function historyLogCheck() {
   }
   line(byApp ? "FAIL" : "PASS", `LV-38 History Log ${P.HISTORY_LOG_TYPE}: ${found.length} record(s) changed since ${started}; ${byApp} by the integration's app (${own})`);
 }
+// The record's row label in check lines (NYW-C, COW-B, NJW-T, NYW-T2, or the hand-made key).
+const rowOf = (t) => (t.record ? `${t.set}-${{ deal: "C", bcba: "B", bcba2: "B2", bt1: "T", bt2: "T2" }[t.record]}` : t.handmade);
 function judge(exp, t, p, history, checkId, own) {
   if (Array.isArray(exp.only) && !exp.only.includes(t.handmade) && !exp.only.includes(t.record)) return;
   if (exp.set && t.set !== exp.set) return;
   const object = t.object;
   const firstTrue = (name) => (history[name] ?? []).filter((h) => String(h.value) === "true").sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0];
-  const row = t.record ? `${t.set}-${{ deal: "C", bcba: "B", bt1: "T", bt2: "T2" }[t.record]}` : t.handmade;
-  if (exp.kind === "createsByWorkflow") {
-    const h = firstTrue(P.CREATES_BOX);
-    const ok = h && byWorkflow(h, P.CREATES_WORKFLOWS[object]);
-    line(ok ? "PASS" : "FAIL", `LV-41 ${row} hs:${t.id}: creates box ${h ? `ticked at ${h.timestamp} by ${h.sourceType} ${h.sourceId ?? ""}` : "never ticked"} (expected workflow ${P.CREATES_WORKFLOWS[object]})`);
-  } else if (exp.kind === "promoteTiming") {
+  const row = rowOf(t);
+  // 12/15 (Zeke Messages 6, 7): the LV-41 creates-box judge (createsByWorkflow) and the REENROL create-after-tick judge
+  // (createAfterTick) are removed: centralreach_creates_only is no longer the create gate.
+  if (exp.kind === "promoteTiming") {
     const t1 = (history[P.CR_ID_PROPERTY[object]] ?? []).filter((h) => String(h.value ?? "").trim()).sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0];
     const t3 = firstTrue(P.UPDATES_BOX);
     const gap = t1 && t3 ? Math.round((Date.parse(t3.timestamp) - Date.parse(t1.timestamp)) / 6000) / 10 : null;
     const ok = t3 && byWorkflow(t3, P.PROMOTE_WORKFLOWS[object]) && gap !== null && gap <= exp.minutes;
     line(ok ? "PASS" : "FAIL", `BR4-P ${row} hs:${t.id}: T1 CR ID ${t1?.timestamp ?? "none"}; T3 updates tick ${t3 ? `${t3.timestamp} by ${t3.sourceId ?? t3.sourceType}` : "none"}; T1 -> T3 ${gap ?? "-"} min (expected promote workflow ${P.PROMOTE_WORKFLOWS[object]} within ${exp.minutes} min; stop rule 5)`);
-  } else if (exp.kind === "createsTickedNoCrId") {
-    line(p[P.CREATES_BOX] === "true" && !p[P.CR_ID_PROPERTY[object]] ? "PASS" : "FAIL", `U-45 ${row} hs:${t.id}: creates box ${p[P.CREATES_BOX] || "blank"}, CR ID ${p[P.CR_ID_PROPERTY[object]] ? "present" : "none"} (expected: ticked by the workflow, no CR ID)`);
   } else if (exp.kind === "workflowSource") {
     if (!(exp.property in history) && !(history[exp.property]?.length)) return;
     const latest = [...(history[exp.property] ?? [])].sort((a, b) => b.timestamp.localeCompare(a.timestamp))[0];
@@ -1683,24 +1831,6 @@ function judge(exp, t, p, history, checkId, own) {
     const named = WORKFLOW_KIND[exp.workflow];
     const ok = src !== own && (!named || named.includes(String(latest.sourceId ?? "")));
     line(ok ? "PASS" : "FAIL", `${checkId} ${row} hs:${t.id}: ${exp.property} last set by ${src}${named ? ` (expected workflow ${named.join(" / ")})` : " (expected a workflow, not this script)"}`);
-  } else if (exp.kind === "createAfterTick" || exp.kind === "backupCreateAfterWait") {
-    // 12/04: the create timing against the creates box tick (P.createTimingProblems). createAfterTick: the webhook
-    // (re-enrolment; a backup create FAILs it). backupCreateAfterWait: the employee backup create came after the wait.
-    const tick = firstTrue(P.CREATES_BOX);
-    const crId = (history[P.CR_ID_PROPERTY[object]] ?? []).filter((h) => String(h.value ?? "").trim()).sort((a, b) => a.timestamp.localeCompare(b.timestamp))[0];
-    const mode = exp.kind === "createAfterTick" ? "webhook" : "backup";
-    const problems = P.createTimingProblems(mode, tick?.timestamp, crId?.timestamp);
-    line(problems.length ? "FAIL" : "PASS", `${mode === "webhook" ? "REENROL" : "EMP-BACKUP"} ${row} hs:${t.id}: creates box first ticked ${tick?.timestamp ?? "never"}; ` +
-      `CR ID first written ${crId?.timestamp ?? "never"}${problems.length ? `: ${problems.join("; ")}` : mode === "webhook"
-        ? ` (less than ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min after the tick: not a backup create; App Insights shows source ${P.WEBHOOK_SOURCE})`
-        : ` (at least ${P.EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min after the tick; App Insights must show source ${P.EMPLOYEE_BACKUP_SOURCES.join(" or ")})`}`);
-    // Re-review 12/04 (b): whether re-enrolment was needed is an App Insights fact (P.reenrolmentExercised); not PASS from HubSpot.
-    if (mode === "webhook" && !problems.length) console.log(`NOT PROVEN REENROL ${row} hs:${t.id}: ${P.REENROL_READ_TEXT}`);
-  } else if (exp.kind === "clockRead") {
-    // Re-review 12/04 (d): the employee backup clock now, and when WH-503 may close at the earliest.
-    const clock = Date.parse(p[P.EMPLOYEE_BACKUP_CLOCK_PROPERTY] ?? "");
-    line(Number.isFinite(clock) ? "PASS" : "FAIL", `EMP-BACKUP ${row} hs:${t.id}: ${P.EMPLOYEE_BACKUP_CLOCK_PROPERTY} ${p[P.EMPLOYEE_BACKUP_CLOCK_PROPERTY] || "unreadable"}` +
-      `${Number.isFinite(clock) ? `; WH-503 closes no earlier than ${new Date(clock + P.BACKUP_WINDOW_MINUTES * 60000).toISOString()}` : " (backup_create_clock_unreadable: the backup create cannot run)"}`);
   } else if (exp.kind === "statusReason") {
     const problems = P.statusReasonProblems(p, exp, P.CR_ID_PROPERTY[object]);
     line(problems.length ? "FAIL" : "PASS", `${checkId} ${row} hs:${t.id}: last_sync_status ${p.last_sync_status || "blank"}` +
@@ -1709,10 +1839,6 @@ function judge(exp, t, p, history, checkId, own) {
     const problems = P.skipNoteProblems(p);
     line(problems.length ? "FAIL" : "PASS", `${checkId} ${row} hs:${t.id}: last_sync_status ${p.last_sync_status || "blank"}` +
       `${problems.length ? `: ${problems.join("; ")}` : ` (expected the skip sentence "${P.SKIP_NOTE_PREFIX}<property names>", CentralReach keeps its value)`}`);
-  } else if (exp.kind === "nothingWritten") {
-    // 12/04 employee backup create not due: no integration write on the record (a write would also move the clock).
-    const problems = P.nothingWrittenProblems(p, P.CR_ID_PROPERTY[object]);
-    line(problems.length ? "FAIL" : "PASS", `EMP-BACKUP ${row} hs:${t.id}: ${problems.length ? problems.join("; ") : "nothing written by the integration (backup create not due)"}`);
   } else if (exp.kind === "status" && exp.byObject) {
     // createStatus, exact (review 2a finding 3): Case and employees success, employees with a blank last_sync_error (12/04).
     const problems = P.createOutcomeProblems(object, p);
@@ -1797,8 +1923,8 @@ async function e2ePreflight({ workflowsOnly, cutoverDate }) {
     if (f) entryNamesLine(`G0-5 (${object})`, id, f, object);
   }
   for (const [object, id] of Object.entries(P.PROMOTE_WORKFLOWS)) await flowLine(`G0-6 (${object})`, id, { segments: true });
-  // 12/04: the employee create webhook flows (12/11: send_to_onboarding = true + test list, or the creates box); the
-  // re-enrolment triggers are printed for row REENROL (read on the set BCBAs) (Zeke 12/04: centralreach_creates_only saved as the trigger).
+  // 12/04: the employee create webhook flows (12/15: send_to_onboarding = true + the record gate sandbox_test_field; the creates box is no longer read for a create); the
+  // re-enrolment triggers are printed as a set-up read (12/15: no REENROL check; centralreach_creates_only is no longer the create gate).
   for (const [object, id] of Object.entries(P.CREATE_WEBHOOK_WORKFLOWS)) {
     const f = await flowLine(`G0-5b create webhook (${object})`, id);
     if (!f) continue;
@@ -1838,7 +1964,8 @@ async function e2ePreflight({ workflowsOnly, cutoverDate }) {
       if (gate.startsWith("G0-7")) {
         const triggers = propsOf(JSON.stringify(full?.enrollmentCriteria?.reEnrollmentTriggersFilterBranches ?? full?.enrollmentCriteria ?? {}));
         detail = `; enrolment filter holds ${RECORD_GATE}: ${props.includes(RECORD_GATE) ? "yes" : "NO"}; trigger properties [${triggers.join(", ")}]`;
-        if (/entry|enter/i.test(h.name ?? "")) line(triggers.includes(P.CREATES_BOX) ? "PASS" : "FAIL", `G0-7b ${h.id} "${h.name}": trigger on ${P.CREATES_BOX} ${triggers.includes(P.CREATES_BOX) ? "present" : "ABSENT (run sheet section 2 finding: creates would come from the poller)"}`);
+        // 12/15 (Zeke Messages 6, 7): the G0-7b check (an entry webhook triggers on centralreach_creates_only) is removed: the
+        // creates box is no longer the create gate, so the entry webhook's own trigger sends the create.
         if ([RECORD_GATE, ...GATE_BOXES].some((b) => triggers.includes(b)) && /refresh/i.test(h.name ?? "")) line("FAIL", `G0-8 ${h.id}: a gate property is a refresh trigger`);
         // SF8 / R4-5 (G0-8b): workday_id must trigger BOTH employee refresh workflows (hard gate for E4.5 only; not a smoke blocker).
         if (/refresh/i.test(h.name ?? "") && [TYPES.bcba, TYPES.bt].includes(String(h.objectTypeId))) {
@@ -1912,7 +2039,7 @@ async function census() {
   console.log("\n(2) Unlinked, sandbox_test_field = true, the create trigger is set (Case enter_in_central_reach contains Yes; BCBA / BT/RBT send_to_onboarding = true, 12/11):");
   for (const o of OBJECTS) {
     const hits = (await searchAll(o.type, [{ filters: [{ propertyName: o.entry, operator: "HAS_PROPERTY" }, { propertyName: RECORD_GATE, operator: "EQ", value: "true" },
-      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }] }], [o.entry])).filter((r) => String(r.properties?.[o.entry] ?? "").split(";").map((x) => x.trim()).includes(o.yes));
+      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }] }], [o.entry])).filter((r) => entryValueIsSet(r.properties?.[o.entry], o.yes));
     notPlanned += hits.length;
     console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}`);
   }
@@ -1941,8 +2068,6 @@ async function census() {
     console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => r.id).join("; ")}` : ""}`);
   }
   line(gated ? "FAIL" : "PASS", `SF4 ${gated ? `${gated} older record(s) hold sandbox_test_field and a gate box: STOP before E5.1 (poller on) until Zeke unticks them` : "no older record holds sandbox_test_field and a gate box"}`);
-  const hm = readJson(HANDMADE_FILE)?.ids ?? {};
-  console.log(`\n(6) The U-45a records (sandbox_test_field blank): ${["U-45a-C", "U-45a-B", "U-45a-T"].map((k) => `${k} ${hm[k] ?? "not created"}`).join("; ")}`);
   line(notPlanned ? "FAIL" : "PASS", `SU-11 census: ${notPlanned ? `${notPlanned} unplanned entr${notPlanned === 1 ? "y" : "ies"}: STOP (stop rule 2) and tell Zeke` : "nothing unplanned in (1), (2), (4)"}`);
 }
 
@@ -2176,10 +2301,7 @@ export function parseArgs(argv) {
     push: value("--e2e-push"), check: value("--e2e-status"), only: value("--only"), set: value("--set"), part, at: value("--at"),
     round: value("--round") === undefined ? undefined : Number(value("--round")),
     workflowsOnly: argv.includes("--workflows-only"), cutoverDate: value("--cutover-date"),
-    // Ruling e: the operator's confirmation that the WH-503 window is open (the client's Azure go-ahead given at the step).
-    windowsOpen: Object.entries(P.WINDOW_FLAGS).filter(([, flag]) => argv.includes(flag)).map(([w]) => w),
-    // PHASE B: ruling 11 (PENDING ZEKE legs) and ruling 3 (FZ-2 step flags).
-    pendingAnswered: Object.entries(P.PENDING_ZEKE_FLAGS).filter(([, flag]) => argv.includes(flag)).map(([q]) => q),
+    // PHASE B: ruling 3 (FZ-2 step flags). 12/15 (Zeke Q12-3): the WH-503 window and PENDING ZEKE flags are removed.
     fz2: value("--fz2"), fz2Yes: Object.entries(P.FZ2_STEP_FLAGS).filter(([, flag]) => argv.includes(flag)).map(([st]) => st)
   };
 }

@@ -21,8 +21,9 @@
 // 12/04 rules (Zeke; NOTES HANDOFF-CURRENT-STATE-2026-12-04 "Rules decided 12/04"), applied here:
 //   - BCBA and BT/RBT are created when `send_to_credentialing` = Yes (ENTRY); the Case is unchanged.
 //     12/11 (Danny; Zeke "a"): replaced by `send_to_onboarding` = true (stored "true", label Yes) in the HubSpot
-//     workflows. 12/11 Zeke: the code no longer checks any employee trigger; it relies on the workflow-ticked
-//     centralreach_creates_only box. The scripts still write the trigger, because the sandbox workflows enrol on it.
+//     workflows. 12/15 (Zeke Messages 6, 7, 9): a create needs Sandbox Test = True plus the record's own trigger
+//     (Case enter_in_central_reach = Yes; BCBA / BT/RBT send_to_onboarding = true); centralreach_creates_only is no
+//     longer the create gate. The update gate centralreach_updates_only is unchanged (ticked by the promote workflows).
 //   - External System ID = the HubSpot record ID on every employee create, never changed afterwards; a
 //     filled `workday_id` goes to CentralReach employee field 148668 (no waiting outcome, no replace step).
 //   - Rule 5.4: only WORKDAY_ID_MISMATCH still errors; the checklist tick is a success with a Q-070 log line.
@@ -50,8 +51,8 @@ export const UPDATES_BOX = "centralreach_updates_only";
 export const GATE_BOXES = Object.freeze([CREATES_BOX, UPDATES_BOX]);
 // The create trigger the sandbox workflows enrol on (12/11, Danny; Zeke "a": replaces send_to_credentialing): BCBA
 // and BT/RBT `send_to_onboarding` (enumeration; BCBA option true=Yes, BT/RBT true=Yes and NA=NA, read 12/11) = the
-// stored value "true"; the Case `enter_in_central_reach` multi-checkbox contains Yes (unchanged). The integration
-// code does not read the employee trigger (12/11 Zeke); the workflow ticks centralreach_creates_only on it.
+// stored value "true"; the Case `enter_in_central_reach` multi-checkbox contains Yes (unchanged). 12/15: the integration
+// reads these triggers as the create signal (with the record gate); the creates box is no longer read on a create.
 export const ENTRY = Object.freeze({ deal: "enter_in_central_reach", bcba: "send_to_onboarding", bt: "send_to_onboarding" });
 const ENTRY_YES = "Yes";
 export const EMPLOYEE_ENTRY_YES = "true";
@@ -60,7 +61,8 @@ export const entryYesOf = (object) => (object === "deal" ? ENTRY_YES : EMPLOYEE_
 // The employee trigger replaced on 12/11 as the ENROLMENT trigger. QF closed (chat 10b, ledger SH-01 / R01): the sandbox
 // create webhook flows (1928012921 BCBA, 1927972219 BT/RBT) enrol on send_to_onboarding = true but their only webhook
 // branch still needs send_to_credentialing contains Yes, and the creates-box flows (1936137336, 1936103012) enrol on
-// send_to_credentialing = Yes. So every BCBA / BT/RBT create body or trigger edit that asks for a create writes BOTH
+// send_to_credentialing = Yes (12/15: the creates box is ticked by the workflows but the code no longer reads it for a create;
+// create = record gate sandbox_test_field + the entity trigger). So every BCBA / BT/RBT create body or trigger edit that asks for a create writes BOTH
 // (EMPLOYEE_ENTRY_PROPS), on the run's New York day (runDayProblem: the same US/Eastern day as the create).
 export const REPLACED_EMPLOYEE_ENTRY = "send_to_credentialing";
 export const EMPLOYEE_CREDENTIALING_YES = "Yes";
@@ -79,18 +81,30 @@ export const NAME_PROPERTY = Object.freeze({ deal: "dealname", bcba: "bcba_name"
 // The stage property per object. Custom objects with a pipeline use hs_pipeline_stage (assumption: the
 // push's property check reports NOT FOUND before any write if the sandbox names it otherwise).
 export const STAGE_PROPERTY = Object.freeze({ deal: "dealstage", bcba: "hs_pipeline_stage", bt: "hs_pipeline_stage" });
+// Run rule 1 (Zeke 2026-12-15, settle.mjs): a stage update = a Case or employee stage, Send to Credentialing / Onboarding /
+// Entered, Inactive, case_status, or a trigger write a workflow turns into a stage move (movesTo). After each one the push
+// pauses SETTLE_FIRST_WAIT_MS before its next edit. Send to Onboarding with Send to Credentialing in one body is ONE
+// stage update (the create trigger pair, R7-B1). Review 12/15: the employee start-date properties are status moves too
+// (src/constants/hubspot.mjs EMPLOYEE_START_DATE_PROPERTIES: filling one sets a placeholder Active, INS-X1 sets isActive false).
+export const EMPLOYEE_ACTIVATION_PROPERTIES = Object.freeze(["final_confirmed_start_date_1", "final_confirmed_start_date_2", "ucaba_email_address"]);
+export const STAGE_UPDATE_PROPERTIES = Object.freeze([...new Set([...Object.values(STAGE_PROPERTY), ...Object.values(ENTRY), REPLACED_EMPLOYEE_ENTRY,
+  OLD_EMPLOYEE_ENTRY, "inactive", "case_status", ...EMPLOYEE_ACTIVATION_PROPERTIES])]);
+export const isStageUpdateEdit = (e) => (e?.batch ?? [e]).some((m) => Boolean(m?.entry || m?.movesTo ||
+  Object.keys(m?.props ?? {}).some((k) => STAGE_UPDATE_PROPERTIES.includes(k))));
 // src/constants/hubspot.mjs:27-32 (CASE_EXCLUDED_STAGE_IDS): a Case there is skipped (C-5, CU-5).
 export const EXCLUDED_CASE_STAGES = Object.freeze(["1383894301", "1383894303", "1383894302", "1332962645"]);
 export const TEST_MARKER = "Azure Test";
 
 // Sandbox workflows (run sheet G0-5, G0-6, G0-15). CREATES_WORKFLOWS: the "CR creates after cutover" flows that
 // tick centralreach_creates_only (12/11 plan: BCBA / BT/RBT on send_to_onboarding = true, with the test list; the 12/11
-// GET re-read still showed send_to_credentialing = Yes (rev 5, 12/04), so the create bodies write both boxes).
+// GET re-read still showed send_to_credentialing = Yes (rev 5, 12/04), so the create bodies write both boxes). 12/15:
+// the tick is no longer a create gate and no check judges it; G0-5 still reads the flows (the promote segments name
+// "creates = Yes", matrix BR4-P), and PROMOTE-TICK-<row> judges the updates-box tick that every update leg needs.
 export const CREATES_WORKFLOWS = Object.freeze({ deal: "1936103707", bcba: "1936137336", bt: "1936103012" });
 // The employee create webhook flows (12/04 state file "Sandbox state"; 12/11: branch 1 moves to send_to_onboarding =
 // true, done in HubSpot by Zeke / Danny): branch 1 send_to_credentialing = Yes + test
-// list, branch 2 centralreach_creates_only = true; re-enrolment on with no trigger property listed (row REENROL: read on the
-// set BCBAs, which carry the trigger in their create body; coverage fix 12/11 removed the extra HM-REENROL-B leg).
+// list, branch 2 centralreach_creates_only = true; re-enrolment on with no trigger property listed. 12/15: row REENROL
+// (re-enrolment after a create-gate skip) has no live check any more (no create gate box); matrix REENROL REMOVED 12/15.
 export const CREATE_WEBHOOK_WORKFLOWS = Object.freeze({ bcba: "1928012921", bt: "1927972219" });
 // The dynamic test segments (sandbox_test_field = true) the 12/04 workflows carry.
 export const TEST_SEGMENTS = Object.freeze({ deal: "1463", bcba: "1464", bt: "1465" });
@@ -275,7 +289,7 @@ export const CASE_BACKUP_SOURCES = Object.freeze(["intakePoller", "dailySweep"])
 // One intakePoller cycle in the rounds (INTAKE_POLLER_SCHEDULE every 5 minutes; the old "two poll cycles (about 10 minutes)").
 export const POLL_CYCLE_MINUTES = 5;
 // 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what handles the creates. The
-// pollers are for back ups only." An unlinked BCBA / BT/RBT with the creates box ticked (12/11) is created by the poller or
+// pollers are for back ups only." An unlinked BCBA / BT/RBT with send_to_onboarding = true and the record gate (12/15) is created by the poller or
 // the daily sweep only as a BACKUP, once its clock is at least this old (app setting EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES;
 // 60 when not set; 10 for the sandbox test). Before that: skipped backup_create_not_due, nothing written; an unreadable
 // clock: skipped backup_create_clock_unreadable. Written out here, not imported from src/ (see the header).
@@ -317,16 +331,12 @@ export function updatePath(object, props = {}, { linked = true } = {}) {
 // with az before E3 (create-test-records.mjs --e2e-preflight prints the commands) and fills the result.
 export const AZURE_APP = Object.freeze({ name: "centralreachserverless", resourceGroup: "centralreachintegration" });
 export const APP_SETTING_READS = Object.freeze([
-  Object.freeze({ name: "EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES", expected: "10", why: "EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES in e2e-plan.mjs (createTimingProblems, E5-BACKUP)" }),
-  Object.freeze({ name: "CASE_BACKUP_CREATE_WAIT_MINUTES", expected: "10", why: "CASE_BACKUP_CREATE_WAIT_MINUTES in e2e-plan.mjs (E5-BACKUP)" }),
+  Object.freeze({ name: "EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES", expected: "10", why: "EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES in e2e-plan.mjs (setting read-back; the employee backup create is UNIT-ONLY 12/15)" }),
+  // 12/15 (Zeke Q12-3): read back as a setting only; the Case backup create is UNIT-ONLY (no live leg reads it).
+  Object.freeze({ name: "CASE_BACKUP_CREATE_WAIT_MINUTES", expected: "10", why: "CASE_BACKUP_CREATE_WAIT_MINUTES in e2e-plan.mjs (setting read-back; WH-503 UNIT-ONLY 12/15)" }),
   Object.freeze({ name: "INTAKE_POLLER_SCHEDULE", expected: "0 */5 * * * *", why: "POLL_CYCLE_MINUTES = 5 (src default is hourly when unset)" })
 ]);
-// 12/02 Zeke, 12/04: how long the WH-503 window stays open after the later clock (the NJ-B Case's stamp, or the NJ-B
-// employees' last modification): the longer of the two waits plus one poll cycle. Closed earlier, HubSpot's retried
-// webhook creates the record and the backup create is not proven.
-export const BACKUP_WINDOW_MINUTES = Math.max(CASE_BACKUP_CREATE_WAIT_MINUTES, EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) + POLL_CYCLE_MINUTES;
-// A KQL `since` in whole hours (the e2e-check.sh offset) covering `minutes`.
-const sinceHours = (minutes) => `${Math.ceil(minutes / 60)}h`;
+// 12/15 (Zeke Q12-3): BACKUP_WINDOW_MINUTES and the WH-503 window are removed (no forced webhook failure).
 
 // Spec section 2 table, Revision 3 (10, context), with Zeke's correction of 2026-11-25: "Do not create
 // any employees with the Workday IDs." No set employee is created with workday_id; `workday` holds the values
@@ -352,12 +362,13 @@ export const SETS = Object.freeze([
   { id: "NJW", round: 6, state: "New Jersey", createdBy: "webhook", pattern: "C-full", btType: "BT", bt2Pushed: true, workday: {},
     stage: "firstThreeDays", proves: ["BR1", "BR5", "BR19", "BR20"] },
   // NJB: no push sets a Workday ID on NJB.
-  // Ruling e (poller-backup BT/RBT, adopted): NJB BCBA and BT/RBT 1 are Entered inside WH-503 too; LV-26 moved to HM-LV26.
-  // 12/02 Zeke: the NJ-B Case is a backup create: intakePoller or dailySweep, only after the wait from its stamp.
-  // 12/04 Zeke: the NJ-B BCBA and BT/RBT 1 are backup creates too, only after the employee wait from their clock.
-  { id: "NJB", round: 3, state: "New Jersey", createdBy: `backup creates inside WH-503: the Case (${CASE_BACKUP_SOURCES.join(" or ")}) only once ` +
-    `${CASE_BACKUP_CLOCK_PROPERTY} is ${CASE_BACKUP_CREATE_WAIT_MINUTES} min old; the BCBA and BT/RBT 1 only once ${EMPLOYEE_BACKUP_CLOCK_PROPERTY} is ` +
-    `${EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min old (${EMPLOYEE_BACKUP_SOURCES.join(" or ")}); WH-503 kept open ${BACKUP_WINDOW_MINUTES} min after the later clock`, pattern: "C", btType: "BT", bt2Pushed: false, workday: {},
+  // 12/15 (Zeke Q12-3; run sheet R8-3, E5.3 a; matrix R3-1, R3-3, R3-6): no WH-503 window. The NJ-B Case, BCBA and
+  // BT/RBT 1 are made at E2.1 without the trigger and created by the webhook when E5-BACKUP (E5.3 a) Enters them,
+  // like the NY-W set (first source hubspotWorkflow). The backup create is UNIT-ONLY (caseCreateWebhookOnly.test.mjs:88;
+  // employeeCreateWebhookOnly.test.mjs:164, :135). Not "webhook" exactly: createValues must not put the trigger in the
+  // E2.1 create body.
+  { id: "NJB", round: 3, state: "New Jersey", createdBy: "webhook, Entered at E5.3 a after poller-on (12/15: no WH-503 window; the backup create is UNIT-ONLY)",
+    pattern: "C", btType: "BT", bt2Pushed: false, workday: {},
     stage: "serviceReady", proves: ["BR1", "BR14", "BR19", "BR20"] }
 ].map(Object.freeze));
 // 12/04 (rule 7): the Workday ID format the client gave; not enforced by the integration (a value that does not
@@ -787,7 +798,7 @@ export function buildValues({ round, pat, slot = slotOfRound(round), cFull = fal
 // Zeke's standing rule (12/04, with the date of birth now on every create body, Message D): an employee test record
 // that proves a create carries Send to Onboarding = true in its create body. On the webhook sets (NYW, COW, NJW)
 // that is the BCBA and both BT/RBTs. Blank at create on purpose: the NJ-B BCBA and BT/RBT 1 (their Yes is written
-// inside WH-503 so the backup create is tested), the NJ-B BT/RBT 2 (never pushed) and every BCBA 2 (never pushed).
+// at E5.3 a, a webhook create after poller-on, 12/15), the NJ-B BT/RBT 2 (never pushed) and every BCBA 2 (never pushed).
 // While BTRBT_DOB_VIA_CONTACT is true the BT/RBTs are entered by E3-ENTER-W after --e2e-contact-dob (their date first).
 export const ENTRY_AT_CREATE_RECORDS = Object.freeze(BTRBT_DOB_VIA_CONTACT ? ["bcba"] : ["bcba", "bt1", "bt2"]);
 // NY-W first step = one record per entity (final-pass review 3): its BT/RBT 2 gets Yes later, in E3-ENTER-W part 2.
@@ -892,13 +903,68 @@ export const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed(v))
 export const SSN_VALUE = /(^|\D)\d{3}[-. ]?\d{2}[-. ]?\d{4}(\D|$)/;
 // Spec 10.1: the value-shape check applies to every written property except these, by name only.
 export const SSN_SHAPE_EXEMPT_PROPERTIES = Object.freeze(["hubspot_owner_id"]);
+// 12/15 (Zeke: "Please ensure every single record gets this field set ... for each entity Sandbox Test Field is equal to
+// True"): every Case, BCBA and BT/RBT create body carries sandbox_test_field = "true". The U-45a records (created
+// without it) are removed; no create of these objects may leave it out.
+export const RECORD_GATE_CREATE_OBJECTS = Object.freeze(["deal", "bcba", "bt"]);
+export function createRecordGateProblems(object, props = {}) {
+  if (!RECORD_GATE_CREATE_OBJECTS.includes(object)) return [];
+  return trimmed(props?.[RECORD_GATE]) === "true" ? []
+    : [`${object} create without ${RECORD_GATE} = "true" (got ${JSON.stringify(props?.[RECORD_GATE] ?? null)}): every Case, BCBA and BT/RBT is created with Sandbox Test = True (Zeke 12/15)`];
+}
+// 12/15 (Zeke: "Leave centralreach_updates_only and Sandbox Test = True for cases please include enter_in_central_reach =
+// Yes"): a Case meant to sync carries enter_in_central_reach with Yes, in its create body or in the Entered edit that
+// creates it (src caseEntryIsYes: the ";"-split value holds "Yes"). src/lib/syncEligibility.mjs:81 applies the entry rule
+// only to an unlinked Case (the create path); a linked Case keeps syncing whatever the value (:88, :69-73).
+// CASE_ENTRY_OPEN: the Case records and legs that set it to blank or a non-Yes value, kept for Zeke to decide (not removed).
+export const caseEntryIsYes = (value) => String(value ?? "").split(";").map((x) => x.trim()).includes(ENTRY_YES);
+export const CASE_ENTRY_OPEN = Object.freeze({
+  records: Object.freeze({
+    "HM.G-5": "G-5 (BR4-X step 2, K4): the Case is never Entered; a Guardian edit must not reach CentralReach",
+    "HM.LV-31-C": "LV-31 (T7): only the Case end of the LV-31-T association; never Entered"
+  }),
+  legs: Object.freeze({
+    "U-18": "U-18 (BR5): a linked NY-W Case update with Entered blank, then Insurance Card(s) without Yes (the restore)",
+    "U-20": "U-20 (CASE-024): a linked NY-W Case update with Insurance Card(s) only (no Yes)",
+    "R2-30 (stop rule 2)": "R2-30: Entered cleared on the hand-made Case that did not create (stop rule 2)",
+    "X02-1 (stop rule 2)": "X02-1: Entered cleared on the hand-made Case that did not create (stop rule 2)",
+    "X01-4 (stop rule 2)": "X01-4: Entered cleared on the hand-made Cleanup-stage Cases that did not create (stop rule 2)"
+  })
+});
+// EMPLOYEE_ENTRY_OPEN (12/15): the BCBAs and BT/RBTs made without the employee trigger and never Entered (HubSpot-only
+// association ends, never in CentralReach), and the legs that clear the trigger on a negative record after its check
+// (stop rule 2), kept for Zeke to decide (not removed). Keys: record targetKey / edit row; values: the matrix rows.
+export const EMPLOYEE_ENTRY_OPEN = Object.freeze({
+  records: Object.freeze({
+    ...Object.fromEntries(["NYW", "COW", "NJW", "NJB"].map((s) => [`${s}.bcba2`, `${s} BCBA 2: a Case association end only (C11; CO-4, LV-05, X02-4, U-14, LV-06, X07b-1b), never pushed`])),
+    "NJB.bt2": "NJ-B BT/RBT 2: never pushed (bt2Pushed false; a Case association end only)",
+    "HM.G-4": "G-4 (BR4): an unlinked BT/RBT never Entered; its edit must not reach CentralReach",
+    "HM.U-44": "U-13 / U-14 (BR9): the second BT/RBT association end only, never Entered"
+  }),
+  legs: Object.freeze(Object.fromEntries(["X04-3", "NJ-5", "Q8-4b", "X03-1", "DOB-B (12/04 rule 4)", "DOB-T (12/04 rule 4)", "EM-BAD-B", "DOB-U-B",
+    "R20-T", "CR-400", "DUPWD (12/04 rule 9)"].map((row) => [`${row} (stop rule 2)`, `${row}: the trigger cleared on the negative record that did not create (stop rule 2)`])))
+});
+// A BCBA / BT/RBT create body that names either trigger property must hold both (the write door applies it).
+export function employeeCreateEntryProblems(props = {}) {
+  const named = Object.keys(EMPLOYEE_ENTRY_PROPS).filter((k) => k in (props ?? {}));
+  if (!named.length || Object.entries(EMPLOYEE_ENTRY_PROPS).every(([k, v]) => props[k] === v)) return [];
+  return [`employee create with ${named.map((k) => `${k} = ${JSON.stringify(props[k])}`).join(", ")}: an employee meant to sync carries ${JSON.stringify(EMPLOYEE_ENTRY_PROPS)} (Zeke 12/15; R7-B1)`];
+}
+// A Case create body that names the entry property must hold Yes (the write door applies it to every Case create).
+export function caseCreateEntryProblems(props = {}) {
+  if (!(ENTRY.deal in (props ?? {}))) return [];
+  return caseEntryIsYes(props[ENTRY.deal]) ? []
+    : [`Case create with ${ENTRY.deal} = ${JSON.stringify(props[ENTRY.deal])}: a Case meant to sync carries Yes (Zeke 12/15); a Case that must not sync is created without it and is on CASE_ENTRY_OPEN`];
+}
 // Every reason a props map may not be written; [] when it may.
 //   atCreate: a create body (sandbox_test_field may be "true").
+//   object: the object of a create body ("deal", "bcba", "bt", "contact"); with atCreate, a Case / BCBA / BT/RBT body
+//   without sandbox_test_field = "true" is refused (createRecordGateProblems, Zeke 12/15). Every create caller passes it.
 //   forcedRecordGateUntick: no planned edit sets it since the 12/11 pruning removed E6-U45U (the one record-gate
 //   untick); kept so that any untick stays refused.
 // sandbox_test_field = true on an existing record is refused always (Zeke "1 NO"; finding M2).
-export function writeViolations(props = {}, { atCreate = false, forcedRecordGateUntick = false } = {}) {
-  const problems = [];
+export function writeViolations(props = {}, { atCreate = false, object = null, forcedRecordGateUntick = false } = {}) {
+  const problems = atCreate && object ? createRecordGateProblems(object, props) : [];
   for (const [name, value] of Object.entries(props)) {
     if (GATE_BOXES.includes(name)) problems.push(`${name} is a gate box: the scripts never set it (decision 2)`);
     if (/ssn|social/i.test(name)) problems.push(`${name}: a property name holding ssn / social is never written`);
@@ -1171,9 +1237,8 @@ export const HANDMADE = Object.freeze({
   // 12/11 pruning review: X02-3 is removed with E6.3 / X07a-9 (Zeke hand-ticks the creates box: a ticking test).
   "G-4": { set: "NYW", object: "bt", letter: "F", row: "G-4", proves: ["BR4"], expected: HM_CREATE, ownRecord: OWN_UNLINKED },
   "G-5": { set: "NYW", object: "deal", row: "G-5", proves: ["K4"], guardian: { firstname: `Don Azure Test R${NYW_ROUND} HM G5`, lastname: "Swanson" } },
-  "U-45a-C": { set: "NYW", object: "deal", row: "U-45", proves: ["BR4", "BR20"], extra: { [RECORD_GATE]: "" }, expectsMissing: { fields: [RECORD_GATE], outcome: "no webhook, not queued, no CR call" } },
-  "U-45a-B": { set: "NYW", object: "bcba", letter: "H", row: "U-45", proves: ["BR4", "BR20"], extra: { [RECORD_GATE]: "" }, expected: HM_CREATE, expectsMissing: { fields: [RECORD_GATE], outcome: "no webhook, not queued, no CR call" } },
-  "U-45a-T": { set: "NYW", object: "bt", letter: "I", row: "U-45", proves: ["BR4", "BR20"], extra: { [RECORD_GATE]: "" }, expected: HM_CREATE, expectsMissing: { fields: [RECORD_GATE], outcome: "no webhook, not queued, no CR call" } },
+  // 12/15 (Zeke: "every single record gets this field set ... Sandbox Test Field is equal to True"): U-45a-C / B / T
+  // (created without sandbox_test_field, row U-45) are removed; no record is created without it (createRecordGateProblems).
   // LV-29, U-26, U-32 test a Workday ID held at create: approved EXCEPTIONS (ruling d), never created.
   "LV-29a": { set: "NJB", object: "bt", letter: "D", row: "LV-29", proves: ["BR3"], exception: WORKDAY_AT_CREATE_EXCEPTION },
   "LV-29b": { set: "NJB", object: "bt", letter: "E", row: "LV-29", proves: ["BR3"], exception: WORKDAY_AT_CREATE_EXCEPTION },
@@ -1196,8 +1261,8 @@ export const HANDMADE = Object.freeze({
   // the second BT/RBT of the U-13 / U-14 label legs.
   "U-44": { set: "NYW", object: "bt", letter: "L", row: "U-13 / U-14 (second BT/RBT; row U-44 REMOVED 12/14)", proves: ["BR9"], expected: HM_CREATE, ownRecord: OWN_UNLINKED },
   // QE / QS (ledger R87): the LV-45R record is removed (a typed-ID leg).
-  // Coverage fix 12/11: HM-REENROL-B removed. Row REENROL is proven on the set BCBAs (NY-W, CO-W, NJ-W), which carry
-  // Send to Onboarding = true in their create body (createAfterTick at E3-W / E3-NYW and the REENROL read at E3.1a / b);
+  // Coverage fix 12/11: HM-REENROL-B removed. The set BCBAs (NY-W, CO-W, NJ-W) carry Send to Onboarding = true in their
+  // create body (12/15: the REENROL create-after-tick judge is removed with the create gate box);
   // the extra record would have made a CentralReach employee no row asks for (matrix M:402, run sheet :282).
   // 12/04 (rule 9): a second HubSpot record with the Workday ID of a linked record is stopped. Created WITH that
   // Workday ID (the row is about one); Entered only after E4-WD has set it on the linked NY-W record (push E4-DUPWD).
@@ -1226,10 +1291,12 @@ export const HANDMADE = Object.freeze({
   "PH-CO-B": { set: "COW", object: "bcba", letter: "PHCO", row: "INA-B1m", proves: ["B4"], bcbaEmailFallback: true,
     extra: { ucaba_email_address: "azure-test-not-an-email", email: `zeke+bcba_hm_phco_azure_test_${setById("COW").round}@optidge.com` },
     expected: "INA-B1m: POST from `email`, PUT isActive false; last_sync_error \"Synced; not sent (unreadable value): ucaba_email_address\"; CentralReach GET isActive = false" },
-  // PENDING ZEKE 12/14 (WH-503; ruling 11): made only with --only PH-NJ-B and the PENDING_ZEKE_FLAGS flag (off by default).
-  "PH-NJ-B": { set: "NJB", object: "bcba", letter: "PHNJ", row: "INA-B1 (backup)", proves: ["B4"], bcbaEmailFallback: true, onlyOnRequest: true, pendingZeke: "WH-503",
+  // 12/15 (Zeke Q12-3; run sheet R7-B2, R7-B9, R8-3; matrix INA-B1): made with the NJ-B set records (E2.1 / E2.2, no trigger,
+  // no Case association) and Entered at E5.3 a (push E5-BACKUP): a webhook create like PH-NY-B. The backup half of INA-B1
+  // is UNIT-ONLY (employeeCreateWebhookOnly.test.mjs:135, :164).
+  "PH-NJ-B": { set: "NJB", object: "bcba", letter: "PHNJ", row: "INA-B1", proves: ["B4"], bcbaEmailFallback: true,
     extra: { ucaba_email_address: "", email: `zeke+bcba_hm_phnj_azure_test_${setById("NJB").round}@optidge.com` },
-    expected: "INA-B1 backup half: backup create from `email` inside WH-503, then PUT isActive false; PENDING ZEKE 12/14: WH-503" },
+    expected: "INA-B1: one webhook create POST from `email` (lower-cased) at E5.3 a, then GET + PUT isActive false; CentralReach GET isActive = false" },
   "EM-BAD-B": { set: "NJB", object: "bcba", letter: "EMBAD", row: "EM-BAD-B", proves: ["B4"], bcbaEmailFallback: true, extra: { ucaba_email_address: "", email: "azure-test-not-an-email" },
     expectsMissing: { fields: ["email", "ucaba_email_address"], outcome: "error: Unreadable value: email (UCA blank, 12/14), no create, 0 CentralReach calls" } },
   "DOB-U-B": { set: "NJB", object: "bcba", letter: "DOBU", row: "DOB-U-B", proves: ["B5"], extra: { date_of_birth: "02/30/1990" },
@@ -1298,8 +1365,8 @@ export const FIRST_THREE_DAYS_TRIGGER = "Success BT/RBT1";
 export const PHASE_B_NEGATIVES = Object.freeze(["EM-BAD-B", "DOB-U-B", "R20-T"]);
 // PHASE B (ruling 3): the FZ-2 CentralReach set-up writes run only with --write and their step's own flag.
 export const FZ2_STEP_FLAGS = Object.freeze({ "E4.1": "--fz2-e41-yes", "E8.2": "--fz2-e82-yes" });
-// PHASE B (ruling 11): legs PENDING ZEKE run only with their flag (off by default; never passed before Zeke answers).
-export const PENDING_ZEKE_FLAGS = Object.freeze({ "WH-503": "--wh503-zeke-answered" });
+// 12/15 (Zeke Q12-3): PENDING_ZEKE_FLAGS (--wh503-zeke-answered) removed: no leg is PENDING ZEKE; an edit or record that
+// still carried `pendingZeke` (or `window`) is refused (create-test-records.mjs pushPartPlan, handmadePlan).
 // PHASE B (BCBA review R7-B8): the E4.9 legs on PH-NY-B. The addresses are the script's own test addresses.
 const phEmail = (tagText) => `zeke+bcba_hm_ph${tagText}_azure_test_${setById("NYW").round}@optidge.com`;
 // Leg 5: upper case plus a leading and trailing space; leg 6: the same address, one letter's case changed, one trailing space.
@@ -1322,12 +1389,11 @@ export const PH_LEGS = Object.freeze([
     expectsMissing: { fields: ["ucaba_email_address"], outcome: "UCA still blank: primaryEmail held, isActive true" }, note: "primaryEmail held; isActive true" },
   { leg: 10, row: "INA-X1b (UCA put back)", props: { ucaba_email_address: PH_UCA_LEG5 }, noop: true, active: true, note: "one GET, no PUT" }
 ]);
-// BT/RBT review M-6: U-45a-T (no webhook, never in CentralReach) is archived after its last check (E6.6 sweep half c).
-export const ARCHIVE_AFTER_LAST_CHECK = Object.freeze(["U-45a-T"]);
+// 12/15: ARCHIVE_AFTER_LAST_CHECK (U-45a-T only) removed with the U-45a records.
 export const isNegativeTestRecord = (key) => {
   const h = HANDMADE[key];
   if (!h) return false;
-  return ARCHIVE_AFTER_LAST_CHECK.includes(key) || h.row === "CR-400" || /^error\b/.test(String(h.expectsMissing?.outcome ?? "")) || /^error\b/.test(String(h.expected ?? ""));
+  return h.row === "CR-400" || /^error\b/.test(String(h.expectsMissing?.outcome ?? "")) || /^error\b/.test(String(h.expected ?? ""));
 };
 export const NEGATIVE_TEST_RECORDS = Object.freeze(Object.keys(HANDMADE).filter(isNegativeTestRecord));
 // The date --e2e-contact-dob writes on the workflow-made Contact of a hand-made BT/RBT ("" = none: not a BT/RBT, the
@@ -1456,7 +1522,7 @@ export function U1(setId) {
 // CR keeps its value), skip (Q8, 12/09: an unreadable value on an update: status success, last_sync_error names the property,
 // CR keeps its value, the paired good edit syncs), crUnchanged (nothing sent), expectsMissing: { fields, outcome },
 // workflowValue ({ <property>: <spec line> }: the one workflow-owned property it may set), forcedRecordGateUntick, hold, note,
-// window (an Azure window the operator confirms with a flag), precondition ({ property, want: "set" | "blank" }: read back
+// window / pendingZeke (12/15: none planned; a member carrying either is refused), precondition ({ property, want: "set" | "blank" }: read back
 // before the write, set by a workflow, not this script).
 const ROW_SUFFIX = { deal: "C", bcba: "B", bt1: "T", bt2: "T2" };
 const setRow = (setId, record) => `${setId}-${ROW_SUFFIX[record]}`;
@@ -1544,41 +1610,10 @@ export const WORKDAY_ESID_HOLD = "TO BE TESTED (Zeke 12/04: \"Mark this as a not
   "scripts/sandbox/e2e-plan.mjs (WORKDAY_ID_MISMATCH, the two-ID conflict and the find by Workday ID all need one; every test " +
   "employee holds its HubSpot record ID). UNBLOCKED BY: that ID, then the matrix step pairs a HubSpot test record with it. " +
   "These rows sit in their own push (HELD-WORKDAY-ESID) and block no other row.";
-// Ruling e: the WH-503 window (webhook secret removed, the backup creates do the work) is an Azure change the client
-// approves at the step; the script makes no Azure call and refuses the window's edits without this flag.
-export const WINDOW_FLAGS = Object.freeze({ "WH-503": "--wh503-window-open" });
-// 12/02 Zeke: backup create only after the waiting time. The E5-BACKUP read after part 2 (replaces "wait two poll cycles").
-// 12/04 Zeke: the NJ-B BCBA and BT/RBT 1 too, with the employee wait and clock.
-const WAIT = CASE_BACKUP_CREATE_WAIT_MINUTES;
-const EWAIT = EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES;
-export const E5_BACKUP_WAIT_TEXT = `WH-503 stays open; nothing else runs (stop rule 13). ` +
-  `(a) STAMP: read ${CASE_BACKUP_CLOCK_PROPERTY} on the NJ-B Case (HubSpot record, read-only). It must hold a full date-time at or after the ` +
-  `Entered write (e.g. 2026-12-02T15:04:05.123Z); call it T. STOP if it is blank (the stamping workflow did not run: the clock falls back to ` +
-  `hs_lastmodifieddate, which every edit moves) or date-only / exactly 00:00:00 UTC (read as midnight UTC, so the Case is due at once): ` +
-  `either way the wait is not tested. ` +
-  `(a2) EMPLOYEE CLOCKS (12/04): read ${EMPLOYEE_BACKUP_CLOCK_PROPERTY} on the NJ-B BCBA and BT/RBT 1 after the creates box tick (the tick moves ` +
-  `it); call the later one TE. Nothing may edit them during the wait (any edit moves the clock). ` +
-  `(b) BEFORE THE WAITS (at least one poll cycle after part 2, before T + ${WAIT} min and TE + ${EWAIT} min): \`e2e-check.sh E5-BACKUP-EARLY\`. ` +
-  `Expected: HubSpot creates box ticked, CR ID none, and on the two employees nothing written by the integration (last_sync_at, ` +
-  `last_sync_status blank); CentralReach: the "no CR client / employee holds External System ID" lines for the three NJ-B records are the ` +
-  `expected result here (no record); App Insights: no NJ-B run with operation create and no create call; runs with outcome skipped, ` +
-  `reasonCode ${BACKUP_CREATE_NOT_DUE} are acceptable evidence (${BACKUP_CREATE_CLOCK_UNREADABLE}: FAIL, the clock is unreadable). ` +
-  `Any create before T + ${WAIT} min (Case) or TE + ${EWAIT} min (employees): FAIL. ` +
-  `(c) Keep WH-503 open until at least the later of T and TE + ${BACKUP_WINDOW_MINUTES} min (the longer wait + one poll cycle): restoring ` +
-  `the secret earlier lets HubSpot's retried webhook create the records, and the backup creates are not proven. ` +
-  `JUST BEFORE CLOSING (re-review d): \`e2e-check.sh E5-BACKUP-CLOCK\` re-reads ${EMPLOYEE_BACKUP_CLOCK_PROPERTY} on the two NJ-B employees; ` +
-  `if either is later than TE (a workflow moved the clock), that is the new TE: keep the window open until it + ${BACKUP_WINDOW_MINUTES} min. ` +
-  `(d) AFTER that: \`e2e-check.sh E5-BACKUP\`. Expected: exactly one run per NJ-B record with operation create, outcome success, pathProof ` +
-  `no arrival and the CR ID written: the Case from ${CASE_BACKUP_SOURCES.join(" or ")}, the BCBA and BT/RBT 1 from ` +
-  `${EMPLOYEE_BACKUP_SOURCES.join(" or ")} (the 08:00 UTC sweep if it comes first; never the webhook); the CentralReach client and employees present. ` +
-  `U2-6 (E7-RULES-c), NJ-20 (E10-NJ20) and the E7-RULES / E10-NJ20 checks need this PASS: do not go on without it. ` +
-  `(e) Zeke restores the secret at E5.4. ` +
-  `A different sandbox wait: set CASE_BACKUP_CREATE_WAIT_MINUTES / EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES in e2e-plan.mjs to the app settings' values first (12/04: 10 / 10).`;
-// 12/04 Zeke: the NJ-B BCBA and BT/RBT 1 Entered edits inside WH-503: no webhook run (secret removed) and no poller create
-// before the employee wait, so S1's 3-minute run check is skipped; the E5-BACKUP-EARLY / E5-BACKUP checks judge them.
-const NJB_BACKUP_EMPLOYEE_GAP = Object.freeze({ fields: ["employee_id"],
-  outcome: `no run that writes anything for ${EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES} min from ${EMPLOYEE_BACKUP_CLOCK_PROPERTY} (a backup message before then: ` +
-    `skipped ${BACKUP_CREATE_NOT_DUE}); then one backup create by the poller or the sweep; verified by E5-BACKUP-EARLY and E5-BACKUP` });
+// 12/15 (Zeke Q12-3: "We don't need to remove the HubSpot webhook client secret"): the WH-503 window is removed with
+// WINDOW_FLAGS (--wh503-window-open), E5_BACKUP_WAIT_TEXT, NJB_BACKUP_EMPLOYEE_GAP and the E5-BACKUP-EARLY / -CLOCK and
+// E5-RETRY checks. WH-503 and the backup-create rows are UNIT-ONLY (caseCreateWebhookOnly.test.mjs:88;
+// employeeCreateWebhookOnly.test.mjs:164, :135).
 
 // FINAL M9 (W-CHAIN-T): a set BT/RBT linked to a Case written Cold. Its pre-read is visible, logged and enforced like M8,
 // but RECORDED only: Inactive never stops the leg (the leg proves other rows); any isActive verdict on it is NOT PROVEN.
@@ -1591,6 +1626,11 @@ export const W_CHAIN_T_PRE = Object.freeze({
   "E12-LINKED": { check: "E12-PRE-LINKED", set: "NYW", record: "bt1", legChecks: ["E12-LINKED"] }
 });
 export const wChainTRow = (pushId) => `W-CHAIN-T@${pushId}`;
+// 12/15 (applier log OPEN 2): the E13.3 pre-read of NJW-T (INS-X1 / INS-X2), the same recorded pattern with the opposite
+// value: CentralReach isActive must still be false (chainWant). crOnly: the HubSpot `inactive` read is not a set-up change
+// here (the legs expect Inactive), so only the CentralReach read decides.
+// check: the pre-read check the operator runs first (run sheet R7-T6 "part 0"; printed on the part-1 plan line).
+export const E13_SIG_PRE = Object.freeze({ pre: "INS-X1 (NJW-T)", check: "E13-PRE-SIG", legChecks: ["E13-SIG"], recordOnly: true, crOnly: true });
 function withChainPre(pushId, edits) {
   const { set, record } = W_CHAIN_T_PRE[pushId];
   const i = edits.findIndex((e) => e.set === set && e.record === record && !e.manual && !e.hold);
@@ -1649,7 +1689,7 @@ function buildPushes() {
       hmClear("CR-400-B"), hmClear("CR-400-T")
     ] },
     // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E3-LV30 (E3.6) and HM-LV30 removed (LV-30 UNIT-ONLY).
-    // Coverage fix 12/11: E3-REENROL removed (row REENROL is read on the set BCBAs at E3.1a / E3.1b; see HANDMADE).
+    // Coverage fix 12/11: E3-REENROL removed (12/15: row REENROL has no live check; see HANDMADE).
     // Coverage fix 12/11 (must-fix 6 b; D-2026-12-09-18): a create with an unreadable OPTIONAL value. The bad gender_new
     // is written on the unlinked record first (no trigger: nothing is sent), then Send to Onboarding = true: one create,
     // success, gender_new not sent, last_sync_error names it. Held until G0-18 gives GATE.g018.bcbaGender.
@@ -1767,33 +1807,29 @@ function buildPushes() {
         manual(`Read \`e2e-check.sh E4-PH-${leg.leg}\` (${leg.row}: ${leg.note}); then the next leg.`)])
     ] },
     // FIX PASS M2 (matrix B7-C; run sheet R7-B9): the NJ-B BCBA's workflow-made Contact filled by script after E2.1 and before the
-    // E5.3 a trigger (same US/Eastern day, N-01); the backup create carries the B7 values (ZIP 07103 keeps its zero).
+    // E5.3 a trigger (same US/Eastern day, N-01); the webhook create (12/15) carries the B7 values (ZIP 07103 keeps its zero).
     "E5-B7C": { step: "E5.3 a (B7-C, before the trigger)", edits: [ed("NJB", "bcbaContact", bcbaContactB7("NJB"), "B7-C",
-      { expectsMissing: { fields: [CR_ID_PROPERTY.bcba, UPDATES_BOX], outcome: "not in CentralReach yet: the backup create carries the values" } })] },
+      { expectsMissing: { fields: [CR_ID_PROPERTY.bcba, UPDATES_BOX], outcome: "not in CentralReach yet: the E5.3 a webhook create carries the values (12/15)" } })] },
     // ---- E5 ----
     "E5-BACKUP": { step: "E5.3", edits: [
-      manual("WH-503 window: Zeke removed HUBSPOT_WEBHOOK_CLIENT_SECRET (E5.2) and read the setting names back; nothing else runs in the window (stop rule 13). Then part 2."),
-      ...[
-        // 12/02 Zeke: backup create only after the wait. No run comes within the script's 3-minute run check
-        // (S1), so this Entered edit names the expected gap: S1 would otherwise stop the rest of the part.
-        entered("NJB", "deal", { row: "NJB-C", expectsMissing: { fields: ["client_id_number"],
-          outcome: `no run, no CentralReach record for ${CASE_BACKUP_CREATE_WAIT_MINUTES} min from ${CASE_BACKUP_CLOCK_PROPERTY} ` +
-            `(a backup message before then: skipped ${BACKUP_CREATE_NOT_DUE}); then one backup create` } }),
-        // 12/04 Zeke: the NJ-B BCBA and BT/RBT 1 are employee BACKUP creates (poller or sweep) inside WH-503, only after
-        // the employee wait from their clock; S1's 3-minute run check is skipped (expectsMissing).
-        entered("NJB", "bcba", { row: "NJB-B (employee backup create)", expectsMissing: NJB_BACKUP_EMPLOYEE_GAP }),
-        entered("NJB", "bt1", { row: "NJB-T (employee backup create)", expectsMissing: NJB_BACKUP_EMPLOYEE_GAP }),
-        ...W_SETS.flatMap((s) => ["deal", "bcba", "bt1"].map((r) => ed(s, r, { [BACKUP_EDIT[r]]: tag("E5") }, `${s}-BK`))),
-        ed("COW", "guardianContact", { phone: { $open: "E5-BACKUP.d.phone" } }, "GS-1"),
-        // PHASE B (BT/RBT review R7-T8): LV-37 dropped (no BT/RBT Doc line): its two CO-W BT/RBT 1 edits removed.
-        // RR-1 (ruling 11; Zeke 12/11 "We don't need to test any unticking or ticking"): the NY-WD checklist tick (E5.3 f) is removed.
-        ...W_SETS.map((s) => ed(s, "deal", { dealstage: stage("serviceReady") }, "X07b-3b"))
-      ].map((e) => ({ ...e, window: "WH-503" })),
-      // 12/02 Zeke: backup create only after the waiting time: stamp read-back, a check before and a check after the wait.
-      manual(E5_BACKUP_WAIT_TEXT)
+      // 12/15 (Zeke Q12-3; run sheet R8-3, E5.3): no WH-503 window, no wait, webhooks deliver. (a) the NJ-B Case, BCBA and
+      // BT/RBT 1 and PH-NJ-B are Entered and created by the webhook (matrix R3-1, R3-3, R3-6, INA-B0, INA-B1, INA-T1, EID-T,
+      // B7-C); S1's 3-minute run check applies as on every webhook create. (c) the NYW-BK / COW-BK / NJW-BK missed edits
+      // and the window leg are removed (UNIT-ONLY).
+      entered("NJB", "deal", { row: "NJB-C" }),
+      entered("NJB", "bcba", { row: "NJB-B" }),
+      entered("NJB", "bt1", { row: "NJB-T" }),
+      hmEntered("PH-NJ-B"),
+      // (d) GS-1 (b); (g) X07b-3b / ST-06: kept with webhooks on; the run's `source` is recorded, not a pass condition
+      // (applier log OPEN 3: the poller-only claim is NOT PROVEN end-to-end).
+      ed("COW", "guardianContact", { phone: { $open: "E5-BACKUP.d.phone" } }, "GS-1"),
+      // PHASE B (BT/RBT review R7-T8): LV-37 dropped (no BT/RBT Doc line): its two CO-W BT/RBT 1 edits removed.
+      // RR-1 (ruling 11; Zeke 12/11 "We don't need to test any unticking or ticking"): the NY-WD checklist tick (E5.3 f) is removed.
+      ...W_SETS.map((s) => ed(s, "deal", { dealstage: stage("serviceReady") }, "X07b-3b")),
+      manual("Read `e2e-check.sh E5-BACKUP` (12/15): one webhook create each for the NJ-B Case, BCBA, BT/RBT 1 and PH-NJ-B (first `source` " +
+        "hubspotWorkflow, no second create); PH-NJ-B INA-B1: GET isActive false; GS-1 (b) and X07b-3b: the value is the pass, the `source` recorded.")
     ] },
-    // RR-1 (ruling 11): E5-UNTICK (E5.5, the NY-WD / WD-1 untick) is removed with its check; BCBA ticks are UNIT-ONLY like the BT/RBT twins.
-    // PHASE C (12/14, ledger R35; matrix LOOP-T): ONE `apartment__work` edit on the NY-W BT/RBT 2 after E5.5 is read; the
+    // PHASE C (12/14, ledger R35; matrix LOOP-T): ONE `apartment__work` edit on the NY-W BT/RBT 2 after E5-BACKUP (E5.3) is read; the
     // 30-minute read of every Azure run follows (`e2e-check.sh E5-LOOP` plus the run list); then E5-LOOP-RESTORE.
     "E5-LOOP": { step: "E5.6", edits: [ed("NYW", "bt2", { apartment__work: `Suite ${NYW_ROUND} LOOP` }, "LOOP-T",
       { note: "the first writing run sends it; for 30 minutes no later run writes to CentralReach or HubSpot; hs_lastmodifieddate equal at minutes 15 and 30" })] },
@@ -1808,7 +1844,7 @@ function buildPushes() {
     // ---- E6 (fresh negatives, each used once) ----
     "E6-G4": { step: "E6.1", edits: [hm("G-4", { home_apt: tag("E6") }, "G-4", { crUnchanged: true, expectsMissing: UNLINKED("no webhook, not queued, no CR call") })] },
     "E6-G5": { step: "E6.4", edits: [{ created: "G-5-guardian", props: { firstname: tag("E6") }, row: "G-5", crUnchanged: true }] },
-    "E6-U45": { step: "E6.6", edits: ["U-45a-C", "U-45a-B", "U-45a-T"].map((k) => hmEntered(k, { crUnchanged: true })) },
+    // 12/15 (Zeke: Sandbox Test = True on every record): E6-U45 (E6.6, Entered on the U-45a records without the field) removed.
     // 12/11 pruning: E6-G3 (E6.2), E6-X042 (E6.5), E6-U45U (E6.7), E6-G7 (E6.8) and E6-LV28 (E6.9) removed: each ticks or
     // unticks a trigger or gate box by hand, or (LV-28) stops a create; Zeke 12/11 BB4 items 1 and 4.
     // 12/11 pruning review: E6-ENY (E6.3, X07a-9) removed too: Zeke hand-ticks the creates box on X02-3 (item 4).
@@ -1888,7 +1924,7 @@ function buildPushes() {
         note: "update lands; labels follow the new location: + NJ Employee 1107686, + RBT NJ 1132651; CO labels kept; nothing deactivated" }),
       ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "", location: before("E7-RULES-c") }, "BR12", { waitSeconds: 300 }),
       // NJ-19 / NJ-9 (the NJ-B BCBA / BT/RBT 1 Contact city): held in HELD-RECORD-FIRST (record first).
-      // 12/02 Zeke: needs the NJ-B Case in CentralReach: runs only after E5-BACKUP passed (backup create after the wait).
+      // Needs the NJ-B Case in CentralReach: runs only after E5-BACKUP passed (12/15: the E5.3 a webhook create).
       ed("NJB", "deal", { location_city: "Newark U2-6" }, "U2-6"),
       // QP 3.3 item 11: a script write of case_status (no stage move) holds until the next dealstage move, which 1925703301
       // rewrites from the stage (caseStatusByStage); the verdict reads it back first.
@@ -2225,12 +2261,9 @@ function buildPushes() {
       // LV-10 (a): the CR ID cleared on a linked employee with no Workday ID: found by its record ID, linked again.
       ...["bcba", "bt1"].map((r) => ed("NJW", r, { employee_id: "", [LINK_PROPERTY[r === "bcba" ? "bcba" : "bt"]]: "" }, "LV-10 (a)",
         { expectsMissing: { fields: ["employee_id"], outcome: "found by record ID, linked, employee_id written, no create" } })),
-      manual("Read the runs (linked by record ID); then part 2."),
-      ed("COW", "deal", { client_id_number: "", [LINK_PROPERTY.deal]: "" }, "LV-09", { crUnchanged: true, expectsMissing: { fields: ["client_id_number"], outcome: "the link cleared" } }),
-      // 12/11 pruning: the creates-box untick / tick of LV-09 (TRG-077 half) and LV-12 (a), (b) are removed (Zeke 12/11 BB4
-      // items 2 and 4). The creates box stays as the workflow ticked it, so the next edit finds the client by record ID.
-      caseTag("COW", "E12u", "LV-09", { crUnchanged: true, expectsMissing: { fields: ["client_id_number"], outcome: "found by record ID, CR ID and link written back, update, no create POST" } }),
-      manual("Read the runs of the clear and the edit (LV-09: found by record ID, CR ID and link written back, no create POST).")
+      // 12/15 (Zeke Q12-2; matrix LV-09 REMOVED; run sheet R8-2, E12.3): the CO-W Case LV-09 part (clear, edit, read) is
+      // dropped; E12-UNLINK is one part (was 2).
+      manual("Read the runs (LV-10 a: linked by record ID, employee_id written, no create).")
     ] },
     // PHASE C (12/14, ledger R37; matrix NJ-WD (BT/RBT 1)): after E12.3 is read; the plan expects the value from here on.
     // FIX PASS M4 (matrix NJ-WD, run sheet R7-B15): the NJ-W BCBA Workday ID is written by the script too (no hand step).
@@ -2307,19 +2340,23 @@ function buildPushes() {
     ] },
     // FIX PASS M2 (matrix MAN-B7 leg 4, U2-7b): after E13.1, the NY-W BCBA Contact apartment cleared (address line 2 blank).
     "E13-MANB7": { step: "E13.1 (MAN-B7 leg 4)", edits: [ed("NYW", "bcbaContact", { apartment: "" }, "MAN-B7 leg 4, U2-7b", { note: "CentralReach address line 2 blank" })] },
-    // PHASE B (BT/RBT review; ruling 11 PENDING ZEKE WH-503): INS-X1 / INS-X2 on the NJ-B BT/RBT 1. Every edit carries
-    // pendingZeke: refused unless the PENDING_ZEKE_FLAGS flag is passed (off by default).
+    // PHASE B (BT/RBT review): INS-X1 / INS-X2. 12/15 (Zeke Q12-3; run sheet R7-T6, R8-3; matrix INS-X1, INS-X2): on the NJ-W
+    // BT/RBT 1 (NJW-T, an Inactive placeholder since its create, E3.1), not on NJ-B; no pendingZeke flag.
     // PHASE C (12/14, ledger R52; matrix T6-BLANK): after E13.1 is read, ONE edit blanks the five work-address properties
     // of the NJ-W BT/RBT 2 together (Meta 133819 sent blank, CentralReach shows it cleared); read; then E13-T6RESTORE.
     "E13-T6BLANK": { step: "E13.2", edits: [ed("NJW", "bt2", Object.fromEntries(WORK_ADDRESS_PROPERTIES.map((p) => [p, ""])), "T6-BLANK",
       { note: "success, no error; Meta 133819 blank in CentralReach; isActive stays false (NJW-T2 an Inactive placeholder all run; REBIND ruling 1)" })] },
     "E13-T6RESTORE": { step: "E13.2 restore", edits: [ed("NJW", "bt2", Object.fromEntries(WORK_ADDRESS_PROPERTIES.map((p) => [p, before("E13-T6BLANK")])), "restore T6-BLANK")] },
     "E13-SIG": { step: "E13.3", edits: [
-      ed("NJB", "bt1", { [STAGE_PROPERTY.bt]: stage("btDisqualified") }, "INS-X1 (BT/RBT, set-up)", { pendingZeke: "WH-503" }),
-      manual("Read `--e2e-status E13-SIG-INA` (the NJ-B BT/RBT 1 `inactive` = Inactive, flow 1925715567 in its history; else STOP); then part 2."),
-      ed("NJB", "bt1", { final_confirmed_start_date_1: START_DATE_VALUE }, "INS-X1 (BT/RBT)", { pendingZeke: "WH-503", note: "a start date in a Make Inactive stage: isActive false" }),
+      // 12/15 (applier log OPEN 2; run sheet R7-T6 "part 0"): NJW-T is edited at E12.3 (LV-10 a) and E12.4 (NJ-WD) before
+      // E13.3. Pre-read (the cold-chain pattern, recorded): `e2e-check.sh E13-PRE-SIG`, a CentralReach GET of NJW-T isActive,
+      // read only, counted, run before part 1 (the part-1 plan line names it; the leg refuses without it, M8). Not false: the
+      // INS-X1 / INS-X2 isActive rows are NOT PROVEN (set-up changed), not FAIL; the legs still run.
+      ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btDisqualified") }, "INS-X1 (BT/RBT, set-up)", { activePreRead: E13_SIG_PRE }),
+      manual("Read `--e2e-status E13-SIG-INA` (the NJ-W BT/RBT 1 `inactive` = Inactive, flow 1925715567 in its history; else STOP); then part 2."),
+      ed("NJW", "bt1", { final_confirmed_start_date_1: START_DATE_VALUE }, "INS-X1 (BT/RBT)", { note: "a start date in a Make Inactive stage: isActive false" }),
       manual("Read `e2e-check.sh E13-SIG` (INS-X1: isActive false); then part 3."),
-      ed("NJB", "bt1", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess"), home_apt: tag("E13s") }, "INS-X2 (BT/RBT)", { pendingZeke: "WH-503", note: "isActive false" }),
+      ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess"), home_apt: tag("E13s") }, "INS-X2 (BT/RBT)", { note: "isActive false" }),
       manual("Read `e2e-check.sh E13-SIG` (INS-X2: isActive false).")
     ] },
     // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E15-P2 (E15.1) and the LV-15 record removed (R7-C20, R7-C22; LV-15 REMOVED; no tick hand step).
@@ -2440,6 +2477,54 @@ export function validatePush(pushId) {
   });
   return problems;
 }
+// 12/15 (Zeke: enter_in_central_reach = Yes on Cases): every Case the plan creates carries Yes at create or through an
+// Entered edit, and every Case edit that writes the entry property without Yes, unless it is on CASE_ENTRY_OPEN (pure).
+export function caseEntryProblems() {
+  const problems = [];
+  const enteredYes = new Set();
+  for (const id of RUN_ORDER) for (const e of flatEdits(id)) {
+    if (e.manual || !e.props || objectOfEdit(e) !== "deal" || !(ENTRY.deal in e.props)) continue;
+    const v = e.props[ENTRY.deal];
+    if (typeof v === "string" && caseEntryIsYes(v)) { if (e.entry) enteredYes.add(targetKey(e)); continue; }
+    if (!CASE_ENTRY_OPEN.legs[e.row]) problems.push(`${id} ${targetKey(e)} ${e.row}: sets ${ENTRY.deal} to ${JSON.stringify(v)} (not Yes) and is not on CASE_ENTRY_OPEN`);
+  }
+  const cases = [...SET_IDS.map((s) => [`${s}.deal`, createValues(s).deal]),
+    ...Object.keys(HANDMADE).filter((k) => HANDMADE[k].object === "deal" && !HANDMADE[k].exception).map((k) => [`HM.${k}`, handmadeProps(k)])];
+  for (const [key, body] of cases) {
+    if (caseEntryIsYes(body[ENTRY.deal]) || enteredYes.has(key) || CASE_ENTRY_OPEN.records[key]) continue;
+    problems.push(`${key}: a Case created without ${ENTRY.deal} = Yes and never Entered with Yes, not on CASE_ENTRY_OPEN`);
+  }
+  for (const key of Object.keys(CASE_ENTRY_OPEN.records)) if (!cases.some(([k]) => k === key)) problems.push(`CASE_ENTRY_OPEN names ${key}, which the plan does not create (stale)`);
+  return problems;
+}
+// 12/15 (Zeke Message 7: "Sandbox Test = True plus the employee's own create trigger"): every BCBA and BT/RBT the plan
+// creates carries EMPLOYEE_ENTRY_PROPS (send_to_onboarding "true" with send_to_credentialing Yes, R7-B1) in its create
+// body or in the Entered edit that creates it; any edit that writes either property otherwise is on EMPLOYEE_ENTRY_OPEN
+// (pure; the same pattern as caseEntryProblems).
+export function employeeEntryProblems() {
+  const problems = [];
+  const isEntry = (props) => Object.entries(EMPLOYEE_ENTRY_PROPS).every(([k, v]) => props?.[k] === v);
+  const enteredYes = new Set();
+  for (const id of RUN_ORDER) for (const e of flatEdits(id)) {
+    const object = e.manual || !e.props ? null : objectOfEdit(e);
+    if ((object !== "bcba" && object !== "bt") || !Object.keys(EMPLOYEE_ENTRY_PROPS).some((k) => k in e.props)) continue;
+    if (isEntry(e.props)) { if (e.entry) enteredYes.add(targetKey(e)); continue; }
+    if (!EMPLOYEE_ENTRY_OPEN.legs[e.row]) problems.push(`${id} ${targetKey(e)} ${e.row}: writes the employee trigger without both of ${JSON.stringify(EMPLOYEE_ENTRY_PROPS)} and is not on EMPLOYEE_ENTRY_OPEN`);
+  }
+  const employees = [
+    ...SET_IDS.flatMap((s) => Object.entries(createValues(s)).filter(([r]) => ["bcba", "bt"].includes(objectOfRecord(r))).map(([r, body]) => [`${s}.${r}`, body])),
+    ...Object.keys(HANDMADE).filter((k) => ["bcba", "bt"].includes(HANDMADE[k].object) && !HANDMADE[k].exception).map((k) => [`HM.${k}`, handmadeProps(k)])];
+  for (const [key, body] of employees) {
+    const named = Object.keys(EMPLOYEE_ENTRY_PROPS).filter((k) => k in (body ?? {}));
+    if (named.length && !isEntry(body)) problems.push(`${key}: create body names ${named.join(", ")} without both of ${JSON.stringify(EMPLOYEE_ENTRY_PROPS)}`);
+    if (isEntry(body) || enteredYes.has(key) || EMPLOYEE_ENTRY_OPEN.records[key]) continue;
+    problems.push(`${key}: an employee created without ${ENTRY.bcba} = "true" and never Entered, not on EMPLOYEE_ENTRY_OPEN`);
+  }
+  for (const key of Object.keys(EMPLOYEE_ENTRY_OPEN.records)) if (!employees.some(([k]) => k === key)) problems.push(`EMPLOYEE_ENTRY_OPEN names ${key}, which the plan does not create (stale)`);
+  return problems;
+}
+// Both create-trigger guards (Case and employees), run before any write (setPlan, handmadePlan, pushPartPlan).
+export const createTriggerProblems = () => [...caseEntryProblems().map((x) => `Case entry: ${x}`), ...employeeEntryProblems().map((x) => `employee trigger: ${x}`)];
 // The edits of one part still to write: the part's non-manual edits, limited to one set with `only`, less
 // every Entered edit the push log already holds for this push (an earlier run, e.g. the NY-W smoke
 // `--e2e-push E3-ENTER-W --only NYW`): an Entered value is never written twice. When edits before the first
@@ -2459,17 +2544,16 @@ export const pushHolds = (pushId, gate = GATE) => pushParts(pushId).flat().flatM
 // ---- Checks (run sheet "check" commands) ----
 const R = (setId, record) => ({ set: setId, record });
 // FIX PASS M5: a pre-read record (check-cr-record judges only CentralReach isActive; `want` "record" = recorded only).
-const pre = (setId, record, row, want, legChecks) => ({ ...R(setId, record), pre: { row, want, legChecks } });
+const pre = (setId, record, row, want, legChecks, extra = {}) => ({ ...R(setId, record), pre: { row, want, legChecks, ...extra } });
 const preHM = (key, row, want, legChecks) => ({ ...HM(key, "exists"), pre: { row, want, legChecks } }); // REBIND: a hand-made pre-read record
 const HM = (key, cr = "absent") => ({ handmade: key, cr });
 // PHASE B: a hand-made record that must exist in CentralReach with isActive read by a GET (check-cr-record compares `core`).
 const hmActive = (key, active, core = {}) => ({ ...HM(key, "exists"), expect: { core: { isActive: String(active), ...core } } });
 const recordsOf = (setIds, records = null) => setIds.flatMap((s) => (records ?? pushedRecords(s)).filter((r) => pushedRecords(s).includes(r)).map((r) => R(s, r)));
 const H = Object.freeze({
-  createdByWorkflow: { kind: "createsByWorkflow" },
+  // 12/15 (Zeke Messages 6, 7: centralreach_creates_only is no longer the create gate): createdByWorkflow (LV-41, the
+  // creates-box tick), createsBlank (unused) and createAfterTick (REENROL, the create timed from the tick) are removed.
   promote: { kind: "promoteTiming", minutes: 15 },
-  createsBlank: { kind: "createsBlank" },
-  createsTickedNoCrId: { kind: "createsTickedNoCrId" },
   workflowSource: (property, workflow) => ({ kind: "workflowSource", property, workflow }),
   status: (...values) => ({ kind: "status", values }),
   // Q8 (12/09): an unreadable value on an update is skipped: this record's last_sync_status is success and last_sync_error
@@ -2477,9 +2561,6 @@ const H = Object.freeze({
   skipNote: (set, record) => ({ kind: "skipNote", set, only: [record] }),
   // A create's status per object (CREATE_STATUS): Case and employees success (12/04).
   createStatus: { kind: "status", byObject: CREATE_STATUS },
-  // 12/04 re-enrolment check (createTimingProblems "webhook"): the CR ID first written after the creates box tick and
-  // less than EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES after it, which no backup create can do. Employees only.
-  createAfterTick: { kind: "createAfterTick", only: ["bcba", "bt1", "bt2"] },
   // A status with the exact last_sync_error text (written out here, not imported from src/; the test compares them).
   statusReason: (value, reason) => ({ kind: "statusReason", value, reason }),
   // FIX PASS (NAME-B): the same on a linked record (its CR ID stays).
@@ -2498,38 +2579,9 @@ const H = Object.freeze({
   // (one read per call, saved); PASS when the minute-15 and minute-30 values are equal.
   loopReads: (row) => ({ kind: "loopReads", property: "hs_lastmodifieddate", row })
 });
-// The create timing judges (pure; create-test-records.mjs judge() calls them). tickIso: when centralreach_creates_only
-// first became true; crIso: when the CR ID was first written. "webhook": created after the tick and less than the employee
-// wait after it (the backup clock is the last modification, which the tick moves, so a poller / sweep create comes at
-// least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES after the tick: such a create FAILs). "backup": created at least the wait after
-// the tick (a create before it did not wait). Returns the problems; [] = as expected.
-export function createTimingProblems(mode, tickIso, crIso, waitMinutes = EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) {
-  const tick = Date.parse(tickIso ?? "");
-  const cr = Date.parse(crIso ?? "");
-  if (!Number.isFinite(tick)) return ["the creates box was never ticked"];
-  if (!Number.isFinite(cr)) return ["the CR ID was never written (no create)"];
-  if (cr <= tick) return ["the CR ID was written before the creates box tick"];
-  const minutes = (cr - tick) / 60000;
-  if (mode === "webhook" && minutes >= waitMinutes) return [`created ${minutes.toFixed(1)} min after the tick: a backup create (poller / sweep), not the webhook (re-enrolment did not send it)`];
-  if (mode === "backup" && minutes < waitMinutes) return [`created ${minutes.toFixed(1)} min after the tick: before the ${waitMinutes}-minute employee backup wait`];
-  return [];
-}
-// Re-review 12/04 (b): was re-enrolment exercised? The HubSpot timing judge proves a WEBHOOK created the employee, not
-// that the create flow had to re-enrol. Read with az from the e2e-runs.kql rows of one record (columns runTime, source,
-// outcome, gate, operation; kql/e2e-runs.kql:98, 104): "yes" only when a webhook run skipped by the creates gate comes
-// BEFORE the webhook run that created it; when the first webhook already created it, re-enrolment is NOT PROVEN.
-export const REENROL_READ_TEXT = "re-enrolment exercised: read the App Insights rows of this record (e2e-check.sh prints them; columns source, " +
-  `outcome, gate, operation): YES only when a run with source ${WEBHOOK_SOURCE}, outcome skipped, gate create comes before the run with source ` +
-  `${WEBHOOK_SOURCE}, operation create, outcome success; NOT PROVEN when the first ${WEBHOOK_SOURCE} run already created it (the first webhook arrived after the tick)`;
-export function reenrolmentExercised(rows) {
-  const webhook = (rows ?? []).filter((x) => x?.source === WEBHOOK_SOURCE).sort((a, b) => String(a.runTime).localeCompare(String(b.runTime)));
-  const created = webhook.findIndex((x) => x.operation === "create" && x.outcome === "success");
-  if (created < 0) return { exercised: "no", verdict: "FAIL", detail: "no webhook run created the employee" };
-  const skippedFirst = webhook.slice(0, created).some((x) => x.outcome === "skipped" && /create/i.test(String(x.gate ?? "")));
-  return skippedFirst
-    ? { exercised: "yes", verdict: "PASS", detail: "a creates-gate skipped webhook run came before the creating webhook run" }
-    : { exercised: "no", verdict: "NOT PROVEN", detail: "the first webhook run already created it: re-enrolment was not needed" };
-}
+// 12/15 (Zeke Messages 6, 7): createTimingProblems (the create timed from the creates-box tick), REENROL_READ_TEXT and
+// reenrolmentExercised (a webhook run skipped by the create gate before the creating run) are removed: the create path
+// has no gate box any more, so there is no tick to time from and no create-gate skip to re-enrol after.
 // Q8 skipNote (pure): an unreadable value on an update is skipped: status success and last_sync_error starts with the
 // skip sentence (written out here, not imported from src/; the test compares it with unreadableValuesSkipped).
 export const SKIP_NOTE_PREFIX = "Synced; not sent (unreadable value): ";
@@ -2549,25 +2601,19 @@ export function statusReasonProblems(props, { value, reason, linked = false }, c
   if (!linked && String(p[crIdProperty] ?? "").trim()) problems.push("a CR ID is present");
   return problems;
 }
-// nothingWritten (pure): the employee backup create not due: the integration wrote nothing on the record.
-export function nothingWrittenProblems(props, crIdProperty) {
-  const p = props ?? {};
-  return ["last_sync_at", "last_sync_status", "last_sync_error", crIdProperty].filter((k) => String(p[k] ?? "").trim()).map((k) => `${k} is written`);
-}
 // 12/04 (rule 9): the last_sync_error a second record with a linked record's Workday ID gets.
 export const ANOTHER_HUBSPOT_RECORD_LINKED_TEXT = "Another HubSpot record is already linked to this CentralReach employee.";
 const W_ALL = recordsOf(W_SETS);
 export const CHECKS = Object.freeze({
-  // 12/04: the employees' createAfterTick is the re-enrolment check for Send to Onboarding = true by a later push, and
-  // the "webhook create unaffected by the backup wait" row (created in less than the employee wait after the tick).
-  "E3-W": { step: "create", records: W_ALL, hubspot: [H.createdByWorkflow, H.promote, H.createStatus, H.createAfterTick], kql: { since: "3h" } },
+  // 12/15: the LV-41 creates-box read and the REENROL create-after-tick judge are removed (no create gate box).
+  "E3-W": { step: "create", records: W_ALL, hubspot: [H.promote, H.createStatus], kql: { since: "3h" } },
   // The NY-W smoke (E3-ENTER-W --only NYW): the same check on the four NY-W records only.
-  "E3-NYW": { step: "create", records: recordsOf(["NYW"]), hubspot: [H.createdByWorkflow, H.promote, H.createStatus, H.createAfterTick], kql: { since: "3h" } },
+  "E3-NYW": { step: "create", records: recordsOf(["NYW"]), hubspot: [H.promote, H.createStatus], kql: { since: "3h" } },
   "E3-HM": { step: "E3-ENTER-HM", records: [...["CO-30", "X02-1", "X04-3a", "X04-3b", "X01-4", "X01-4b", "X01-4c", "X01-4d", "NJ-5", "Q8-4b", "Q8-4b-T", "X03-1a", "X03-1b", "DOB-B", "DOB-T"].map((k) => HM(k)),
     HM("LV-32a", "exists")], hubspot: [H.status("error", "skipped")], kql: { since: "2h" } },
   "E3-CR400": { step: "E3-CR400", records: ["CR-400-B", "CR-400-T", "CR-400-B2", "CR-400-T2"].map((k) => HM(k)), hubspot: [H.status("error")], kql: { since: "2h" } },
   // Coverage fix 12/11 (must-fix 6 b): the create with an unreadable optional value (one CentralReach employee).
-  "E3-Q8OPT": { step: "E3-Q8OPT", records: [HM("Q8-OPT-B", "exists")], hubspot: [H.createdByWorkflow, H.status("success")], kql: { since: "2h" } },
+  "E3-Q8OPT": { step: "E3-Q8OPT", records: [HM("Q8-OPT-B", "exists")], hubspot: [H.status("success")], kql: { since: "2h" } },
   // ---- PHASE B: every Active / Inactive verdict is a CentralReach GET of isActive (HM expect core; set rows in expected()) ----
   "E3-PH": { step: "E3-ENTER-HM", records: [hmActive("PH-NY-B", false), { ...hmActive("PH-CO-B", false) }, ...PHASE_B_NEGATIVES.map((k) => HM(k))],
     // FIX PASS (review SHOULD-FIX 5): by record: the two PH records success (PH-CO-B with the skip sentence, INA-B1m), the negatives error.
@@ -2623,9 +2669,13 @@ export const CHECKS = Object.freeze({
   "E7-SDI-6": { step: "E7-SDI", records: [HM("SDI-PAU", "exists"), hmActive("SDI-PAU-BCBA", false), hmActive("SDI-PAU-BT", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E11-R89": { step: "E11-R89", records: [hmActive("U2-3b-T", true)], hubspot: [H.status("success"), H.inactive("")], kql: { since: "1h" } }, // REBIND ruling 2; SHOULD-FIX 7: `inactive` blank judged
   "E11-PH": { step: "E11-TERM", records: [hmActive("PH-CO-B", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
-  "E13-SIG": { step: "E13-SIG", records: [R("NJB", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
-  // REBIND SHOULD-FIX 7: E13-SIG part 1, scripted: the NJ-B BT/RBT 1 `inactive` = Inactive after the Disqualified move (flow 1925715567).
-  "E13-SIG-INA": { step: "E13-SIG", records: [R("NJB", "bt1")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-X1 (BT/RBT)")], kql: null },
+  // 12/15 (Zeke Q12-3; matrix INS-X1, INS-X2; run sheet R7-T6): on the NJ-W BT/RBT 1 (NJW-T), not on NJ-B.
+  "E13-SIG": { step: "E13-SIG", records: [R("NJW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  // REBIND SHOULD-FIX 7: E13-SIG part 2, scripted: the NJ-W BT/RBT 1 `inactive` = Inactive after the Disqualified move (flow 1925715567).
+  "E13-SIG-INA": { step: "E13-SIG", records: [R("NJW", "bt1")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-X1 (BT/RBT)")], kql: null },
+  // 12/15 (applier log OPEN 2): the E13.3 pre-read, CentralReach GET isActive of NJW-T (read only, counted); not false = the
+  // INS-X1 / INS-X2 isActive rows NOT PROVEN (set-up changed), recorded like W-CHAIN-T (check-cr-record.mjs preReadRow).
+  "E13-PRE-SIG": { step: "E13-SIG", records: [pre("NJW", "bt1", E13_SIG_PRE.pre, "chain", E13_SIG_PRE.legChecks, { chainWant: "false" })], hubspot: [], kql: null },
   "E4-BASE": { step: "create", records: recordsOf(["NYW"], ["deal", "bcba", "bt1"]), unmapped: "save", hubspot: [], kql: null },
   "E4-META": { step: "E4-META", records: recordsOf(["NYW"], ["deal", "bcba", "bt1"]), unmapped: "compare", hubspot: [H.status("success")], kql: { since: "1h" } },
   "E4-U1W": { step: "E4-U1W", records: W_ALL, unmappedRecords: recordsOf(["NYW"], ["deal", "bcba", "bt1"]), unmapped: "compare",
@@ -2637,26 +2687,15 @@ export const CHECKS = Object.freeze({
   // 12/04 (rule 9): error ANOTHER_HUBSPOT_RECORD_LINKED, no CentralReach employee.
   "E4-DUPWD": { step: "E4-DUPWD", records: [HM("HM-DUPWD-B"), HM("HM-DUPWD-T")], hubspot: [H.statusReason("error", ANOTHER_HUBSPOT_RECORD_LINKED_TEXT)], kql: { since: "1h" } },
   "E5-POLLON": { step: "E4-MCT1", records: W_ALL, hubspot: [H.promote, H.status("success")], kql: { since: "1h" } },
-  // 12/02, 12/04 Zeke: backup creates only after the waiting time. Read BEFORE the waits (E5_BACKUP_WAIT_TEXT b): the
-  // NJ-B Case, BCBA and BT/RBT 1 are NOT created yet: creates box ticked, no CR ID, no create run (skipped
-  // backup_create_not_due is acceptable); the two employees show nothing written by the integration (the employee
-  // "backup create not due" row); the CentralReach "no CR record" lines are the expected result here.
-  "E5-BACKUP-EARLY": { step: "E5-BACKUP", records: [R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1")],
-    hubspot: [H.createsTickedNoCrId, { kind: "nothingWritten", only: ["bcba", "bt1"] }],
-    kql: { since: sinceHours(Math.max(CASE_BACKUP_CREATE_WAIT_MINUTES, EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) + 60) } },
-  // 12/02, 12/04 Zeke: read AFTER the later clock + the longer wait + one poll cycle: the three NJ-B records created once
-  // each, by the poller / sweep (the employee "backup create due" row; KQL source); the KQL window covers the wait plus an hour.
-  // Re-review 12/04 (d): just before WH-503 closes, the NJ-B employees' backup clock again (a later value moves TE).
-  "E5-BACKUP-CLOCK": { step: "E5-BACKUP", records: [R("NJB", "bcba"), R("NJB", "bt1")], hubspot: [{ kind: "clockRead" }], kql: null },
-  "E5-BACKUP": { step: "E5-BACKUP", records: [R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1"), ...recordsOf(W_SETS, ["deal", "bcba", "bt1"])],
-    hubspot: [H.status("success", "error"), H.workflowSource("staffing_status", "stageDetail"), { kind: "backupCreateAfterWait", only: ["bcba", "bt1"], set: "NJB" }],
-    kql: { since: sinceHours(Math.max(CASE_BACKUP_CREATE_WAIT_MINUTES, EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES) + 60) } },
-  // 12/02 Zeke: the retry read comes after the restore (E5.4), so its window covers the wait plus five hours.
-  "E5-RETRY": { step: "E5-BACKUP", records: [...recordsOf(W_SETS, ["deal", "bcba", "bt1"]), R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1")], hubspot: [H.status("success", "error")], kql: { since: sinceHours(CASE_BACKUP_CREATE_WAIT_MINUTES + 300) } },
-  "E6-NEG": { step: "E6-U45", records: [HM("G-4"), HM("G-5"), HM("U-45a-C"), HM("U-45a-B"), HM("U-45a-T")],
-    hubspot: [{ kind: "createsTickedNoCrId", only: ["U-45a-C", "U-45a-B", "U-45a-T"] }], kql: { since: "3h" } },
-  // 12/02, 12/04 Zeke: the NJ-B Case, BCBA and BT/RBT 1 here and in E10-FAIL exist once E5-BACKUP passed (the backup
-  // creates after the waits); these windows cover their own steps' runs, which come after it.
+  // 12/15 (Zeke Q12-3; run sheet R8-3, E5.3): E5-BACKUP-EARLY, E5-BACKUP-CLOCK and E5-RETRY removed (no window, no wait,
+  // no secret restore). E5-BACKUP reads the four NJ-B webhook creates (success; the first App Insights `source`
+  // hubspotWorkflow is read from the KQL rows), GS-1 (b) on the CO-W Case and X07b-3b on the W Cases.
+  "E5-BACKUP": { step: "E5-BACKUP", records: [R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1"), hmActive("PH-NJ-B", false), ...recordsOf(W_SETS, ["deal"])],
+    hubspot: [H.status("success"), H.workflowSource("staffing_status", "stageDetail")], kql: { since: "2h" } },
+  // 12/15: E6-NEG keeps G-4 and G-5; the U-45a records and their createsTickedNoCrId read are removed (Sandbox Test = True on every record).
+  "E6-NEG": { step: "E6-G5", records: [HM("G-4"), HM("G-5")], hubspot: [], kql: { since: "3h" } },
+  // The NJ-B Case, BCBA and BT/RBT 1 here and in E10-FAIL exist once E5-BACKUP passed (12/15: the E5.3 a webhook creates);
+  // these windows cover their own steps' runs, which come after it.
   "E7-RULES": { step: "E7-RULES-d", records: [...W_ALL, R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1")], hubspot: [H.status("success")], kql: { since: "4h" } },
   "E7-STAGE": { step: "E7-STAGE", records: recordsOf(W_SETS, ["deal"]), hubspot: [H.workflowSource("staffing_status", "stageDetail")], kql: { since: "1h" } },
   "E7-STAGE-NOLABEL": { step: "E7-STAGE-NOLABEL", records: [R("NJW", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
@@ -2689,7 +2728,7 @@ export const CHECKS = Object.freeze({
   "E13-T6BLANK": { step: "E13-T6BLANK", records: [R("NJW", "bt2")], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E13-T6RESTORE": { step: "E13-T6RESTORE", records: [R("NJW", "bt2")], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E12-LINKED": { step: "E12-LINKED", records: [...recordsOf(W_SETS, ["deal"]), R("COW", "bt1"), R("NYW", "bcba"), R("NYW", "bt1"), R("COW", "bcba"), R("NJW", "bt2"), R("NJW", "bt1")], hubspot: [], kql: { since: "3h" } },
-  "E12-UNLINK": { step: "E12-UNLINK", records: [R("NJW", "bcba"), R("NJW", "bt1"), R("NYW", "bt1"), R("COW", "deal")], hubspot: [], kql: { since: "3h" } }, // 12/11 pruning review: the NJ-W Case and the CO-W BCBA left with LV-12
+  "E12-UNLINK": { step: "E12-UNLINK", records: [R("NJW", "bcba"), R("NJW", "bt1"), R("NYW", "bt1")], hubspot: [], kql: { since: "3h" } }, // 12/11 pruning review: the NJ-W Case and the CO-W BCBA left with LV-12; 12/15: the CO-W Case left with LV-09 (R8-2)
   "E13-BLANK": { step: "E13-BLANK-e", records: [R("NYW", "deal"), R("NYW", "bcba"), R("NYW", "bt1"), R("NJW", "deal"), R("COW", "deal"), R("COW", "bt1")], unmappedRecords: [R("NYW", "bcba")], unmapped: "compare", hubspot: [H.status("success", "error")], kql: { since: "3h" } },
   // M5 source-driven blanks: the dedicated records created and linked, then the blanks read in CentralReach.
   "E13-SRC": { step: "E13-BLANK-SRC", records: [HM("U2-3b-T", "exists"), HM("LV-31-T", "exists")], hubspot: [H.status("success")], kql: { since: "2h" } },
@@ -3278,7 +3317,7 @@ export const isActiveRow = (want, src = []) => ({ type: "core", field: "isActive
 export const PREREAD_FILE = "e2e-preread.json";
 export const isInactiveValue = (v) => /^inactive$/i.test(String(v ?? "").trim());
 export function activeDowngrade({ entry, hubspotInactive, checkId }) {
-  if (entry) return { always: (entry.legChecks ?? []).includes(checkId), reason: `NOT PROVEN (set-up changed): the ${entry.source} pre-read before ${entry.row} showed Inactive` };
+  if (entry) return { always: (entry.legChecks ?? []).includes(checkId), reason: `NOT PROVEN (set-up changed): the ${entry.source} pre-read before ${entry.row} showed ${entry.found ?? "Inactive"}` };
   if (isInactiveValue(hubspotInactive)) return { always: false, reason: "NOT PROVEN (set-up changed): HubSpot `inactive` = Inactive (--e2e-status)" };
   return null;
 }
@@ -3311,6 +3350,55 @@ export function loopReadsDue(reads) {
   const { first, r15 } = loopTimedReads(reads);
   if (!first) return null;
   return new Date(Date.parse(first.at) + (r15 ? LOOP_READ_MINUTES[1] : LOOP_READ_MINUTES[0]) * 60000).toISOString();
+}
+// 12/15 (orchestrator C; Zeke "Leave centralreach_updates_only"): the promote tick. The sandbox promote flows (PROMOTE_WORKFLOWS:
+// Case 1935391552, BCBA 1935383679, BT/RBT 1935391616) tick centralreach_updates_only after the integration writes the
+// CentralReach ID; every update leg depends on it. The first --e2e-status that reads a record's CR ID judges the tick (its
+// own counted GET already holds centralreach_updates_only): PROMOTE-TICK-<row> PASS when true; FAIL (a workflow problem at
+// that step) when still not true PROMOTE_TICK_WAIT_MINUTES after the CR ID was first written; no verdict before then.
+// After a FAIL, every later leg and check on that record is NOT PROVEN (set-up changed), not FAIL; a later true read
+// records it LATE and lets the next legs run. The script never writes the tick (GATE_BOXES).
+export const PROMOTE_TICK_FILE = "e2e-promote-tick.json";
+export const PROMOTE_TICK_WAIT_MINUTES = 15;
+export const promoteTickName = (row) => `PROMOTE-TICK-${row}`;
+export function promoteTickVerdict({ updatesBox, crIdAt, now = Date.now() }) {
+  if (String(updatesBox ?? "").trim() === "true") return "PASS";
+  const t = Date.parse(crIdAt ?? "");
+  if (!Number.isFinite(t)) return "WAIT";
+  return now - t >= PROMOTE_TICK_WAIT_MINUTES * 60000 ? "FAIL" : "WAIT";
+}
+// The saved verdict blocks this record's later legs and checks (pure): null = not blocked. checkId: the check being judged
+// (the check that recorded the FAIL itself is judged as usual); null for a push leg.
+export function promoteSetUpBlock(entry, checkId = null) {
+  if (!entry || entry.verdict !== "FAIL" || (checkId && entry.check === checkId)) return null;
+  return `NOT PROVEN (set-up changed): ${entry.name} FAIL at ${entry.check} (promote workflow ${entry.workflow ?? "-"} did not tick ${UPDATES_BOX}); ` +
+    "this record's update legs and checks are not judged";
+}
+// One --e2e-status read of a record (pure): the PROMOTE-TICK line to print and the entry to save (null = save nothing).
+// Judged at the first check that reads the record's CR ID writeback (no CR ID: nothing yet); WAIT re-judges at the next
+// read; a judged PASS (or LATE) is not judged again. updatesBox / crId: the counted status GET's values; crIdAt: the
+// first non-blank CR ID in its history.
+export function promoteTickRead({ saved, row, object, checkId, updatesBox, crId, crIdAt, now = Date.now() }) {
+  if (!String(crId ?? "").trim() || saved?.verdict === "PASS" || saved?.verdict === "LATE") return null;
+  const name = promoteTickName(row);
+  const workflow = PROMOTE_WORKFLOWS[object];
+  const verdict = promoteTickVerdict({ updatesBox, crIdAt, now });
+  if (saved?.verdict === "FAIL") {
+    return verdict === "PASS" ? { status: "NOTE", entry: { ...saved, verdict: "LATE", lateAt: checkId },
+      text: `${name}: ${UPDATES_BOX} true at ${checkId}, after the FAIL at ${saved.check} (LATE, recorded): the next legs on this record run` } : null;
+  }
+  if (verdict === "WAIT") {
+    const t = Date.parse(crIdAt ?? "");
+    return { status: Number.isFinite(t) ? "WAIT" : "NOT PROVEN", entry: null,
+      text: Number.isFinite(t) ? `${name}: ${UPDATES_BOX} not true yet; CR ID first written ${crIdAt}; read ${checkId} again after ` +
+        `${new Date(t + PROMOTE_TICK_WAIT_MINUTES * 60000).toISOString()} (not judged yet)`
+        : `${name}: ${UPDATES_BOX} not true and the CR ID writeback time is unreadable (no history): not judged` };
+  }
+  const entry = { name, check: checkId, verdict, workflow, at: new Date(now).toISOString() };
+  return verdict === "PASS"
+    ? { status: "PASS", entry, text: `${name}: ${UPDATES_BOX} true (promote workflow ${workflow}; read at ${checkId}, the first check that reads the CR ID)` }
+    : { status: "FAIL", entry, text: `${name}: ${UPDATES_BOX} not true ${PROMOTE_TICK_WAIT_MINUTES} min after the CR ID writeback (${crIdAt}): ` +
+      `workflow problem at ${checkId} (promote workflow ${workflow}); later update legs and checks on this record are NOT PROVEN (set-up changed); the script never writes the tick` };
 }
 // REBIND M8: the CentralReach pre-read must be run, visibly, before each pre-read leg. check-cr-record logs every pre-read
 // (row -> { at, verdict }); create-test-records refuses the leg without an entry newer than the last push write before
@@ -3345,7 +3433,7 @@ export function preReadGate(logEntry, lastWriteAt, row) {
   if (logEntry.verdict === "NOT PROVEN") return { notProven: `${row}: the CentralReach pre-read showed Inactive (set-up changed)` };
   return {};
 }
-export const preReadEntry = ({ push, row, source, legChecks, at = new Date().toISOString() }) => ({ push, row, source, legChecks: [...(legChecks ?? [])], at });
+export const preReadEntry = ({ push, row, source, legChecks, found, at = new Date().toISOString() }) => ({ push, row, source, legChecks: [...(legChecks ?? [])], ...(found ? { found } : {}), at });
 function isActiveRowAt(setId, record, target) {
   const want = activeAt(setId, record, target);
   if (want === null) return skip(`isActive: no planned value for ${setId}/${record}`);
@@ -3504,9 +3592,9 @@ export const pendingIntents = (pushId, log) => (log?.entries ?? []).filter((x) =
   .flatMap((x) => (x.edits ?? []).filter((e) => e.status === "intent").map((e) => ({ ...e, part: x.part })));
 
 // ---- After an Entered write (should-fix S1) ----
-// A FAIL here stops the rest of the part: the next Entered is never written after a creates-box or run FAIL.
-export function enteredStopReason({ tick, run }) {
-  if (!tick?.ok) return `the creates workflow did not tick ${CREATES_BOX}${tick?.detail ? ` (${tick.detail})` : ""}`;
+// A FAIL here stops the rest of the part: the next Entered is never written after a run FAIL. 12/15 (Zeke Messages 6, 7):
+// the wait for the creates-box tick is removed (centralreach_creates_only is no longer the create gate).
+export function enteredStopReason({ run }) {
   if (!run?.ok) return `no integration run seen after the Entered write${run?.detail ? ` (${run.detail})` : ""}`;
   return null;
 }

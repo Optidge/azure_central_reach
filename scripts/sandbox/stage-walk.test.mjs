@@ -53,6 +53,7 @@ function fakeIo({ walk = "case", account = { portalId: 52311591, accountType: "S
   };
   let labelReads = 0;
   let patchCount = 0;
+  const steps = [];
   const io = {
     hubspot: async (method, path, body) => {
       calls.hubspot.push({ method, path, body });
@@ -85,17 +86,18 @@ function fakeIo({ walk = "case", account = { portalId: 52311591, accountType: "S
       return { labels: [CL.ALL_CLIENTS, CL.NJ_CLIENT, ...ids].map((labelId) => ({ labelId })) };
     },
     sleep: async () => {},
+    saveStep: (rec, kql) => { steps.push({ rec, kql }); return { ...rec, kqlFile: `/fake/step-kql/${rec.step}.kql` }; },
     allowedIds: () => new Set([CASE_ID]),
     runStarted: () => "2026-12-09T14:00:00Z",
     dayProblem: () => null
   };
-  return { io, calls, record };
+  return { io, calls, record, steps };
 }
 const blankValue = (properties) => Object.values(properties).every((v) => String(v ?? "") === "");
 const patches = (calls) => calls.hubspot.filter((c) => c.method === "PATCH");
 const walkOf = (walk, options = {}, log = quiet) => {
   const fake = fakeIo({ walk, ...options });
-  return { fake, run: W.liveWalk({ caseId: CASE_ID, walk, waitSeconds: 0, io: fake.io, log }) };
+  return { fake, run: W.liveWalk({ caseId: CASE_ID, walk, io: fake.io, log }) };
 };
 const expectedPatchCount = (walk) => steps(walk).reduce((n, s, i) => n + (i === 0 && S(s.stageKey) === START_PROPS[walk].dealstage ? 0 : 1) + (s.setup ? 1 : 0) + (s.cleanup ? 1 : 0), 0);
 
@@ -127,7 +129,9 @@ test("[stage walk] QP 3.2 item 3: the plan: segment order, routes, API stages an
   // R4 (ledger SW-R4, Zeke QAB b): confirmed_start_date set before the move and cleared after the move back.
   const r4 = steps("restaffing")[3];
   assert.deepEqual([r4.setup, r4.cleanup], [{ confirmed_start_date: "$any" }, { confirmed_start_date: "" }]);
-  assert.match(SRC, /import \{ CASE_STAGE_LABEL_GROUP_IDS \} from "\.\.\/\.\.\/src\/mappings\/client\/caseStageLabels\.mjs"/);
+  // The judged group and the mapper expectation live in settle.mjs (shared with the push's settle read), from src.
+  assert.match(readFileSync(new URL("./settle.mjs", import.meta.url), "utf8"), /import \{ CASE_STAGE_LABEL_GROUP_IDS \} from "\.\.\/\.\.\/src\/mappings\/client\/caseStageLabels\.mjs"/);
+  assert.match(SRC, /JUDGED_LABEL_IDS, judgedLabels as judged,\s+expectedLabels \} from "\.\/settle\.mjs"/);
   assert.doesNotMatch(SRC.replace(/^\s*\/\/.*$/gm, ""), /\b1\d{6}\b|\b1\d{9}\b/, "no label, stage or workflow ID is written out in the helper");
 });
 
@@ -157,7 +161,7 @@ test("[stage walk] QP 3.2 item 5: dry run is the default, prints every step with
     const out = [];
     const result = await W.main(["--case", CASE_ID], { log: (l) => out.push(l) });
     const one = [];
-    const segmentA = await W.main(["--dry-run", "--walk", "case", "--wait", "200"], { log: (l) => one.push(l) });
+    const segmentA = await W.main(["--dry-run", "--walk", "case"], { log: (l) => one.push(l) });
     assert.equal(calls, 0);
     assert.equal(result.steps, 29);
     assert.equal(segmentA.steps, 10);
@@ -165,7 +169,8 @@ test("[stage walk] QP 3.2 item 5: dry run is the default, prints every step with
     const stepLines = out.filter((l) => /^ {2}[ABR]\S* ?\S*\. \w+ \(\w+\) (API dealstage|WORKFLOW \d+ via )/.test(l));
     assert.equal(stepLines.length, 29, "one line per step, with its route");
     assert.equal(out.filter((l) => /^--walk /.test(l)).length, 3);
-    assert.match(one.at(-1), /for --walk case: up to 10 PATCHes, one judged read per step \(10 steps\); CentralReach 1 token request and 12 GETs; at least 34 minutes/);
+    assert.match(one.at(-1), /for --walk case: up to 10 PATCHes, one judged read per step \(10 steps\); CentralReach 1 token request and 12 GETs .*at least 50 minutes, at most 200 minutes/);
+    assert.match(out[0], /settle reads after a move \(run rule 1, 12\/15\): 5 min, then every 5 min up to 20 min/);
   } finally {
     globalThis.fetch = realFetch;
   }
@@ -174,11 +179,11 @@ test("[stage walk] QP 3.2 item 5: dry run is the default, prints every step with
   assert.throws(() => W.parseArgs(["--walk", "table"]), /--walk is one of case, after-ongoing, restaffing/);
   assert.throws(() => W.parseArgs(["--live", "--dry-run", "--case", "1"]), /not both/);
   assert.throws(() => W.parseArgs(["--case", "12a"]), /digits/);
-  assert.throws(() => W.parseArgs(["--wait", "-5"]), /whole seconds/);
+  assert.throws(() => W.parseArgs(["--wait", "300"]), /--wait is removed \(run rule 1, 12\/15\)/);
   assert.throws(() => W.parseArgs(["--write"]), /Unknown argument/);
-  assert.equal(W.DEFAULT_WAIT_SECONDS, 300);
+  assert.equal(W.DEFAULT_WAIT_SECONDS, undefined, "run rule 1 (12/15): the wait lives in settle.mjs");
   assert.equal(W.MOVE_TIMEOUT_SECONDS, 600, "about 10 minutes for a WORKFLOW move (QP 3.1 item 11)");
-  assert.deepEqual(W.parseArgs(["--case", "5", "--live", "--walk", "restaffing"]), { caseId: "5", waitSeconds: 300, live: true, walk: "restaffing" });
+  assert.deepEqual(W.parseArgs(["--case", "5", "--live", "--walk", "restaffing"]), { caseId: "5", live: true, walk: "restaffing" });
 });
 
 test("[stage walk] refuses a wrong portal (production or any non-sandbox) before any read of the Case or any write", async () => {
@@ -402,23 +407,66 @@ test("[stage walk] QP 3.2 item 11: a WORKFLOW step that never moves the Case tim
   const out = [];
   const { io, calls } = fakeIo({ stuck: true });
   try {
-    await assert.rejects(W.liveWalk({ caseId: CASE_ID, walk: "case", waitSeconds: 0, timeoutSeconds: 90, pollSeconds: 30,
+    await assert.rejects(W.liveWalk({ caseId: CASE_ID, walk: "case", timeoutSeconds: 90, pollSeconds: 30,
       io: { ...io, sleep: async (ms) => { sleeps.push(ms); } }, log: (l) => out.push(l) }), /Stopped: A4 did not move to 1216864594 within 90 s/);
     assert.match(out.find((l) => l.startsWith("FAIL")), /^FAIL A4 stage 1216864594 \(iaInProcess, WORKFLOW 1925730152\): the Case is still on 1348616086 after 90 s/);
-    assert.deepEqual(sleeps, [0, 0, 30000, 30000, 30000], "A2 and A3 waits, then three polls");
+    assert.deepEqual(sleeps, [0, 300000, 300000, 30000, 30000, 30000], "A1 read once (no move), A2 and A3 settle waits, then three polls");
     assert.equal(patches(calls).length, 3);
   } finally {
     process.exitCode = undefined;
   }
-  // The wait after every move.
+  // The settle wait after every move (run rule 1, 12/15): 5 minutes, and every value settled at the first read.
   const waits = [];
   const { io: io2 } = fakeIo({ walk: "restaffing" });
   try {
-    await W.liveWalk({ caseId: CASE_ID, walk: "restaffing", waitSeconds: 7, io: { ...io2, sleep: async (ms) => { waits.push(ms); } }, log: quiet });
-    assert.deepEqual(waits, Array(5).fill(7000), "one wait per move");
+    await W.liveWalk({ caseId: CASE_ID, walk: "restaffing", io: { ...io2, sleep: async (ms) => { waits.push(ms); } }, log: quiet });
+    assert.deepEqual(waits, Array(5).fill(300000), "one 5-minute wait per move");
   } finally {
     process.exitCode = undefined;
   }
+});
+
+test("[stage walk] run rules 12/15: settle reads at 5, 10, 15, 20 min; settled time recorded; not settled at 20 min is FAIL with the time; STEP line and KQL", async () => {
+  const out = [];
+  const sleeps = [];
+  let a2Reads = 0;
+  // A2's labels settle at the second read; A3's never do.
+  const fake = fakeIo({ labelsFor: (stage) => (stage === S("initialAssessment") && (a2Reads += 1) === 1) || stage === S("pendingIaAuth") ? [] : undefined });
+  try {
+    const counts = await W.liveWalk({ caseId: CASE_ID, walk: "case", io: { ...fake.io, sleep: async (ms) => { sleeps.push(ms); } }, log: (l) => out.push(l) });
+    assert.equal(counts.fail, 1, "only A3");
+    assert.equal(counts.pass, 9);
+    assert.deepEqual(sleeps.slice(0, 7), [0, 300000, 300000, 300000, 300000, 300000, 300000], "A1 read once; A2 two reads; A3 four reads (20 min cap)");
+    assert.match(out.find((l) => l.startsWith("PASS A2")), /\[settled in 10 min\]/);
+    assert.match(out.find((l) => l.startsWith("FAIL A3")), /not settled at 20 min \(run rule 1 cap\) \[not settled at 20 min\]/);
+    assert.equal(out.filter((l) => /^ {2}NOT SETTLED A3 at (5|10|15) min/.test(l)).length, 3);
+    const recs = fake.steps.map((x) => x.rec);
+    assert.equal(recs.length, 10, "one ledger record per step");
+    const a2 = recs.find((r) => r.step === "A2");
+    assert.deepEqual(Object.keys(a2), ["script", "run", "step", "stageUpdate", "hubspotIds", "crIds", "startUtc", "endUtc", "settled", "settleMinutes",
+      "waitedMinutes", "reads", "verdict", "problems", "kqlFile"]);
+    assert.deepEqual({ ...a2, startUtc: "", endUtc: "" }, { script: "stage-walk", run: "case", step: "A2", stageUpdate: `dealstage -> ${S("initialAssessment")} initialAssessment`,
+      hubspotIds: [CASE_ID], crIds: ["7001"], startUtc: "", endUtc: "", settled: true, settleMinutes: 10, waitedMinutes: 10, reads: 2, verdict: "PASS", problems: [], kqlFile: null });
+    assert.ok(a2.startUtc <= a2.endUtc && /Z$/.test(a2.endUtc));
+    const a3 = recs.find((r) => r.step === "A3");
+    assert.equal(a3.settled, false);
+    assert.equal(a3.settleMinutes, null);
+    assert.equal(a3.waitedMinutes, 20);
+    assert.equal(a3.verdict, "FAIL");
+    assert.equal(recs[0].stageUpdate, `none (already on ${START})`);
+    assert.match(recs.find((r) => r.step === "A4").stageUpdate, /^WORKFLOW 1925730152 via initial_assessment_bcba_assigned_date -> /);
+    const kql = fake.steps.find((x) => x.rec.step === "A2").kql;
+    assert.match(kql, /^\/\/ stage-walk case A2: Case 900001, CentralReach 7001\n\/\/ Paste into Application Insights > Logs of Function App centralreachserverless/);
+    assert.match(kql, /^let recordId = "900001";$/m);
+    assert.ok(kql.includes(`let editTime = datetime(${a2.startUtc});`));
+    assert.ok(kql.includes(`let windowStart = datetime(${a2.startUtc}) - 5m;`) && kql.includes(`let windowEnd = datetime(${a2.endUtc}) + 15m;`));
+    assert.doesNotMatch(kql, /ago\(since\)/);
+    assert.match(out.find((l) => l.startsWith("STEP ") && l.includes('"step":"A2"')), /"kqlFile":"\/fake\/step-kql\/A2.kql"/);
+    assert.ok(out.some((l) => l === "  KQL for Application Insights (centralreachserverless): /fake/step-kql/A2.kql"));
+  } finally {
+    process.exitCode = undefined;
+  }
+  assert.doesNotMatch(SRC, /az monitor|child_process/, "no az call: Zeke reads Application Insights (run rule 2)");
 });
 
 test("[stage walk] no code path issues a non-GET to CentralReach", () => {
@@ -471,7 +519,7 @@ test("[stage walk] S4: segment R's restore runs past midnight New York and after
   const out = [];
   try {
     const dayProblem = () => (++dayChecks > 2 ? "STOP (same-day rule: a new day in New York)" : null);
-    await assert.rejects(W.liveWalk({ caseId: CASE_ID, walk: "restaffing", waitSeconds: 0, io: { ...night.io, dayProblem }, log: (l) => out.push(l) }), /same-day rule/);
+    await assert.rejects(W.liveWalk({ caseId: CASE_ID, walk: "restaffing", io: { ...night.io, dayProblem }, log: (l) => out.push(l) }), /same-day rule/);
     assert.equal(night.record.dealstage, S("firstThreeDays"));
     assert.deepEqual(patches(night.calls).map((c) => c.body.properties.dealstage), [S("restaffingBtReplaced"), S("restaffingSr"), S("firstThreeDays")]);
     assert.ok(out.some((l) => /^RESTORE Case 900001 moved back/.test(l)));
@@ -480,7 +528,7 @@ test("[stage walk] S4: segment R's restore runs past midnight New York and after
   }
   const lost = fakeIo({ walk: "restaffing", patchFails: { 1: "after" } });
   try {
-    await assert.rejects(W.liveWalk({ caseId: CASE_ID, walk: "restaffing", waitSeconds: 0, io: lost.io, log: quiet }), /answer lost/);
+    await assert.rejects(W.liveWalk({ caseId: CASE_ID, walk: "restaffing", io: lost.io, log: quiet }), /answer lost/);
     assert.equal(lost.record.dealstage, S("firstThreeDays"));
     assert.deepEqual(patches(lost.calls).map((c) => c.body.properties.dealstage), [S("restaffingBtReplaced"), S("firstThreeDays")]);
   } finally {
@@ -548,7 +596,7 @@ test("[stage walk] E2: a bad token stops the --live process before fetch; its ou
     // Preload: fetch never reaches the network; a call is reported on stderr.
     const preload = join(dir, "no-fetch.mjs");
     writeFileSync(preload, 'globalThis.fetch = () => { process.stderr.write("FETCH-CALLED\\n"); throw new TypeError("network refused in the test"); };\n');
-    const run = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, script, "--live", "--walk", "case", "--case", CASE_ID, "--wait", "0"],
+    const run = spawnSync(process.execPath, ["--import", pathToFileURL(preload).href, script, "--live", "--walk", "case", "--case", CASE_ID],
       { cwd: dir, env: { ...process.env, E2E_ROUNDS_DIR: dir }, encoding: "utf8" });
     const output = `${run.stdout}${run.stderr}`;
     assert.equal(run.status, 1, name);

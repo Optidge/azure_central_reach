@@ -7,8 +7,11 @@
 // 12/11 create trigger (Danny 12/11; Zeke "a": replaces Send to Credentialing): BCBA and BT/RBT enrol on
 // `send_to_onboarding` is any of [true] (enumeration; stored value "true", label Yes; BT/RBT also NA). 12/04 it was
 // `send_to_credentialing` = Yes, before that `entered_in_centralreach`. The Case still enrols on
-// `enter_in_central_reach` containing Yes. 12/11 Zeke: the integration code holds no employee trigger; it reads only
-// the centralreach_creates_only box this workflow ticks, so the trigger lives here and in HubSpot. Each branch carries
+// `enter_in_central_reach` containing Yes. ~~12/11 Zeke: the integration code holds no employee trigger; it reads only
+// the centralreach_creates_only box this workflow ticks, so the trigger lives here and in HubSpot.~~ 12/15 (Zeke Messages
+// 6, 7): the code no longer reads centralreach_creates_only; a create needs sandbox_test_field = true plus the record's
+// own trigger (src EMPLOYEE_CREATE_SIGNAL_PROPERTY / CASE_ENTRY_PROPERTY). The box this workflow ticks still feeds the
+// promote lists (creates = Yes AND ID known AND link known) that tick centralreach_updates_only. Each branch carries
 // the test segment (Case 1463, BCBA 1464, BT/RBT 1465), as the sandbox flows 1936103707 / 1936137336 / 1936103012
 // do since 12/04. Those three flows already exist, so the duplicate-name check stops a --write: this file is the
 // reference definition of them.

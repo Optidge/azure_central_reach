@@ -1,0 +1,1841 @@
+{
+  "entity": "bcba",
+  "builtAt": "2026-12-15T17:36:10Z",
+  "sources": {
+    "requirementsDoc": "1RP699j5inW4RRyMAVYIxfrvMQClTllQkjeyw8NJhSoE: BCBA Requirements t.3gj6iuph8o4i, Start here t.0, Open questions t.ijmtzmurm1km (read in full to 'End of requirements.', 2026-12-15)",
+    "changelogDoc": "1Heyq0Ec1_41duJF5qMbeoDJle45vlaudSEU4VyOzeNY: Change log t.ovahx3vm3pat (newest entry 12/14, D-2026-12-14-01)",
+    "workbook": "19z3vue0JSkE0QlBO34_83EirCok4q65i (an .xlsx on Drive; the Sheets connector refuses Office files, read through the Drive connector): sheets 'BCBA Dashboard Labels ' and 'BCBAs Metadata Flow'. gid 1933796190 could not be resolved: the .xlsx carries no gids.",
+    "existingMatrix": "docs/workstreams/architecture-update/sandbox-test-matrix.md (BCBA -> CR employee, Contact mirrors, decoys, rows added 2026-12-14 BCBA); uca-sandbox-matrix.html (BCBA row IDs)",
+    "runSheet": "docs/workstreams/architecture-update/E2E-RUN-SHEET-2026-11-25.md section 4 and Revision 8; scripts/sandbox/e2e-plan.mjs (SETS, buildValues, U1, CREDENTIALS)",
+    "code": "src/mappings/employees/employeeProperties.mjs, buildEmployeePayload.mjs; src/constants/hubspot.mjs, centralReach.mjs; src/lib/syncEligibility.mjs, config.mjs (working tree, 2026-12-15)",
+    "rounds": "Round 1 = webhook creates of brand-new BCBAs NY-W (round 13), CO-W (round 11), NJ-W (round 6) at E3.1, workday_id blank. Round 2 = U1 edits at E4.4 plus the later update legs named in each cell, on the same records."
+  },
+  "tables": [
+    {
+      "id": "bcba-fields",
+      "title": "BCBA field requirements",
+      "kind": "fields",
+      "rows": [
+        {
+          "id": "BF-01",
+          "reqIds": [
+            "BR2",
+            "B2"
+          ],
+          "requirement": "External System ID on create",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "hs_object_id",
+            "label": "Record ID"
+          },
+          "centralreach": {
+            "field": "ExternalSystemId",
+            "where": "employee core field (POST /contacts/employee)"
+          },
+          "rule": "Every create sends the HubSpot record ID; never changed by an update (CentralReach refuses a change, 400). workday_id is never sent here; HubSpot external_system_id is not read or written.",
+          "source": "BCBA tab · External System ID 12/04 (Q-070): 'send the HubSpot record ID to the external system ID on create'; 12/11 live test: permanent",
+          "round1": {
+            "NY": "ExternalSystemId = this BCBA's HubSpot record ID; HS last_sync_status success, last_sync_error blank",
+            "CO": "ExternalSystemId = this BCBA's HubSpot record ID; HS last_sync_status success, last_sync_error blank",
+            "NJ": "ExternalSystemId = this BCBA's HubSpot record ID; HS last_sync_status success, last_sync_error blank"
+          },
+          "round2": {
+            "NY": "Unchanged (still the record ID) after workday_id is filled and after every update",
+            "CO": "Unchanged (still the record ID) after workday_id is filled and after every update",
+            "NJ": "Unchanged (still the record ID) after workday_id is filled and after every update"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-02",
+          "reqIds": [
+            "B2",
+            "NY-WD",
+            "CO-WD",
+            "NJ-WD",
+            "U-25",
+            "WDF-B"
+          ],
+          "requirement": "Workday ID",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "workday_id",
+            "label": "Workday ID#"
+          },
+          "centralreach": {
+            "field": "Workday ID (148668)",
+            "where": "employee metadata"
+          },
+          "rule": "A filled workday_id is sent as it is, on create and every update; a blank sends nothing and never clears 148668; a value not 7 digits starting 1 or 2 is still sent with warning workday_id_unexpected_format. Never sent at create in tests (CentralReach first, Workday ID later).",
+          "source": "BCBA tab · External System ID 12/04 (D-2026-12-04-42): 'send the ... Workday ID ... into the CentralReach metadata field'",
+          "round1": {
+            "NY": "workday_id blank at create: 148668 not sent (empty); success",
+            "CO": "workday_id blank at create: 148668 not sent (empty); success",
+            "NJ": "workday_id blank at create: 148668 not sent (empty); success"
+          },
+          "round2": {
+            "NY": "E4.5 (NY-WD): workday_id -> 1774195 -> 148668 = 1774195, External System ID unchanged, success",
+            "CO": "E4.5 (CO-WD): workday_id -> 1391658 -> 148668 = 1391658; later U-25 blanks workday_id -> 148668 keeps 1391658",
+            "NJ": "E12.4 (NJ-WD): workday_id -> 1938204 -> 148668 = 1938204; WDF-B: 'AZT-123' sent with warning, then 1938204 restored"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-03",
+          "reqIds": [
+            "R2-25",
+            "SU-4",
+            "OFFLINE-10",
+            "LV-10"
+          ],
+          "requirement": "Employee ID write-back (CR -> HS)",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "employee_id",
+            "label": "Employee ID (from CR)"
+          },
+          "centralreach": {
+            "field": "contactId of the created employee",
+            "where": "read from the CentralReach create response"
+          },
+          "rule": "After every successful create the CentralReach ContactId is written to employee_id. On a later update it is written only when blank; a different value already there is never overwritten (warning, no values logged; unit only).",
+          "source": "BCBA tab · Employee ID and link 12/11: 'writes the CentralReach ContactId into the HubSpot property employee_id'",
+          "round1": {
+            "NY": "employee_id = the ContactId of the CentralReach employee whose External System ID is this record ID",
+            "CO": "employee_id = the ContactId of the CentralReach employee whose External System ID is this record ID",
+            "NJ": "employee_id = the ContactId of the CentralReach employee whose External System ID is this record ID"
+          },
+          "round2": {
+            "NY": "Unchanged (already filled; not rewritten)",
+            "CO": "Unchanged (already filled; not rewritten)",
+            "NJ": "Unchanged through U1. E12.3 (LV-10 a): the script clears employee_id and the link, then one mapped edit -> the employee is found by its record ID, no create POST, employee_id written back (it was blank), success (12/15: linked only in Cosmos, so the record gate alone lets it through in the sandbox; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-04",
+          "reqIds": [
+            "R2-25",
+            "SU-4",
+            "LV-10"
+          ],
+          "requirement": "CentralReach record link (CR -> HS)",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "central_reach_record_link",
+            "label": "CentralReach record link"
+          },
+          "centralreach": {
+            "field": "link to the CentralReach employee",
+            "where": "integration write-back to HubSpot"
+          },
+          "rule": "The integration fills the link after the create; it is on the integration's write list and must not be a workflow trigger.",
+          "source": "BCBA tab · Employee ID and link: 'The link property is on the integration's write list.'",
+          "round1": {
+            "NY": "central_reach_record_link filled after the create",
+            "CO": "central_reach_record_link filled after the create",
+            "NJ": "central_reach_record_link filled after the create"
+          },
+          "round2": {
+            "NY": "Unchanged",
+            "CO": "Unchanged",
+            "NJ": "Unchanged through U1. E12.3 (LV-10 a): link cleared by the script, then written back by the next run (12/15: linked only in Cosmos, so the record gate alone lets it through in the sandbox; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-05",
+          "reqIds": [
+            "B12"
+          ],
+          "requirement": "HubSpot Link to Record",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "hs_object_id",
+            "label": "Record ID (sent as the record URL)"
+          },
+          "centralreach": {
+            "field": "HubSpot Link to Record (138703)",
+            "where": "employee metadata"
+          },
+          "rule": "Holds the URL of the HubSpot BCBA record (portal + object type + record ID). Not sent when HUBSPOT_PORTAL_ID is missing (warning).",
+          "source": "BCBA tab · HubSpot record ID 11/16: 'stored in CR only inside the HubSpot Link to Record metadata field (138703)'",
+          "round1": {
+            "NY": "138703 = the BCBA record link",
+            "CO": "138703 = the BCBA record link",
+            "NJ": "138703 = the BCBA record link"
+          },
+          "round2": {
+            "NY": "Unchanged",
+            "CO": "Unchanged",
+            "NJ": "Unchanged"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-06",
+          "reqIds": [
+            "B3",
+            "NAME-B"
+          ],
+          "requirement": "Legal name: first name",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "first_name",
+            "label": "First Name"
+          },
+          "centralreach": {
+            "field": "FirstName",
+            "where": "employee core field"
+          },
+          "rule": "Read from the BCBA record (same value as the contact card). Required: a blank first name is never sent; a create or update with it blank ends error 'Missing required field: first_name' with no CentralReach call.",
+          "source": "BCBA tab · Legal Name and Gender 12/02: 'keep reading the BCBA record'; t.0 Employee · FirstName",
+          "round1": {
+            "NY": "FirstName = the set's test first name",
+            "CO": "FirstName = the set's test first name",
+            "NJ": "FirstName = the set's test first name"
+          },
+          "round2": {
+            "NY": "U1 (E4.4): first_name + ' U1' -> FirstName updated",
+            "CO": "U1 (E4.4): first_name + ' U1' -> FirstName updated",
+            "NJ": "U1 (E4.4): first_name + ' U1' -> FirstName updated; NAME-B (E11.1): first_name blank -> error 'Missing required field: first_name', no CentralReach call, then restored"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-07",
+          "reqIds": [
+            "B3"
+          ],
+          "requirement": "Legal name: last name",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "last_name",
+            "label": "Last Name"
+          },
+          "centralreach": {
+            "field": "LastName",
+            "where": "employee core field"
+          },
+          "rule": "Read from the BCBA record. Required: blank ends error 'Missing required field: last_name', no CentralReach call.",
+          "source": "BCBA tab · Legal Name and Gender: 'first_name + last_name'; t.0 Employee · LastName",
+          "round1": {
+            "NY": "LastName = the set's test last name",
+            "CO": "LastName = the set's test last name",
+            "NJ": "LastName = the set's test last name"
+          },
+          "round2": {
+            "NY": "U1 (E4.4): last_name + ' U1' -> LastName updated",
+            "CO": "U1 (E4.4): last_name + ' U1' -> LastName updated",
+            "NJ": "U1 (E4.4): last_name + ' U1' -> LastName updated"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-08",
+          "reqIds": [
+            "B6",
+            "Q8-OPT",
+            "OFFLINE-17",
+            "Q8-PAIR"
+          ],
+          "requirement": "Gender",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "gender_new",
+            "label": "Gender"
+          },
+          "centralreach": {
+            "field": "Gender",
+            "where": "employee core field"
+          },
+          "rule": "gender_new, Male or Female (m / f accepted). The archived gender property is never read. An unreadable value is skipped (create still made; update keeps CentralReach's value) with a 'not sent (unreadable value)' note.",
+          "source": "BCBA tab · Legal Name and Gender: 'gender_new uses Male/Female. Exclude archived gender.'",
+          "round1": {
+            "NY": "Male",
+            "CO": "Female",
+            "NJ": "Male"
+          },
+          "round2": {
+            "NY": "U1: Female",
+            "CO": "U1: Male",
+            "NJ": "U1: Female (the first gender_new option that is not Male; the sandbox option list is Male, Female). E11.3 (BCBA-098, Q8-PAIR): an unreadable gender_new value (the G0-18 value) is skipped, CentralReach keeps Female, last_sync_error names gender_new; restored at E12"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-09",
+          "reqIds": [
+            "B5",
+            "U2-4",
+            "DOB-B",
+            "DOB-U-B",
+            "Q8-PAIR",
+            "OFFLINE-20",
+            "BR16"
+          ],
+          "requirement": "Date of birth",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "date_of_birth",
+            "label": "Date of birth (text)"
+          },
+          "centralreach": {
+            "field": "DateOfBirth",
+            "where": "employee core field"
+          },
+          "rule": "Text converted to a date. Required on create: blank or unreadable ends error before the create (no placeholder). On an update a blank sends back the date CentralReach holds; if that CentralReach read has no date the run ends error with no update (unit only, OFFLINE-20). An unreadable date on an update is skipped with a note. dob is a decoy, never read.",
+          "source": "t.0 Employee · DateOfBirth 12/04 (D-2026-12-04-21): 'sends the real date_of_birth ... with no placeholder'",
+          "round1": {
+            "NY": "1/15/1990 -> 1990-01-15",
+            "CO": "Feb 16, 1991 -> 1991-02-16",
+            "NJ": "3/5/1992 -> 1992-03-05"
+          },
+          "round2": {
+            "NY": "U1 (U2-4): blank -> CentralReach keeps 1990-01-15 (date sent back)",
+            "CO": "U1: Feb 17, 1991 -> 1991-02-17. E11.3 (BCBA-110, Q8-PAIR): '02/30/1990' is skipped, CentralReach keeps 1991-02-17, last_sync_error names date_of_birth, the paired medicaid_id__co edit lands; restored at E12",
+            "NJ": "U1: 3/6/1992 -> 1992-03-06"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-10",
+          "reqIds": [
+            "B4",
+            "INA-B0",
+            "B4-DIFF",
+            "U2-3",
+            "Q8-4b-U"
+          ],
+          "requirement": "Primary email (work email)",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "ucaba_email_address",
+            "label": "UCABA Email Address (fallback on a create or while a placeholder: email, label Email)"
+          },
+          "centralreach": {
+            "field": "PrimaryEmail",
+            "where": "employee core field"
+          },
+          "rule": "Create from a valid ucaba_email_address (trimmed, lower-cased); with none, from email and the BCBA is then set Inactive (see BK-03). Once Active, only ucaba_email_address is read; a blank never clears the CentralReach email; a malformed one is skipped with a note.",
+          "source": "BCBA tab · Primary Email 12/14: 'created ... from ucaba_email_address when it holds a valid email; otherwise from email'",
+          "round1": {
+            "NY": "ucaba_email_address = email = the set's test work address -> PrimaryEmail = that address; created Active",
+            "CO": "ucaba_email_address = email = the set's test work address -> PrimaryEmail = that address; created Active",
+            "NJ": "ucaba_email_address = email = the set's test work address -> PrimaryEmail = that address; created Active"
+          },
+          "round2": {
+            "NY": "U1 (E4.4): ucaba_email_address -> the set's '_u1' test address -> PrimaryEmail = U1 value (first live changed-email test, O-11); email left alone and never sent (B4-DIFF); E11.3 (BCBA-102, Q8-4b-U): a malformed ucaba_email_address is skipped, PrimaryEmail unchanged, then restored; E13.1 b (U2-3): ucaba_email_address blank + one Medicaid ID edit -> update sent, PrimaryEmail unchanged, email not sent; an email-only edit sends nothing; both put back",
+            "CO": "U1 (E4.4): ucaba_email_address -> the set's '_u1' test address -> PrimaryEmail = U1 value (first live changed-email test, O-11); email left alone and never sent (B4-DIFF)",
+            "NJ": "U1 (E4.4): ucaba_email_address -> the set's '_u1' test address -> PrimaryEmail = U1 value (first live changed-email test, O-11); email left alone and never sent (B4-DIFF)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-11",
+          "reqIds": [
+            "B9",
+            "U2-7a",
+            "UNF-B"
+          ],
+          "requirement": "Personal email",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "personal_email",
+            "label": "Personal Email (backup only, never emailed)"
+          },
+          "centralreach": {
+            "field": "Personal Email (138069)",
+            "where": "employee metadata"
+          },
+          "rule": "Read from the BCBA record's own personal_email, not the Contact. A blank never clears 138069; an unreadable value is skipped with a note and CentralReach keeps its value.",
+          "source": "BCBA tab · Personal Email 11/26: 'a blank personal_email ... is not cleared if CentralReach holds a value'",
+          "round1": {
+            "NY": "138069 = the set's test personal address",
+            "CO": "138069 = the set's test personal address",
+            "NJ": "138069 = the set's test personal address"
+          },
+          "round2": {
+            "NY": "U1: '_u1' address -> 138069 updated; later U2-7a: blank -> 138069 unchanged",
+            "CO": "U1: '_u1' address -> 138069 updated; later UNF-B: a personal_email-only edit reaches 138069 (source recorded)",
+            "NJ": "U1: '_u1' address -> 138069 updated"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-12",
+          "reqIds": [
+            "B7",
+            "MAN-B7",
+            "U-27",
+            "MIR-1"
+          ],
+          "requirement": "Mailing address line 1",
+          "hubspot": {
+            "object": "BCBA (read-only mirror of the linked Contact)",
+            "internalName": "address",
+            "label": "Street Address (Home); filled by HubSpot from the Contact property address (Street Address), which is where a test sets it"
+          },
+          "centralreach": {
+            "field": "AddressLine1",
+            "where": "employee core field"
+          },
+          "rule": "Read from the BCBA's read-only Contact mirror; the value is set on the Contact. A Contact-synced change starts the BCBA update workflow: the six mirror properties are triggers of sandbox flow 1929929369 (flow definition read 2026-12-15); whether the webhook arrives after a Contact edit is recorded at MAN-B7.",
+          "source": "BCBA tab · Mailing Address and Phone: 'Read the Contact-synced properties.'; Production workflows 12/02 (Q-016)",
+          "round1": {
+            "NY": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "CO": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "NJ": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)"
+          },
+          "round2": {
+            "NY": "MAN-B7 leg 1: '1304 Azure BCBA St' -> AddressLine1; leg 2 (U-27): + ' U1'",
+            "CO": "MAN-B7 leg 1: '1104 Azure BCBA St'; MIR-1: + ' U1'",
+            "NJ": "MAN-B7 leg 1: '604 Azure BCBA St'"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-13",
+          "reqIds": [
+            "B7",
+            "MAN-B7",
+            "U2-7b"
+          ],
+          "requirement": "Mailing address line 2",
+          "hubspot": {
+            "object": "BCBA (read-only mirror of the linked Contact)",
+            "internalName": "apartment__home",
+            "label": "Apartment # (Home); filled by HubSpot from the Contact property apartment (Apartment #), which is where a test sets it"
+          },
+          "centralreach": {
+            "field": "AddressLine2",
+            "where": "employee core field"
+          },
+          "rule": "Read from the BCBA mirror apartment__home. A cleared value clears the CentralReach line (employee field).",
+          "source": "BCBA tab · Mailing Address and Phone: 'address, apartment__home, city_home, state_home, postal_code_home, employee_phone'",
+          "round1": {
+            "NY": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "CO": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "NJ": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)"
+          },
+          "round2": {
+            "NY": "MAN-B7 leg 1: 'Apt 13B'; leg 4 (U2-7b, after E13.1): cleared -> AddressLine2 blank",
+            "CO": "MAN-B7 leg 1: 'Apt 11B'",
+            "NJ": "MAN-B7 leg 1: 'Apt 6B'"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-14",
+          "reqIds": [
+            "B7",
+            "MAN-B7"
+          ],
+          "requirement": "Mailing city",
+          "hubspot": {
+            "object": "BCBA (read-only mirror of the linked Contact)",
+            "internalName": "city_home",
+            "label": "City (Home); filled by HubSpot from the Contact property city (City), which is where a test sets it"
+          },
+          "centralreach": {
+            "field": "City",
+            "where": "employee core field"
+          },
+          "rule": "Read from the BCBA mirror city_home.",
+          "source": "BCBA tab · Mailing Address and Phone: 'Read the Contact-synced properties.'",
+          "round1": {
+            "NY": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "CO": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "NJ": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)"
+          },
+          "round2": {
+            "NY": "MAN-B7 leg 1: New York",
+            "CO": "MAN-B7 leg 1: Denver",
+            "NJ": "MAN-B7 leg 1: Newark"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-15",
+          "reqIds": [
+            "B7",
+            "MAN-B7"
+          ],
+          "requirement": "Mailing state",
+          "hubspot": {
+            "object": "BCBA (read-only mirror of the linked Contact)",
+            "internalName": "state_home",
+            "label": "State (Home); filled by HubSpot from the Contact property state_dropdown (State), which is where a test sets it"
+          },
+          "centralreach": {
+            "field": "StateProvince",
+            "where": "employee core field"
+          },
+          "rule": "state_home holds the full state name; sent as the 2-letter code. An unconvertible value is skipped (update keeps CentralReach's value) with a note.",
+          "source": "BCBA tab · Mailing Address and Phone (read 12/02): 'state_home ... as the 2-letter code'",
+          "round1": {
+            "NY": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "CO": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "NJ": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)"
+          },
+          "round2": {
+            "NY": "MAN-B7 leg 1: New York -> NY",
+            "CO": "MAN-B7 leg 1: Colorado -> CO",
+            "NJ": "MAN-B7 leg 1: New Jersey -> NJ"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-16",
+          "reqIds": [
+            "B7",
+            "MAN-B7"
+          ],
+          "requirement": "Mailing ZIP",
+          "hubspot": {
+            "object": "BCBA (read-only mirror of the linked Contact)",
+            "internalName": "postal_code_home",
+            "label": "Postal Code (Home); filled by HubSpot from the Contact property zip (Postal Code), which is where a test sets it"
+          },
+          "centralreach": {
+            "field": "ZipPostalCode",
+            "where": "employee core field"
+          },
+          "rule": "Read from the BCBA mirror postal_code_home; leading zero kept.",
+          "source": "BCBA tab · Mailing Address and Phone: 'Read the Contact-synced properties.'",
+          "round1": {
+            "NY": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "CO": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "NJ": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)"
+          },
+          "round2": {
+            "NY": "MAN-B7 leg 1: 10003",
+            "CO": "MAN-B7 leg 1: 80203",
+            "NJ": "MAN-B7 leg 1: 07103 (zero kept)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-17",
+          "reqIds": [
+            "B7",
+            "MAN-B7",
+            "X07b-2"
+          ],
+          "requirement": "Cell phone",
+          "hubspot": {
+            "object": "BCBA (read-only mirror of the linked Contact)",
+            "internalName": "employee_phone",
+            "label": "Employee Phone Number; filled by HubSpot from the Contact property phone (Phone Number), which is where a test sets it"
+          },
+          "centralreach": {
+            "field": "PhoneCell",
+            "where": "employee core field"
+          },
+          "rule": "Sent as the 10 digits whatever the input form (extensions and +1 / 001 dropped). An unconvertible value is skipped with a note.",
+          "source": "BCBA tab · Mailing Address and Phone (read 12/02): 'employee_phone is sent as 10 digits'",
+          "round1": {
+            "NY": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "CO": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
+            "NJ": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)"
+          },
+          "round2": {
+            "NY": "MAN-B7 leg 1: '+1 212.555.1304' -> 2125551304; leg 3 (X07b-2): '(212) 555-0144' -> 2125550144",
+            "CO": "MAN-B7 leg 1: '303-555-1104 ext 7' -> 3035551104",
+            "NJ": "MAN-B7 leg 1: '(973) 555-0604' -> 9735550604"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-18",
+          "reqIds": [
+            "B8",
+            "OFFLINE-18"
+          ],
+          "requirement": "Medicaid ID # NY",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "medicaid_id__ny",
+            "label": "Medicaid ID -NY"
+          },
+          "centralreach": {
+            "field": "Medicaid ID # NY (126216)",
+            "where": "employee metadata"
+          },
+          "rule": "Sent as it is. A blank clears the field only if the integration wrote the value; a value typed in CentralReach is kept.",
+          "source": "BCBA tab · Medicaid ID # NY / NJ / CO 11/26: 'clear only a value the integration wrote'",
+          "round1": {
+            "NY": "AZTNY0013",
+            "CO": "AZTNY0011",
+            "NJ": "AZTNY006"
+          },
+          "round2": {
+            "NY": "U1: 'AZTNY0013 U1'",
+            "CO": "U1: 'AZTNY0011 U1'",
+            "NJ": "U1: 'AZTNY006 U1'"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-19",
+          "reqIds": [
+            "B8",
+            "Q8-PAIR"
+          ],
+          "requirement": "Medicaid ID # NJ",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "medicaid_id__nj",
+            "label": "Medicaid ID -NJ"
+          },
+          "centralreach": {
+            "field": "Medicaid ID # NJ (138112)",
+            "where": "employee metadata"
+          },
+          "rule": "As BF-18.",
+          "source": "BCBA tab · Medicaid ID # NY / NJ / CO: 'Map each Medicaid ID to its corresponding state field.'",
+          "round1": {
+            "NY": "AZTNJ0013",
+            "CO": "AZTNJ0011",
+            "NJ": "AZTNJ006"
+          },
+          "round2": {
+            "NY": "U1: 'AZTNJ0013 U1'",
+            "CO": "U1: 'AZTNJ0011 U1'",
+            "NJ": "U1: 'AZTNJ006 U1'; later E11.1 paired good edit (Q8-PAIR) reaches CR"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-20",
+          "reqIds": [
+            "B8",
+            "LOOP-B"
+          ],
+          "requirement": "Medicaid ID # CO",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "medicaid_id__co",
+            "label": "Medicaid ID -CO"
+          },
+          "centralreach": {
+            "field": "Medicaid ID # CO (138113)",
+            "where": "employee metadata"
+          },
+          "rule": "As BF-18.",
+          "source": "BCBA tab · Medicaid ID # NY / NJ / CO: 'Map each Medicaid ID to its corresponding state field.'",
+          "round1": {
+            "NY": "AZTCO0013",
+            "CO": "AZTCO0011",
+            "NJ": "AZTCO006"
+          },
+          "round2": {
+            "NY": "U1: 'AZTCO0013 U1'; later LOOP-B (E5.6): 'AZTCO0013 LOOP' written once, no loop",
+            "CO": "U1: 'AZTCO0011 U1'",
+            "NJ": "U1: 'AZTCO006 U1'"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-21",
+          "reqIds": [
+            "B11",
+            "B11-1",
+            "B11-4",
+            "B11-3",
+            "B11 deactivated owner"
+          ],
+          "requirement": "Care Coordinator",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "hubspot_owner_id",
+            "label": "BCBA Owner (resolved through GET /crm/v3/owners/{id})"
+          },
+          "centralreach": {
+            "field": "Care Coordinator (140495)",
+            "where": "employee metadata"
+          },
+          "rule": "The owner's first name, last name and email, one per line, blank part skipped. Owner removed -> cleared. Deactivated owner still on the record -> still sent (second read with archived=true). Owner not returned by either read -> left out, warning, not cleared. The workflow-set coordinator properties are not read.",
+          "source": "BCBA tab · Salaried and Care Coordinator 12/04 (D-2026-12-04-40): 'the Care Coordinator (140495) mirrors hubspot_owner_id'",
+          "round1": {
+            "NY": "Owner 161391908 at create -> 140495 = that owner's three lines (B11-1)",
+            "CO": "Owner 161391908 at create -> 140495 = that owner's three lines (B11-1)",
+            "NJ": "Owner 161391908 at create -> 140495 = that owner's three lines (B11-1)"
+          },
+          "round2": {
+            "NY": "U1 (B11-4): owner -> 167266469 -> its three lines; E7.5: owner 53599323 (deactivated) -> still sent, then test owner restored",
+            "CO": "Unchanged (owner 161391908)",
+            "NJ": "Unchanged at U1; E7.1 a (B11-3): owner removed -> 140495 cleared"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-22",
+          "reqIds": [
+            "B1"
+          ],
+          "requirement": "Contact form",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "(none: set by the integration)",
+            "label": "n/a"
+          },
+          "centralreach": {
+            "field": "ContactForm",
+            "where": "employee core field, create only"
+          },
+          "rule": "Every BCBA is created with the form 'Admin'; set on the create only, never by an update.",
+          "source": "t.0 Employee · ContactForm: 'BCBA: Admin.'",
+          "round1": {
+            "NY": "Admin (one Zeke CentralReach screen look on NY-W at E7.6; no API read returns the form)",
+            "CO": "Not read (no API read; unit centralReachEmployeeContactForm.test.mjs)",
+            "NJ": "Not read (no API read; unit centralReachEmployeeContactForm.test.mjs)"
+          },
+          "round2": {
+            "NY": "E7.6 screen look: still Admin (no update changed it)",
+            "CO": "Not read",
+            "NJ": "Not read"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BF-23",
+          "reqIds": [
+            "R2-25",
+            "BR13"
+          ],
+          "requirement": "Integration write-back properties (integration -> HS)",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "updated_by_integration, integration_last_write, last_sync_at, last_sync_status, last_sync_error, last_sync_hash",
+            "label": "Integration write-back properties"
+          },
+          "centralreach": {
+            "field": "(none: HubSpot-side only)",
+            "where": "HubSpot write-back"
+          },
+          "rule": "Only the documented write-back properties (plus employee_id and the link) are written; they are never workflow triggers.",
+          "source": "BCBA tab · Integration writebacks: 'Keep CR ID writebacks out of workflow triggers.'",
+          "round1": {
+            "NY": "All six filled; last_sync_status success, last_sync_error blank; no other HubSpot property written",
+            "CO": "All six filled; last_sync_status success, last_sync_error blank; no other HubSpot property written",
+            "NJ": "All six filled; last_sync_status success, last_sync_error blank; no other HubSpot property written"
+          },
+          "round2": {
+            "NY": "Refreshed on each writing run; success; nothing else written",
+            "CO": "Refreshed on each writing run; success; nothing else written",
+            "NJ": "Refreshed on each writing run; success; nothing else written"
+          },
+          "unitOnly": false
+        }
+      ]
+    },
+    {
+      "id": "bcba-labels",
+      "title": "BCBA dashboard labels",
+      "kind": "labels",
+      "rows": [
+        {
+          "id": "BL-01",
+          "reqIds": [
+            "BL8"
+          ],
+          "requirement": "All Employees (base label)",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "(none)",
+            "label": "every BCBA"
+          },
+          "centralreach": {
+            "field": "All Employees",
+            "where": "employee label 1052618"
+          },
+          "rule": "Always sent. Sara's column E says the parent 'does not need to flow'; Zeke 12/09 kept it as built (D-2026-12-09-16).",
+          "source": "Workbook BCBA Dashboard Labels A2/E2; t.0 Entity requirements 12/09: 'base labels ... always sent'",
+          "round1": {
+            "NY": "Held",
+            "CO": "Held",
+            "NJ": "Held"
+          },
+          "round2": {
+            "NY": "Held",
+            "CO": "Held",
+            "NJ": "Held"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-02",
+          "reqIds": [
+            "BL8"
+          ],
+          "requirement": "Clinical (base label)",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "(none)",
+            "label": "every BCBA"
+          },
+          "centralreach": {
+            "field": "Clinical",
+            "where": "employee label 1052643"
+          },
+          "rule": "Always sent. No workbook row; kept by Zeke 12/09 (D-2026-12-09-16) although the workbook has no Clinical row.",
+          "source": "t.0 Entity requirements 12/09: 'kept as recorded ... although the workbook ... has no Clinical row'",
+          "round1": {
+            "NY": "Held",
+            "CO": "Held",
+            "NJ": "Held"
+          },
+          "round2": {
+            "NY": "Held",
+            "CO": "Held",
+            "NJ": "Held"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-03",
+          "reqIds": [
+            "BL1"
+          ],
+          "requirement": "BCBA header label",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "(none)",
+            "label": "every BCBA"
+          },
+          "centralreach": {
+            "field": "BCBA",
+            "where": "employee label 1130668"
+          },
+          "rule": "Every BCBA gets the header. Sara E8: one overall label so all BCBAs can be sorted. A BCBA never holds the BT/RBT header 1131825.",
+          "source": "Workbook BCBA Dashboard Labels A8/E8: 'All BCBA need one overall lable so we can sort'",
+          "round1": {
+            "NY": "Held; 1131825 absent",
+            "CO": "Held; 1131825 absent",
+            "NJ": "Held; 1131825 absent"
+          },
+          "round2": {
+            "NY": "Held; 1131825 absent",
+            "CO": "Held; 1131825 absent",
+            "NJ": "Held; 1131825 absent"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-04",
+          "reqIds": [
+            "BL2"
+          ],
+          "requirement": "CO Employee",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "location",
+            "label": "Work State(s) contains Colorado"
+          },
+          "centralreach": {
+            "field": "CO Employee",
+            "where": "employee label 1107687"
+          },
+          "rule": "One state label per Work State; a BCBA can hold several (Sara E3). Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A3/E3: 'BCBA can have multiple work states'",
+          "round1": {
+            "NY": "Not held (New York)",
+            "CO": "Added (Colorado;New York)",
+            "NJ": "Not held (New Jersey)"
+          },
+          "round2": {
+            "NY": "Added (U1 Colorado;New York)",
+            "CO": "Removed (U1 New Jersey)",
+            "NJ": "Not held (U1 New York)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-05",
+          "reqIds": [
+            "BL2"
+          ],
+          "requirement": "NY Employee",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "location",
+            "label": "Work State(s) contains New York"
+          },
+          "centralreach": {
+            "field": "NY Employee",
+            "where": "employee label 1132655"
+          },
+          "rule": "As BL-04.",
+          "source": "Workbook BCBA Dashboard Labels A4; BCBA tab section 8 row 1",
+          "round1": {
+            "NY": "Added",
+            "CO": "Added",
+            "NJ": "Not held"
+          },
+          "round2": {
+            "NY": "Kept",
+            "CO": "Removed",
+            "NJ": "Added"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-06",
+          "reqIds": [
+            "BL2"
+          ],
+          "requirement": "NJ Employee",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "location",
+            "label": "Work State(s) contains New Jersey"
+          },
+          "centralreach": {
+            "field": "NJ Employee",
+            "where": "employee label 1107686"
+          },
+          "rule": "As BL-04.",
+          "source": "Workbook BCBA Dashboard Labels A5; BCBA tab section 8 row 1",
+          "round1": {
+            "NY": "Not held",
+            "CO": "Not held",
+            "NJ": "Added"
+          },
+          "round2": {
+            "NY": "Not held",
+            "CO": "Added",
+            "NJ": "Removed"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-07",
+          "reqIds": [
+            "BL4",
+            "U-22"
+          ],
+          "requirement": "BCBA Colorado",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "assign_states",
+            "label": "contains Assign CO"
+          },
+          "centralreach": {
+            "field": "BCBA Colorado",
+            "where": "employee label 1124246"
+          },
+          "rule": "Credential sub-header (Sara E9). Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A9/D9: 'Assign CO'",
+          "round1": {
+            "NY": "Not held (Assign NY;Assign NJ)",
+            "CO": "Added (Assign CO)",
+            "NJ": "Added (Assign CO;Assign NJ)"
+          },
+          "round2": {
+            "NY": "Added (U1 Assign CO)",
+            "CO": "Kept (U1 Assign CO;Assign NJ)",
+            "NJ": "Removed (U1 Assign NY;Assign NJ)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-08",
+          "reqIds": [
+            "BL4",
+            "U-22"
+          ],
+          "requirement": "BCBA LBA NJ",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "assign_states",
+            "label": "contains Assign NJ"
+          },
+          "centralreach": {
+            "field": "BCBA LBA NJ",
+            "where": "employee label 1124245"
+          },
+          "rule": "Credential sub-header. Assign NY has no label. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A10/D10: 'ASsign NJ'",
+          "round1": {
+            "NY": "Added",
+            "CO": "Not held",
+            "NJ": "Added"
+          },
+          "round2": {
+            "NY": "Removed",
+            "CO": "Added",
+            "NJ": "Kept"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-09",
+          "reqIds": [
+            "BL4",
+            "X06-1",
+            "CO-5",
+            "CO-7",
+            "CO-21",
+            "LV-05"
+          ],
+          "requirement": "BCBA LBA NY",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "lba_licensure__ny",
+            "label": "= Yes"
+          },
+          "centralreach": {
+            "field": "BCBA LBA NY",
+            "where": "employee label 1052629"
+          },
+          "rule": "Licence Yes only. The sandbox options are Yes, In Process, No, Grad Permit: In Process and No get no label ('Will Apply' in the Doc is stored as No). Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A11/D11: 'LBA Licensure - NY Yes'",
+          "round1": {
+            "NY": "Added (Yes)",
+            "CO": "Not held (Grad Permit)",
+            "NJ": "Not held (No)"
+          },
+          "round2": {
+            "NY": "Removed (U1 Grad Permit)",
+            "CO": "Not held at U1 (No). Later: E7.1 a (CO-5) Grad Permit -> still not held; E7.1 b (CO-7, CO-21) Yes -> Added; E12 (X06-1) Grad Permit -> Removed, then Yes -> Added",
+            "NJ": "Added (U1 Yes). Later E7.1 b (LV-05, on Zeke's yes at the step): Grad Permit -> Removed, then Yes -> Added"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-10",
+          "reqIds": [
+            "BL4",
+            "X06-1",
+            "R2-21",
+            "CO-5",
+            "CO-7",
+            "CO-21",
+            "LV-05"
+          ],
+          "requirement": "GRAD Student- LBA NY",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "lba_licensure__ny",
+            "label": "= Grad Permit"
+          },
+          "centralreach": {
+            "field": "GRAD Student- LBA NY",
+            "where": "employee label 1092164"
+          },
+          "rule": "Licence Grad Permit. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A12/D12: 'LBA Licensure - NY Grad Permit'",
+          "round1": {
+            "NY": "Not held",
+            "CO": "Added",
+            "NJ": "Not held"
+          },
+          "round2": {
+            "NY": "Added",
+            "CO": "Removed at U1 (No). Later: E7.1 a (CO-5) Grad Permit -> Added; E7.1 b (CO-7, CO-21) Yes -> Removed; E12 (X06-1) Grad Permit -> Added, then Yes -> Removed",
+            "NJ": "Not held at U1 (Yes). Later E7.1 b (LV-05, on Zeke's yes at the step): Grad Permit -> Added, then Yes -> Removed"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-11",
+          "reqIds": [
+            "BL6",
+            "BL6-U4",
+            "CRED-RM-CO",
+            "BL6-U2"
+          ],
+          "requirement": "Aetna",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "ny_insurance_labels",
+            "label": "contains Aetna-NY (workflow-maintained from NY AETNA status Credentialed)"
+          },
+          "centralreach": {
+            "field": "Aetna",
+            "where": "employee label 1107649"
+          },
+          "rule": "From the NY credential only (Zeke 12/09, workbook column D in order). Aetna-CO and NJ Aetna / Aetna-NJ send nothing and a held label is removed. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A16/D16: 'NY AETNA Status Credentialed'; BCBA tab 12/09 (D-2026-12-09-15)",
+          "round1": {
+            "NY": "Not held",
+            "CO": "Added (Aetna-NY)",
+            "NJ": "Not held"
+          },
+          "round2": {
+            "NY": "Not held at U1; BL6-U4 (E4.4): Aetna-NY added by the payor flow -> Added",
+            "CO": "Kept at U1; CRED-RM-CO (E4.4): Aetna-NY removed -> Removed",
+            "NJ": "Not held; BL6-U2 (E4.4): Aetna-NJ and Aetna-CO added -> still not held"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-12",
+          "reqIds": [
+            "BL6",
+            "CRED-RM-NY",
+            "BL6-U2"
+          ],
+          "requirement": "Cigna",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "ny_insurance_labels",
+            "label": "contains Cigna-NY (from NY CIGNA status Credentialed)"
+          },
+          "centralreach": {
+            "field": "Cigna",
+            "where": "employee label 1107650"
+          },
+          "rule": "From the NY credential only; Cigna-CO and NJ Cigna / Cigna-NJ send nothing. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A17/D17: 'NY CIGNA Status Credentialed'",
+          "round1": {
+            "NY": "Added (Cigna-NY)",
+            "CO": "Not held (Cigna-CO sends nothing)",
+            "NJ": "Not held"
+          },
+          "round2": {
+            "NY": "Kept at U1 (Cigna-NY stays); CRED-RM-NY (E4.4): Cigna-NY removed -> Removed",
+            "CO": "Not held (CRED-RM-CO sets Cigna-CO: still none)",
+            "NJ": "Not held (BL6-U2 Cigna-NJ, Cigna-CO: still none)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-13",
+          "reqIds": [
+            "BL6",
+            "BL6-U3"
+          ],
+          "requirement": "Carelon",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "ny_insurance_labels",
+            "label": "contains Carelon-NY (from NY CARELON status Credentialed)"
+          },
+          "centralreach": {
+            "field": "Carelon",
+            "where": "employee label 1132654"
+          },
+          "rule": "From the NY credential only; Carelon-CO sends nothing. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A18/D18: 'NY CARELON Status Credentialed'",
+          "round1": {
+            "NY": "Added (Carelon-NY)",
+            "CO": "Not held (Carelon-CO sends nothing)",
+            "NJ": "Not held"
+          },
+          "round2": {
+            "NY": "Removed (U1: Carelon-NY leaves, BL6-U3)",
+            "CO": "Not held (U1 removes Carelon-CO: no change)",
+            "NJ": "Not held (BL6-U2 Carelon-CO: none)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-14",
+          "reqIds": [
+            "BL6",
+            "CRED-RM-CO"
+          ],
+          "requirement": "CO Medicaid",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "co_insurance_labels",
+            "label": "contains MCD-CO (from CO Medicaid status Credentialed)"
+          },
+          "centralreach": {
+            "field": "CO Medicaid",
+            "where": "employee label 1107651"
+          },
+          "rule": "Sent from MCD-CO; sent even when Billing Hold (its CentralReach parent) is not. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A19/D19: 'CO Medicaid Status Credentialed'",
+          "round1": {
+            "NY": "Not held",
+            "CO": "Added (MCD-CO)",
+            "NJ": "Not held"
+          },
+          "round2": {
+            "NY": "Not held",
+            "CO": "Kept at U1; CRED-RM-CO (MCD-CO leaves) -> Removed",
+            "NJ": "Not held"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-15",
+          "reqIds": [
+            "BL5",
+            "U-46"
+          ],
+          "requirement": "NY Medicaid",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "ny_insurance_labels",
+            "label": "contains MCD FFS-NY (from NY Medicaid status, stored Credentialing)"
+          },
+          "centralreach": {
+            "field": "NY Medicaid",
+            "where": "employee label 1107647"
+          },
+          "rule": "Sent from MCD FFS-NY. If the status is read directly, 'Credentialed' is stored as Credentialing. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A20/D20: 'NY Medicaid Status Credentialed'",
+          "round1": {
+            "NY": "Added (MCD FFS-NY)",
+            "CO": "Not held",
+            "NJ": "Not held"
+          },
+          "round2": {
+            "NY": "Removed (U1: MCD FFS-NY leaves, U-46)",
+            "CO": "Not held",
+            "NJ": "Not held"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-16",
+          "reqIds": [
+            "BL7",
+            "WD-3"
+          ],
+          "requirement": "Billing Hold Medicaid affiliation",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "cr_billing_hold_label",
+            "label": "= Yes"
+          },
+          "centralreach": {
+            "field": "Billing Hold Medicaid affiliation",
+            "where": "employee label 1103437"
+          },
+          "rule": "Added on Yes, removed when it returns to No (label POST replaces the set, so removal is by leaving it out). Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBA Dashboard Labels A21/D21: 'CR billing hold label- Yes'; BCBA tab · Label · Billing Hold",
+          "round1": {
+            "NY": "Added (Yes)",
+            "CO": "Not held (No)",
+            "NJ": "Not held (No)"
+          },
+          "round2": {
+            "NY": "Removed (U1 No); E7.1 a (WD-3): No -> Yes -> Added back, every other label unchanged",
+            "CO": "Added (U1 Yes)",
+            "NJ": "Added (U1 Yes)"
+          },
+          "unitOnly": false
+        },
+        {
+          "id": "BL-17",
+          "reqIds": [
+            "B10"
+          ],
+          "requirement": "Salaried",
+          "hubspot": {
+            "object": "BCBA",
+            "internalName": "work_status",
+            "label": "Hourly or Salary? = Salaried"
+          },
+          "centralreach": {
+            "field": "Salaried",
+            "where": "employee label 1132653"
+          },
+          "rule": "Sara E16: if Salary is selected the label Salaried is added. Managed: added while the source says so, removed when it no longer does; labels the integration does not map are kept.",
+          "source": "Workbook BCBAs Metadata Flow A16/E16: 'label Salaried should be added to CR'",
+          "round1": {
+            "NY": "Added (Salaried)",
+            "CO": "Not held (Hourly)",
+            "NJ": "Added (Salaried)"
+          },
+          "round2": {
+            "NY": "Removed (U1 Hourly)",
+            "CO": "Added (U1 Salaried)",
+            "NJ": "Removed (U1 first option not Salaried, logged at push)"
+          },
+          "unitOnly": false
+        }
+      ]
+    },
+    {
+      "id": "bcba-checks",
+      "title": "BCBA behaviour checks",
+      "kind": "checks",
+      "rows": [
+        {
+          "id": "BK-01",
+          "reqIds": [
+            "BR1",
+            "R1-2",
+            "INA-B0",
+            "FLOW-B"
+          ],
+          "requirement": "Create on Send to Onboarding: an unlinked BCBA is created only when send_to_onboarding = true (label Yes) and the record gate sandbox_test_field = true (BCBA tab Trigger 12/11; code 12/15). send_to_credentialing and entered_in_centralreach no longer create.",
+          "howTested": "NY-W, CO-W, NJ-W BCBAs created with sandbox_test_field = true, then send_to_onboarding = true and send_to_credentialing = Yes set last, on the record's create day (US/Eastern), E3.1, poller off. Both are still needed in the sandbox (flows read 2026-12-15): create flow 1928012921 enrols on send_to_onboarding = true but its one branch sends the webhook only when send_to_credentialing = Yes; flow 1936137336 ticks the creates box only when send_to_credentialing = Yes on the create day; the promote flow 1935383679 needs that box to tick centralreach_updates_only (BK-14).",
+          "expected": "One webhook create per BCBA (first source hubspotWorkflow); HS success; employee_id and the link written; CentralReach isActive true; every field and label row as in Round 1; centralreach_updates_only ticked by the promote flow within 15 minutes. The create flows already enrol on Send to Onboarding: COMPLETE (Zeke 12/15 Message 7, OBS-1 / CUT-CREATEFLOW); no further check. The code rule (record gate + send_to_onboarding; the creates box not read) is unit-tested in employeeCreateSignal.test.mjs.",
+          "round": "1"
+        },
+        {
+          "id": "BK-02",
+          "reqIds": [
+            "U-45",
+            "Q8-OPT",
+            "NJB-B-ND",
+            "BR4-P"
+          ],
+          "requirement": "Sync gates: no create without the create signal; record gate on both paths; the update path also needs centralreach_updates_only, ticked by the promote flow 1935383679 from list 1496 (employee_id known AND centralreach_creates_only true AND link known). The code no longer reads the creates box; the HubSpot promote list still does.",
+          "howTested": "Q8-OPT-B part 1: unlinked with no trigger -> nothing sent. Record-gate-blank and backup-create-before-wait legs are UNIT-ONLY (stage7RecordGateEveryPath.test.mjs:164, stage3Poller.test.mjs:662, employeeCreateWebhookOnly.test.mjs:135, :164). Promote tick: read on every created BCBA at its first status check (PROMOTE-TICK, 15-minute limit; delay recorded, BR4-P).",
+          "expected": "No run sends anything before the trigger; NOT PROVEN end-to-end for a blank record gate and for the backup create (units only). Updates box true within 15 minutes of the CentralReach ID write-back, else that record's Round 2 legs are NOT PROVEN (set-up), not FAIL.",
+          "round": "both"
+        },
+        {
+          "id": "BK-03",
+          "reqIds": [
+            "INA-B1",
+            "INA-B1m",
+            "INA-B2",
+            "INA-B3b",
+            "INA-B4",
+            "INA-B3c",
+            "INA-B3",
+            "EMAIL-CASE",
+            "INA-B5",
+            "INA-X1",
+            "INA-X1b",
+            "OFFLINE-14",
+            "OFFLINE-16"
+          ],
+          "requirement": "UCA-email rule: no valid ucaba_email_address at create -> created from email, then set Inactive; a valid ucaba_email_address later sets Active and switches the email in one update; malformed never activates; once Active, email changes send nothing and a blank never deactivates.",
+          "howTested": "Brand-new placeholder BCBAs PH-NY-B (UCA blank), PH-CO-B (UCA malformed), PH-NJ-B (UCA blank); E3.3 / E5.3 a creates, then E4.9 legs 1-9 on PH-NY-B, E7.1 a on PH-NJ-B. Verdict by CentralReach GET isActive only. Unit only: a linked BCBA the integration did not create (OFFLINE-14); a failed activation PUT is sent again whole (OFFLINE-16). email is not a trigger of update flow 1929929369 (read 2026-12-15), so the email-only legs (INA-B4, INA-B5, INA-X1b) get no webhook: first source poller or 08:00 UTC sweep, recorded.",
+          "expected": "Create POST with the email value, then one PUT isActive false; GET isActive false. Activation: one PUT with isActive true and primaryEmail = the UCA trimmed and lower-cased; GET isActive true. bcba_informed_start_date never activates. Same-email-other-case -> no PUT.",
+          "round": "both"
+        },
+        {
+          "id": "BK-04",
+          "reqIds": [
+            "U-28",
+            "INS-C1",
+            "INS-X1",
+            "INS-X2",
+            "INS-B2",
+            "SDI-B1 to SDI-B4",
+            "SDI-B5",
+            "SDI-B6",
+            "SDI-B7",
+            "W-CHAIN-B",
+            "N-03",
+            "BR12",
+            "FLOW-B"
+          ],
+          "requirement": "Inactive signal: when the BCBA's inactive property = Inactive (HubSpot workflow: every linked Case Paused, Disqualified, Discharged or Closed Lost; also the Make Inactive flow on BCBA stages), the integration sets the employee Inactive once and never re-activates. Paused and Hired BCBA stages keep syncing.",
+          "howTested": "SDI BCBAs from the Case set (E7.S), PH-NY-B to Terminated (E11.1b), SIG-C-B created in Disqualified (E3.3), PH-CO-B placeholder (E11.1b); NY-W BCBA to Paused then Hired (E7.1 c); W-set BCBAs recorded after each Cold Case event. Flows read 2026-12-15: Make Inactive 1925691739 (BCBA stage Disqualified 1275697163, Terminated 1344955697, Resigned 1344955696 -> inactive = Inactive) and Make Active After Inactive 1925730618 are on. inactive is not a trigger of update flow 1929929369: a change of inactive alone (every Case-driven SDI leg) sends no webhook; the stage-driven legs get a webhook from hs_pipeline_stage, which can run before the flow has set inactive. First source recorded; the PUT may come only with the poller or the 08:00 UTC sweep.",
+          "expected": "One PUT isActive false; CentralReach GET isActive false; clearing inactive or a Case returning to an Active stage never sends isActive true; one Inactive Case of two keeps the BCBA Active; Paused / Hired: updates land, isActive stays true.",
+          "round": "both"
+        },
+        {
+          "id": "BK-05",
+          "reqIds": [
+            "BR2",
+            "B2",
+            "U-25",
+            "WDF-B",
+            "WD-2"
+          ],
+          "requirement": "Workday ID / External System ID handling: External System ID = HubSpot record ID at create, never changed; workday_id only to 148668; blank never clears; off-format sent with a warning; a filled workday_id with ExternalSystemId = record ID is success.",
+          "howTested": "W-set creates (E3.1) then NY-WD / CO-WD (E4.5), NJ-WD and WDF-B (E12.4), U-25 blank on CO-W.",
+          "expected": "ExternalSystemId unchanged on every read; 148668 = the value; success; warning workday_id_unexpected_format names the property only.",
+          "round": "both"
+        },
+        {
+          "id": "BK-06",
+          "reqIds": [
+            "BR11",
+            "DUPWD-B",
+            "U-24",
+            "U-26",
+            "OFFLINE-12",
+            "OFFLINE-15",
+            "LV-10"
+          ],
+          "requirement": "Duplicate and mismatch safety: a second HubSpot record with a linked employee's Workday ID is stopped before a create; Workday ID that matches neither the CR External System ID nor the record ID -> error, no update; an existing employee found by record ID is linked, not re-created.",
+          "howTested": "Live, one leg: E12.3 (LV-10 a) on the NJ-W BCBA, the run's own record: employee_id and the link cleared, one mapped edit -> found by record ID and linked again, no second employee. UNIT-ONLY for the rest (only brand-new test employees, which always hold their record ID): workdayDuplicateProtection.test.mjs:71, :119, :132; stage1CreateIdentity.test.mjs:913; q070RecordIdIdentity.test.mjs:64.",
+          "expected": "LV-10 (a): no create POST, employee_id and link written back, success, still one CentralReach employee with this record ID. Units: error ANOTHER_HUBSPOT_RECORD_LINKED / 'Workday ID in HubSpot does not match the External System ID in CentralReach.'; no CentralReach write. The duplicate and mismatch cases are NOT PROVEN end-to-end. 12/15 create gate: the NJ-W BCBA is then linked only in Cosmos (no CentralReach ID in HubSpot), so it is on the create path: in the sandbox it is updated under the record gate alone (no create signal or updates box needed); in production with no record gate it is refused, create_gate_not_configured (UNIT-ONLY employeeCreateSignal.test.mjs:685).",
+          "round": "both"
+        },
+        {
+          "id": "BK-07",
+          "reqIds": [
+            "DOB-B",
+            "DOB-U-B",
+            "X03-1",
+            "R3-5",
+            "EM-BAD-B",
+            "CR-400"
+          ],
+          "requirement": "Required fields on create: blank or unreadable date_of_birth, blank first or last name, no usable primary email -> error before the create; CentralReach refusing a create -> error.",
+          "howTested": "Hand-made brand-new BCBAs at E3.3 (DOB-B, DOB-U-B, X03-1a/b, R3-5, EM-BAD-B), each archived after its check; CR-400-B.",
+          "expected": "HS error naming the property ('Missing required field: ...' / 'Unreadable date: date_of_birth' / 'Unreadable value: email'); no POST; no CentralReach employee; no value in any log line.",
+          "round": "1"
+        },
+        {
+          "id": "BK-08",
+          "reqIds": [
+            "B9",
+            "EXTRA-08",
+            "Q8-OPT",
+            "Q8-PAIR",
+            "Q8-4b-U",
+            "OFFLINE-19"
+          ],
+          "requirement": "Skip only the bad field (Q8, D-2026-12-09-18): an unreadable optional value is skipped and the rest is sent.",
+          "howTested": "E11.1: NJ-W BCBA personal_email -> 'azure-test-not-an-email', paired good edit medicaid_id__nj, then restored. E11.3: CO-W date_of_birth '02/30/1990' (BCBA-110, pair medicaid_id__co); NJ-W gender_new unreadable (BCBA-098, pair medicaid_id__nj); NY-W malformed ucaba_email_address (BCBA-102, pair medicaid_id__ny); each restored. E3.8: Q8-OPT-B created with an unreadable gender_new. Unit only: an unreadable state, phone or gender on an update sends back the value CentralReach holds, never null (OFFLINE-19).",
+          "expected": "HS success, last_sync_error 'Synced; not sent (unreadable value): <property>'; CentralReach keeps its value; paired edit lands; Q8-OPT-B created with gender blank.",
+          "round": "both"
+        },
+        {
+          "id": "BK-09",
+          "reqIds": [
+            "DECOY-03",
+            "B13",
+            "DECOY-06",
+            "OFFLINE-17"
+          ],
+          "requirement": "Decoys and exclusions: dob is never read; credentialed_insurances__ny and the four 'Credentialed with' fields are never sent; HubSpot external_system_id is never read or written; archived gender is never read.",
+          "howTested": "E2.1 runs with --decoys: dob = 3/9/1975, credentialed_insurances__ny and external_system_id set to decoy values on every W-set BCBA; every BCBA check compares.",
+          "expected": "DateOfBirth never 1975-03-09; Meta 134444, 134445, 134446, 134466 blank; ExternalSystemId = record ID and HubSpot external_system_id still holds the decoy.",
+          "round": "both"
+        },
+        {
+          "id": "BK-10",
+          "reqIds": [
+            "BR19",
+            "BL-ALL",
+            "BL8"
+          ],
+          "requirement": "Label set rules: managed labels follow their source, hand-added and unmapped labels are kept, parents and unlisted labels never sent, never an empty POST.",
+          "howTested": "E4.1: the run script adds one unmanaged label to the NY-W BCBA; every later BCBA label read.",
+          "expected": "Label set = required set + every held label outside the managed IDs; never 1052612, 1052545, 1052613, 1052541, 1052621, 1157030, 1157031, 1131825.",
+          "round": "both"
+        },
+        {
+          "id": "BK-11",
+          "reqIds": [
+            "UW-B"
+          ],
+          "requirement": "An update keeps CentralReach employee keys the integration does not map.",
+          "howTested": "E4.1: Job Title and Chosen Name written on the NY-W BCBA in CentralReach; metadata-only edit (E4.3); U1 core PUT (E4.4).",
+          "expected": "UNMAPPED_KEPT = yes after the core PUT; a metadata-only edit sends no core PUT.",
+          "round": "2"
+        },
+        {
+          "id": "BK-12",
+          "reqIds": [
+            "UNF-B",
+            "U-03",
+            "MAN-B7",
+            "NYW-BK",
+            "FLOW-B"
+          ],
+          "requirement": "Any BCBA change reaches CentralReach (webhook, else poller or daily sweep); a Contact-synced field change starts the BCBA workflow.",
+          "howTested": "personal_email-only edit on CO-W (E7.1e); Contact edits for MAN-B7 (E4.5c); source of the run recorded. Missed-webhook pick-up by the poller is not forced (units stage3Poller.test.mjs:459, stage3DailySweep.test.mjs:58). Update flow 1929929369 read 2026-12-15: 25 property triggers (the mapped BCBA fields, the six Contact mirrors, hs_pipeline_stage, full_name, workday_id); not triggers: personal_email, email, date_of_birth, inactive. An edit of only one of those four is expected to arrive by poller or sweep.",
+          "expected": "Value reaches CentralReach by the next 08:00 UTC sweep at the latest; source recorded, not judged. Poller pick-up NOT PROVEN end-to-end.",
+          "round": "2"
+        },
+        {
+          "id": "BK-13",
+          "reqIds": [
+            "LOOP-B",
+            "BR13"
+          ],
+          "requirement": "The integration's own write-back never starts a loop.",
+          "howTested": "One edit on NY-W medicaid_id__co (E5.6), then 30 minutes of App Insights runs and hs_lastmodifieddate reads.",
+          "expected": "After the first writing run no run writes to CentralReach or HubSpot; hs_lastmodifieddate equal at minutes 15 and 30.",
+          "round": "2"
+        },
+        {
+          "id": "BK-14",
+          "reqIds": [
+            "FLOW-B",
+            "BR4-P"
+          ],
+          "requirement": "Sandbox workflow set-up the BCBA run depends on (a fact row, not an integration rule): which HubSpot flows send the create and update webhooks, tick the updates box and set the Inactive signal.",
+          "howTested": "E1.1 preflight, GET only, recorded. Reviewer read of sandbox 52311591 on 2026-12-15, all six flows on: (1) create flow 1928012921 enrols on send_to_onboarding = true and Sandbox Test list 1464; its one branch needs send_to_credentialing = Yes before the webhook. (2) flow 1936137336 ticks centralreach_creates_only when send_to_credentialing = Yes, created today (US/Eastern), employee_id blank. (3) promote flow 1935383679 ticks centralreach_updates_only from list 1496: employee_id known AND creates box true AND link known. (4) update flow 1929929369: 25 property triggers; not inactive, email, personal_email or date_of_birth. (5) Make Inactive 1925691739 and Make Active After Inactive 1925730618 on BCBA stages Disqualified, Terminated, Resigned.",
+          "expected": "Recorded, not judged. If still as read: a test create needs both properties on its create day, or no webhook is sent and the updates box is never ticked (that record's Round 2 legs are then NOT PROVEN). A change of only inactive, email, personal_email or date_of_birth has the poller or the 08:00 UTC sweep as its first source. The existing matrix row FLOW-B expects email and inactive to be triggers of 1929929369: not so on 2026-12-15.",
+          "round": "both"
+        },
+        {
+          "id": "BK-15",
+          "reqIds": [
+            "BR4",
+            "G-1c",
+            "LV-10"
+          ],
+          "requirement": "Production with no record gate refuses the BCBA create path: an unlinked BCBA (with or without send_to_onboarding), and a BCBA linked only in Cosmos; the update path is unchanged.",
+          "howTested": "UNIT-ONLY (production portal 50317927 is never written): src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737 (an employee with no signal refused too).",
+          "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot or Cosmos write. A BCBA with employee_id filled still updates with centralreach_updates_only = true. NOT PROVEN end-to-end.",
+          "round": "both"
+        },
+        {
+          "id": "BK-16",
+          "reqIds": [
+            "SU-3",
+            "BR4"
+          ],
+          "requirement": "Gate settings (decision 77, 12/15): SYNC_CREATE_GATE_PROPERTY is no longer read; a left-over value logs one warning and changes nothing; centralreach_creates_only can never be the sandbox record gate.",
+          "howTested": "E0.2 read-back: SYNC_CREATE_GATE_PROPERTY expected absent (run sheet R9-4). UNIT-ONLY for the rest: src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting).",
+          "expected": "Record gate sandbox_test_field and update gate centralreach_updates_only read back; no create gate setting (present = one warning, reported, not a stop).",
+          "round": "1"
+        }
+      ]
+    }
+  ],
+  "notMapped": [
+    {
+      "item": "Label 'Credentials' (parent)",
+      "why": "Sara: a parent label that does not need to flow.",
+      "source": "Workbook BCBA Dashboard Labels A7/E7"
+    },
+    {
+      "item": "Label 'New Employee On-boarding' (parent of the credential labels)",
+      "why": "Parent group in CentralReach; no flow asked in the workbook.",
+      "source": "Workbook BCBA Dashboard Labels A15"
+    },
+    {
+      "item": "NM Employee 1157030, VA Employee 1157031",
+      "why": "Not in the workbook; skipped until the client works in those states (warning only). Old matrix row BL3 removed 12/14 (unit stage5EmployeeMappings.test.mjs:214).",
+      "source": "BCBA tab section 8 row 1 (11/23 Zeke)"
+    },
+    {
+      "item": "Credential options Aetna-CO, Cigna-CO, Carelon-CO, Aetna / Aetna-NJ, Cigna / Cigna-NJ, MCD-NJ, Horizon-NJ",
+      "why": "Send no label (Aetna, Cigna, Carelon from the NY credential only; NJ options have no CentralReach label). A held label from them is removed.",
+      "source": "BCBA tab · Labels · Credentialed insurers 12/09 (D-2026-12-09-15)"
+    },
+    {
+      "item": "CentralReach 'Credentialed with' fields 134444, 134445, 134446, 134466",
+      "why": "Labels only; the four fields stay empty (Q-062 closed 12/04). Workbook rows 8-11 (D9-D11 TBD) are covered by the labels.",
+      "source": "BCBA tab section 5 · Credentialed with ... 12/04; Workbook BCBAs Metadata Flow A8-A11"
+    },
+    {
+      "item": "credentialed_insurances__ny",
+      "why": "Not used; decoy only (BK-09).",
+      "source": "BCBA tab · Exclusions and API constraints"
+    },
+    {
+      "item": "HubSpot external_system_id (workbook row 4, CR -> HS)",
+      "why": "Not read and nothing written back from CentralReach; HubSpot is the source of the External System ID (record ID).",
+      "source": "BCBA tab section 5 · External System ID 12/02; Workbook BCBAs Metadata Flow A4"
+    },
+    {
+      "item": "Referring Provider labels RP - NY / NJ / CO / NM / VA",
+      "why": "Not in the workbook; Zeke 12/09 'don't map' (Q-066 closed).",
+      "source": "Changelog D-2026-12-09-13"
+    },
+    {
+      "item": "entered_in_centralreach (Enter BCBA in CentralReach)",
+      "why": "No longer read for an employee (create signal moved to send_to_credentialing 12/04, then send_to_onboarding 12/11).",
+      "source": "BCBA tab · Entry and updates 12/04, 12/11"
+    },
+    {
+      "item": "send_to_credentialing",
+      "why": "No longer creates anyone (12/11). Still written on sandbox test creates only because the sandbox flows 1928012921 / 1936137336 still need it.",
+      "source": "BCBA tab · Trigger 12/11; scripts/sandbox/e2e-plan.mjs:60-66"
+    },
+    {
+      "item": "centralreach_creates_only (creates box) and row REENROL",
+      "why": "Code no longer reads the creates box (Zeke 12/15, BUILD-PLAN decision 78); REENROL has no live check any more. Still needed in HubSpot: the promote list 1496 requires it before the updates box is ticked (BK-14). The Doc still describes the box as the create gate (see openQuestions). REENROL is REMOVED 12/15 (matrix row REENROL; run sheet R9-4).",
+      "source": "src/constants/hubspot.mjs:59-67; src/lib/syncEligibility.mjs:28-34; scripts/sandbox/e2e-plan.mjs:97-100; BUILD-PLAN.md decision 78; sandbox list 1496 (read 2026-12-15)"
+    },
+    {
+      "item": "bcba_informed_start_date",
+      "why": "Replaced as the BCBA activation trigger by ucaba_email_address (12/14); a date never activates (row INA-B3b).",
+      "source": "BCBA tab · Trigger 12/14"
+    },
+    {
+      "item": "care_coordinator_first_name, care_coordinator_last_name, care_coordinator_email, coordinator_export_status",
+      "why": "No longer read; the Care Coordinator comes from the owner (12/04).",
+      "source": "BCBA tab · Salaried and Care Coordinator 12/04 (Q-054)"
+    },
+    {
+      "item": "Contact email via BCBA -> Contact association 17 (personal email)",
+      "why": "Replaced by the BCBA's own personal_email (11/23).",
+      "source": "BCBA tab · Personal Email 11/23"
+    },
+    {
+      "item": "Grad Permit BCBA-to-BCBA associations (prod 151 / 150; sandbox 227 / 226)",
+      "why": "Not a BCBA employee field or label; used only for the Case's Grad Permit Holder (Case matrix).",
+      "source": "BCBA tab · Grad Permit associations"
+    },
+    {
+      "item": "dob and archived gender",
+      "why": "Never read; dob is a decoy (BK-09).",
+      "source": "BCBA tab · Legal Name and Gender; t.0 Employee · DateOfBirth 11/23"
+    },
+    {
+      "item": "Old rows BR10 / R1c-WD / R2-2 / WD-5 (waiting state, temporary External System ID, create with a Workday ID, 7-digit error)",
+      "why": "Rules removed 12/04 (D-2026-12-04-27, -33, -42).",
+      "source": "BCBA tab · External System ID 12/04 notes"
+    },
+    {
+      "item": "Old row B11-2 (second owner change)",
+      "why": "Removed 12/14: proves the same rule as B11-4.",
+      "source": "sandbox-test-matrix.md:1200"
+    },
+    {
+      "item": "Old rows X04-1, X04-2 and the NY-WD checklist tick / untick legs",
+      "why": "Zeke 12/11: no tick / untick tests; UNIT-ONLY q018ChecklistTickNoWrite.test.mjs:34.",
+      "source": "sandbox-test-matrix.md:685-686, :1201"
+    },
+    {
+      "item": "Old rows BR14, U-45a live records, WH-503 forced backup window",
+      "why": "BR14 removed 12/14 (no requirement line); U-45a and WH-503 removed 12/15 (every record has Sandbox Test = True; no forced webhook failure).",
+      "source": "E2E-RUN-SHEET Revision 8 (R8-3, R8-5); sandbox-test-matrix.md:165"
+    }
+  ],
+  "openQuestions": [
+    {
+      "question": "Record the 12/15 create-gate decision in the Requirements Doc? The rule itself is settled (Zeke 12/15, BUILD-PLAN decision 78: a BCBA create needs Sandbox Test = true and send_to_onboarding = true; the creates box is no longer read; the update gate stays). The Doc's newest notes (BCBA tab Trigger and Entry and updates 12/11; Start here Requirement 1) still say the code needs the creates box, and the Changelog has no 12/15 entry.",
+      "options": [
+        "a) Add the dated 12/15 notes and a Changelog entry before the run",
+        "b) Add them after the run"
+      ],
+      "recommendation": "a) the Doc is the requirement source every check cites; BK-01 and BK-02 are already written to the 12/15 rule.",
+      "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15); BCBA tab Trigger 12/11; Change log newest entry D-2026-12-14-01; src/lib/syncEligibility.mjs"
+    },
+    {
+      "question": "COMPLETE 12/15 (Zeke Message 7: 'the create workflows already have Send to onboarding, so mark this complete'; OBS-1 / CUT-CREATEFLOW): no check is added. Old question: The sandbox create flows still need send_to_credentialing = Yes: flow 1928012921 enrols on send_to_onboarding but its only branch requires send_to_credentialing; flow 1936137336 ticks the creates box only on send_to_credentialing; the promote flow (list 1496) needs that box to tick the updates box. So every test create writes both properties and the run cannot show that Send to Onboarding alone creates. Switch the flows before the run?",
+      "options": [
+        "a) Before E3: make the 1928012921 branch read send_to_onboarding = true, and either enrol 1936137336 on send_to_onboarding = true or drop 'creates box = true' from list 1496 (all together, or Round 2 gets no updates)",
+        "b) Leave the flows; keep writing both; record BK-01 as 'both set' (Send to Onboarding alone NOT PROVEN end-to-end, unit only)"
+      ],
+      "recommendation": "None: marked complete by Zeke. Test creates keep writing both properties (script EMPLOYEE_ENTRY_PROPS); the promote list 1496 still needs the creates box (BK-14).",
+      "source": "Flows 1928012921 rev 10, 1936137336 rev 5, 1935383679 rev 3, list 1496 (sandbox GET 2026-12-15); BCBA tab Trigger 12/11 ('still have to be switched'); scripts/sandbox/e2e-plan.mjs"
+    },
+    {
+      "question": "Update flow 1929929369 does not trigger on inactive or email (nor personal_email, date_of_birth). The Inactive legs driven by a Case (SDI-B1 to SDI-B7) and the placeholder email-only leg (INA-B4) then get no webhook, and matrix row FLOW-B expects both to be triggers. Add them before the run?",
+      "options": [
+        "a) Add inactive and email as triggers of 1929929369 before E3, so those legs arrive by webhook",
+        "b) Leave it; those legs pass on the poller or the 08:00 UTC sweep, first source recorded, and the run waits for it"
+      ],
+      "recommendation": "a) for inactive at least: a deactivation that waits for the daily sweep is a production behaviour Danny and Sara would notice; b) is acceptable for personal_email and date_of_birth.",
+      "source": "Flow 1929929369 rev 9, updated 2026-12-11 (sandbox GET 2026-12-15); sandbox-test-matrix.md rows FLOW-B, UNF-B, SDI-B1 to SDI-B7, INA-B4"
+    },
+    {
+      "question": "The Inactive signal from the BCBA's own stage (Make Inactive flow 1925691739 on Disqualified, Terminated, Resigned; Zeke 12/11) is in the code, the sandbox and matrix rows U-28, INS-C1, INS-X1, INS-X2, INS-B2, but no Doc cell holds it; the Doc only has the all-linked-Cases trigger (BCBA tab Trigger 12/11). Add it to the Doc?",
+      "options": [
+        "a) Add a dated note to the BCBA tab Trigger row naming the three stages and both flows",
+        "b) Drop the stage-driven legs and keep only the Case-driven SDI-B rows"
+      ],
+      "recommendation": "a) the flows are live in the sandbox and the code acts on the property whoever sets it; keep the legs and record the rule.",
+      "source": "Flows 1925691739, 1925730618 (sandbox GET 2026-12-15); both Google Docs searched for the flow IDs and 'Make Inactive': no match; sandbox-test-matrix.md row U-28 ('no Doc cell found'); src/constants/hubspot.mjs"
+    },
+    {
+      "question": "Round 1 address and phone: the NY-W, CO-W and NJ-W BCBAs are created while their workflow-made Contact is still empty, so no Round 1 state proves address and phone on the create; only the NJ-B BCBA does (row B7-C, E5.3 a). Fill the Contact before the trigger on all three?",
+      "options": [
+        "a) Yes: script the B7 values onto each W-set Contact before the E3.1 trigger, as on NJ-B",
+        "b) No: accept NJ-B as the only create proof; NY and CO prove address and phone on an update only (MAN-B7)"
+      ],
+      "recommendation": "a) Round 1 is meant to show every field per state; it gives BF-12 to BF-17 a create value in NY, CO and NJ.",
+      "source": "sandbox-test-matrix.md rows B7 (CONTACT_SYNCED_SKIP), B7-C, MAN-B7; E2E-RUN-SHEET Revision 8 (E5.3 a)"
+    },
+    {
+      "question": "Carried from the Doc, no decision needed for the sandbox run: the long-term External System ID value (Q-070, Danny; paused until production cut-over) and one Workday ID on two HubSpot records (Q-025, United Care). BF-01 and BK-06 are written to the sandbox rule (record ID at create; duplicate check unit only).",
+      "options": [
+        "No action for the sandbox run"
+      ],
+      "recommendation": "Leave open; revisit at production cut-over.",
+      "source": "Open questions tab Q-070, Q-025 (both Open, read 2026-12-15); BCBA tab External System ID 12/09, 12/11"
+    }
+  ],
+  "review": {
+    "reviewer": "Fable 5.2 high",
+    "reviewedAt": "2026-12-15T17:50:22Z",
+    "corrections": [
+      {
+        "rowId": "BF-12",
+        "what": "HubSpot column changed from Contact / address to the BCBA mirror property address that the integration reads; the Contact property is named in the label as the place the value is typed.",
+        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): address is read-only, calculated."
+      },
+      {
+        "rowId": "BF-13",
+        "what": "HubSpot column changed from Contact / apartment to the BCBA mirror property apartment__home that the integration reads; the Contact property is named in the label as the place the value is typed.",
+        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): apartment__home is read-only, calculated."
+      },
+      {
+        "rowId": "BF-14",
+        "what": "HubSpot column changed from Contact / city to the BCBA mirror property city_home that the integration reads; the Contact property is named in the label as the place the value is typed.",
+        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): city_home is read-only, calculated."
+      },
+      {
+        "rowId": "BF-15",
+        "what": "HubSpot column changed from Contact / state_dropdown to the BCBA mirror property state_home that the integration reads; the Contact property is named in the label as the place the value is typed.",
+        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): state_home is read-only, calculated."
+      },
+      {
+        "rowId": "BF-16",
+        "what": "HubSpot column changed from Contact / zip to the BCBA mirror property postal_code_home that the integration reads; the Contact property is named in the label as the place the value is typed.",
+        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): postal_code_home is read-only, calculated."
+      },
+      {
+        "rowId": "BF-17",
+        "what": "HubSpot column changed from Contact / phone to the BCBA mirror property employee_phone that the integration reads; the Contact property is named in the label as the place the value is typed.",
+        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): employee_phone is read-only, calculated."
+      },
+      {
+        "rowId": "BF-06",
+        "what": "Round 2 NY and CO cells no longer carry the NJ-W-only NAME-B leg; it stays in the NJ cell only. reqId NAME-B added.",
+        "why/source": "scripts/sandbox/e2e-plan.mjs push E11-ERR-A: NAME-B edits the NJ-W BCBA only; sandbox-test-matrix.md row NAME-B (E11.1)."
+      },
+      {
+        "rowId": "BF-08",
+        "what": "Round 2 NJ value named (Female) and the unreadable-gender leg BCBA-098 (E11.3) added; reqId Q8-PAIR added.",
+        "why/source": "Sandbox property gender_new options Male, Female (HubSpot sandbox 52311591, GET only, 2026-12-15); e2e-plan.mjs pushes E4-U1W, E11-FORCED-LV18, E12-RESTORE; sandbox-test-matrix.md row Q8-PAIR."
+      },
+      {
+        "rowId": "BF-09",
+        "what": "Rule completed (failed CentralReach read = error, unit only; unreadable date on an update is skipped) and the CO-W unreadable-date leg BCBA-110 (E11.3) added to Round 2; reqIds Q8-PAIR, OFFLINE-20, BR16 added.",
+        "why/source": "e2e-plan.mjs push E11-FORCED-LV18 (CO-W date_of_birth '02/30/1990'); sandbox-test-matrix.md row Q8-PAIR; uca-sandbox-matrix.html OFFLINE-20; BUILD-PLAN BR16."
+      },
+      {
+        "rowId": "BF-10",
+        "what": "Cross-reference fixed (the UCA-email rule is BK-03, not BK-04); NY Round 2 gains the malformed-email leg (BCBA-102, E11.3) and the blank-email leg (U2-3, E13.1 b); reqIds U2-3, Q8-4b-U added.",
+        "why/source": "bcba.json BK-03 / BK-04 titles; e2e-plan.mjs pushes E11-FORCED-LV18-MAL and E13-U23B (NY-W BCBA); sandbox-test-matrix.md rows U2-3, Q8-4b-U."
+      },
+      {
+        "rowId": "BL-09",
+        "what": "Rule names the real sandbox options (In Process, No = no label); CO and NJ Round 2 cells gain the later licence legs (CO-5, CO-7 / CO-21, X06-1 on CO-W; LV-05 on NJ-W).",
+        "why/source": "Sandbox property lba_licensure__ny options (HubSpot sandbox 52311591, GET only, 2026-12-15); e2e-plan.mjs pushes E7-RULES-a, E7-RULES-b, E12-LINKED; buildEmployeePayload.mjs requiredBcbaLabels."
+      },
+      {
+        "rowId": "BL-10",
+        "what": "CO and NJ Round 2 cells gain the later licence legs (CO-5, CO-7 / CO-21, X06-1 on CO-W; LV-05 on NJ-W).",
+        "why/source": "e2e-plan.mjs pushes E7-RULES-a, E7-RULES-b, E12-LINKED; sandbox-test-matrix.md rows X06-1, LV-05."
+      },
+      {
+        "rowId": "BL-16",
+        "what": "NY Round 2 gains the WD-3 leg (E7.1 a: No -> Yes, label added back); reqId WD-3 added.",
+        "why/source": "e2e-plan.mjs push E7-RULES-a (NY-W cr_billing_hold_label Yes, WD-3); sandbox-test-matrix.md rows BL7, WD-3."
+      },
+      {
+        "rowId": "BK-01",
+        "what": "How tested and expected now state what the live sandbox flows need (both properties, same create day) and that 'send_to_onboarding alone' is not proven end-to-end; promote tick added to expected.",
+        "why/source": "Flows 1928012921 (rev 10), 1936137336 (rev 5), 1935383679 (rev 3), list 1496 (HubSpot sandbox 52311591, GET only, 2026-12-15); BUILD-PLAN decision 78 (Zeke 2026-12-15); e2e-plan.mjs PROMOTE_TICK_WAIT_MINUTES."
+      },
+      {
+        "rowId": "BK-02",
+        "what": "Promote-flow dependency stated (list 1496 still needs the creates box) and the PROMOTE-TICK read added; reqId BR4-P added.",
+        "why/source": "Flow 1935383679 and list 1496 (HubSpot sandbox 52311591, GET only, 2026-12-15); e2e-plan.mjs promoteTickVerdict / promoteSetUpBlock; sandbox-test-matrix.md row BR4-P."
+      },
+      {
+        "rowId": "BK-03",
+        "what": "Unit-only halves OFFLINE-14 and OFFLINE-16 added; note that email-only edits send no webhook in the sandbox today.",
+        "why/source": "uca-sandbox-matrix.html OFFLINE-14, OFFLINE-16; flow 1929929369 rev 9 triggers (HubSpot sandbox 52311591, GET only, 2026-12-15): email is not one."
+      },
+      {
+        "rowId": "BK-04",
+        "what": "round changed from '2' to 'both' (INS-C1 is a create with the signal on, E3.3); live flow facts added, including that inactive is not an update-webhook trigger; reqIds BR12, FLOW-B added.",
+        "why/source": "sandbox-test-matrix.md row INS-C1 (E3.3); flows 1925691739, 1925730618, 1929929369 (HubSpot sandbox 52311591, GET only, 2026-12-15); BUILD-PLAN BR12."
+      },
+      {
+        "rowId": "BK-08",
+        "what": "reqId 'B9 (unreadable value)' replaced by the real ID B9; the three E11.3 skip legs (BCBA-110, BCBA-098, BCBA-102) and the unit-only OFFLINE-19 half added; reqIds Q8-4b-U, OFFLINE-19 added.",
+        "why/source": "sandbox-test-matrix.md rows B9, Q8-PAIR, Q8-4b-U; e2e-plan.mjs pushes E11-ERR-A, E11-FORCED-LV18, E11-FORCED-LV18-MAL; uca-sandbox-matrix.html OFFLINE-19."
+      },
+      {
+        "rowId": "BK-11",
+        "what": "reqId BR16 removed: BR16 is 'a failed read never becomes a blank sent to CentralReach', a different rule (now on BF-09 with OFFLINE-20).",
+        "why/source": "BUILD-PLAN.md BR16; sandbox-test-matrix.md row UW-B."
+      },
+      {
+        "rowId": "BK-12",
+        "what": "Live trigger list of update flow 1929929369 added (which single-field edits send no webhook).",
+        "why/source": "Flow 1929929369 rev 9 (HubSpot sandbox 52311591, GET only, 2026-12-15); sandbox-test-matrix.md rows UNF-B, FLOW-B."
+      },
+      {
+        "rowId": "BF-03",
+        "what": "NJ Round 2 gains the live re-link leg LV-10 (a) at E12.3 (employee_id cleared, then written back with no second create); reqId LV-10 added.",
+        "why/source": "e2e-plan.mjs push E12-UNLINK (NJ-W BCBA); sandbox-test-matrix.md row LV-10 (a), 12/14 note; E2E-RUN-SHEET R8-2 (LV-10 a kept)."
+      },
+      {
+        "rowId": "BF-04",
+        "what": "NJ Round 2 gains the LV-10 (a) leg at E12.3 (link cleared, then written back); reqId LV-10 added.",
+        "why/source": "e2e-plan.mjs push E12-UNLINK; sandbox-test-matrix.md row LV-10 (a): 'lookup by record ID 200 -> link written, success, no create'."
+      },
+      {
+        "rowId": "BK-06",
+        "what": "The row said UNIT-ONLY for everything; the 'found by record ID and linked, not re-created' half has a live leg (LV-10 a, NJ-W BCBA, E12.3). Added; the duplicate and mismatch halves stay unit only.",
+        "why/source": "e2e-plan.mjs push E12-UNLINK; sandbox-test-matrix.md row LV-10 (a); E2E-RUN-SHEET R8-2."
+      },
+      {
+        "rowId": "BK-14",
+        "what": "Row ADDED: workflow preflight (FLOW-B) with the flow definitions as read today.",
+        "why/source": "sandbox-test-matrix.md row FLOW-B (E1.1) had no row here and its recorded expectation differs from the live definitions (HubSpot sandbox 52311591, GET only, 2026-12-15: flows 1928012921, 1936137336, 1935383679, 1929929369, 1925691739, 1925730618; lists 1464, 1496)."
+      },
+      {
+        "rowId": "notMapped: centralreach_creates_only",
+        "what": "Why-text corrected: the box is not read by the code but the HubSpot promote list 1496 still needs it.",
+        "why/source": "List 1496 filters (HubSpot sandbox 52311591, GET only, 2026-12-15); BUILD-PLAN decision 78."
+      },
+      {
+        "rowId": "openQuestions",
+        "what": "5 builder questions checked: all real. Q1 reworded (the rule is settled by Zeke 12/15; only the Doc note is missing); Q2 sharpened with the promote-list dependency; Q3, Q4 kept with clearer options; Q5 kept as carried. 1 question ADDED (update flow lacks inactive and email triggers). Order changed.",
+        "why/source": "BUILD-PLAN decision 78; flows and lists read (HubSpot sandbox 52311591, GET only, 2026-12-15); Open questions tab Q-070, Q-025."
+      },
+      {
+        "rowId": "BK-01",
+        "what": "The 'send_to_onboarding alone NOT PROVEN' doubt removed: Zeke marked the create-flow trigger COMPLETE (OBS-1 / CUT-CREATEFLOW); the test creates still write both properties",
+        "why/source": "Zeke 12/15 Message 7 ('the create workflows already have Send to onboarding, so mark this complete'); matrix row CUT-CREATEFLOW",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BK-02",
+        "what": "Test cites re-pointed after the 12/15 build (SF5): :148 -> :164, :659 -> :662; the promote-list dependency on the creates box kept (legitimate, BK-14)",
+        "why/source": "src/tests/smoke/stage7RecordGateEveryPath.test.mjs:164; src/tests/smoke/stage3Poller.test.mjs:662",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BK-06",
+        "what": "LV-10 (a) under the 12/15 create gate: sandbox Cosmos-only link updated under the record gate alone; production with no record gate refused",
+        "why/source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BF-03",
+        "what": "Round 2 NJ (LV-10 a): 12/15 create-gate note added (sandbox record gate alone; production refused)",
+        "why/source": "src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BF-04",
+        "what": "Round 2 NJ (LV-10 a): 12/15 create-gate note added (sandbox record gate alone; production refused)",
+        "why/source": "src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BK-12",
+        "what": "Test cite re-pointed (SF5): stage3Poller :458 -> :459",
+        "why/source": "src/tests/smoke/stage3Poller.test.mjs:459 (title read 12/15)",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BK-15",
+        "what": "ADDED: production with no record gate refuses the BCBA create path (create_gate_not_configured), UNIT-ONLY",
+        "why/source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BK-16",
+        "what": "ADDED: decision 77 gate-settings check, UNIT-ONLY plus the E0.2 read-back",
+        "why/source": "src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting)",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "notMapped",
+        "what": "REENROL entry: REMOVED 12/15 stated (matrix and run sheet R9-4)",
+        "why/source": "sandbox-test-matrix.md row REENROL; E2E-RUN-SHEET R9-4",
+        "by": "12/15 alignment"
+      },
+      {
+        "rowId": "openQuestions",
+        "what": "Question 2 (switch the create flows off send_to_credentialing) marked COMPLETE per Zeke; no check added",
+        "why/source": "Zeke 12/15 Message 7; matrix CUT-CREATEFLOW",
+        "by": "12/15 alignment"
+      }
+    ],
+    "confirmedRows": 30
+  }
+}
