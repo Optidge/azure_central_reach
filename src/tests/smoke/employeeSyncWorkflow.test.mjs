@@ -20,8 +20,6 @@ function buildDeps(overrides = {}) {
       },
       features: { allowEmployeeCreate: false, putOnlyMode: false },
       ttl: { successTtlSeconds: 120, failTtlSeconds: 60 },
-      // 12/11 Zeke: the employee create signal is the workflow-ticked create gate box.
-      sync: { createGateProperty: "centralreach_creates_only" },
       centralReach: {}
     }),
     createHubSpotClient: () => {},
@@ -44,7 +42,7 @@ function buildDeps(overrides = {}) {
         hs_lastmodifieddate: "2026-05-06T10:00:00.000Z",
         integration_last_write: "2026-05-06T09:00:00.000Z",
         bcba_name: "Pat Morgan",
-        centralreach_creates_only: "true"
+        send_to_onboarding: "true"
       }
     }),
     buildEmployeePayload: () => ({
@@ -166,7 +164,7 @@ test("hash match does not noop when employee_id is missing", async () => {
         bt_name: "Alex Rivera",
         last_sync_hash: "hash-2",
         employee_id: "",
-        centralreach_creates_only: "true"
+        send_to_onboarding: "true"
       }
     }),
     createOrUpdateEmployee: async () => {
@@ -189,7 +187,7 @@ test("workflow returns waiting when creation is turned off", async () => {
         hs_object_id: "1",
         hs_lastmodifieddate: "2026-05-06T10:00:00.000Z",
         bt_name: "Alex Rivera",
-        centralreach_creates_only: "true"
+        send_to_onboarding: "true"
       }
     }),
     createOrUpdateEmployee: async () => ({
@@ -363,14 +361,15 @@ function unlinkedBtRbt(extra = {}) {
   });
 }
 
-// 12/11 Zeke: the trigger properties are not read; only the workflow-ticked create box creates.
-for (const entry of ["", "false", "Yes"]) {
-  test(`gate skips an unlinked BT/RBT when the create box is "${entry}", whatever send_to_onboarding / send_to_credentialing say`, async () => {
+// 12/15 Zeke: the create signal is send_to_onboarding = true. The 12/11 create box
+// (centralreach_creates_only) and send_to_credentialing are not read.
+for (const entry of ["", "false", "Yes", "NA"]) {
+  test(`gate skips an unlinked BT/RBT when send_to_onboarding is "${entry}", whatever centralreach_creates_only / send_to_credentialing say`, async () => {
     let upsertCalled = false;
     const { deps, calls } = buildDeps({
       getBtRbtRecordById: unlinkedBtRbt({
-        centralreach_creates_only: entry,
-        send_to_onboarding: "true",
+        send_to_onboarding: entry,
+        centralreach_creates_only: "true",
         send_to_credentialing: "Yes"
       }),
       createOrUpdateEmployee: async () => {
@@ -380,19 +379,18 @@ for (const entry of ["", "false", "Yes"]) {
     });
     const result = await runEmployeeSyncWorkflow({ recordId: "1", employeeType: "bt_rbt" }, deps);
     assert.equal(result.status, "skipped");
-    assert.equal(result.reason, "record_gate");
+    assert.equal(result.reason, "entry_not_yes");
     assert.equal(upsertCalled, false);
     assert.equal(calls.writebacks.length, 0);
   });
 }
 
-test("gate skips an unlinked BT/RBT as entry_not_yes when no create gate is configured, whatever the trigger says", async () => {
+test("gate lets an unlinked BT/RBT with send_to_onboarding true reach the create step although centralreach_creates_only is blank and SYNC_CREATE_GATE_PROPERTY names it", async () => {
   let upsertCalled = false;
-  const { deps, calls } = buildDeps({
+  const { deps } = buildDeps({
     getBtRbtRecordById: unlinkedBtRbt({
-      centralreach_creates_only: "true",
       send_to_onboarding: "true",
-      send_to_credentialing: "Yes"
+      centralreach_creates_only: ""
     }),
     createOrUpdateEmployee: async () => {
       upsertCalled = true;
@@ -402,12 +400,16 @@ test("gate skips an unlinked BT/RBT as entry_not_yes when no create gate is conf
   const baseConfig = deps.getConfig();
   const result = await runEmployeeSyncWorkflow(
     { recordId: "1", employeeType: "bt_rbt" },
-    { ...deps, getConfig: () => ({ ...baseConfig, sync: {} }) }
+    {
+      ...deps,
+      getConfig: () => ({
+        ...baseConfig,
+        sync: { createGateProperty: "centralreach_creates_only" }
+      })
+    }
   );
-  assert.equal(result.status, "skipped");
-  assert.equal(result.reason, "entry_not_yes");
-  assert.equal(upsertCalled, false);
-  assert.equal(calls.writebacks.length, 0);
+  assert.notEqual(result.status, "skipped");
+  assert.equal(upsertCalled, true);
 });
 
 test("gate keeps syncing a linked BT/RBT in No- Made Inactive", async () => {
@@ -415,9 +417,8 @@ test("gate keeps syncing a linked BT/RBT in No- Made Inactive", async () => {
   const { deps } = buildDeps({
     getBtRbtRecordById: unlinkedBtRbt({
       employee_id: "100",
-      // 12/11: the create box and the trigger are blank; neither stops an update (Requirement 2).
+      // 12/15: the create signal is blank; it does not stop an update (Requirement 2).
       entered_in_centralreach: "No- Made Inactive",
-      centralreach_creates_only: "",
       send_to_onboarding: ""
     }),
     createOrUpdateEmployee: async () => {
@@ -432,7 +433,7 @@ test("gate keeps syncing a linked BT/RBT in No- Made Inactive", async () => {
 
 test("gate skips test_record = true unless test records are included", async () => {
   const { deps } = buildDeps({
-    getBtRbtRecordById: unlinkedBtRbt({ centralreach_creates_only: "true", test_record: "true" })
+    getBtRbtRecordById: unlinkedBtRbt({ send_to_onboarding: "true", test_record: "true" })
   });
   const skipped = await runEmployeeSyncWorkflow({ recordId: "1", employeeType: "bt_rbt" }, deps);
   assert.equal(skipped.status, "skipped");

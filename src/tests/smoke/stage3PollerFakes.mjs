@@ -120,8 +120,10 @@ export function fakeHubSpotSearch() {
     }
     const objectTypeId = match[1];
     const body = JSON.parse(requestConfig.data);
+    // The hourly backup create search is the only one with a BETWEEN window (12/15: the sweep's
+    // backup create group also has NOT_HAS_PROPERTY, so that operator no longer tells them apart).
     const isBackupCreate = (body.filterGroups || []).some((group) =>
-      (group.filters || []).some((filter) => filter.operator === "NOT_HAS_PROPERTY")
+      (group.filters || []).some((filter) => filter.operator === "BETWEEN")
     );
     if (isBackupCreate) {
       backupCreateRequests.push({ objectTypeId, body });
@@ -214,9 +216,7 @@ export function pollerConfig({
   portalId = SANDBOX_PORTAL,
   btRbtObjectTypeId = SANDBOX_BT_TYPE,
   bcbaObjectTypeId = SANDBOX_BCBA_TYPE,
-  recordGateProperty = GATE,
-  // 12/11: the employee backup create searches only when a create gate box is configured.
-  createGateProperty = null
+  recordGateProperty = GATE
 } = {}) {
   return {
     hubspot: {
@@ -228,7 +228,7 @@ export function pollerConfig({
       crContactIdProperty: "client_id_number",
       employeeIdProperty: "employee_id"
     },
-    sync: { recordGateProperty, ...(createGateProperty ? { createGateProperty } : {}) },
+    sync: { recordGateProperty },
     ttl: { leaseTtlSeconds: 660 }
   };
 }

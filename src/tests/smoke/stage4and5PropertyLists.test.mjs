@@ -372,17 +372,22 @@ test("[B11][5.7] the BCBA Care Coordinator is the record owner (Q-054): hubspot_
 // --- Both employee objects ---
 
 test("[BR10][5.3] the employee mustTrigger, signalOnly and system lists are unchanged, and no property sits in two lists", () => {
-  // 12/11 Zeke: no create trigger property in the code; the HubSpot "creates" workflow owns it.
+  // 12/15 Zeke: `send_to_onboarding`, the create signal, is in mustTrigger.
   // Danny item 4 (12/11): the start dates that set a placeholder employee Active (names pending Sara).
   // Zeke 12/11 (S6): `inactive`, the Inactive signal.
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), [
     "btrbt_in_cr_checklist",
     "final_confirmed_start_date_1",
     "final_confirmed_start_date_2",
-    "inactive"
+    "inactive",
+    "send_to_onboarding"
   ]);
   // Zeke 12/14: the BCBA activation property is ucaba_email_address, which is mapped (not here).
-  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "inactive"]);
+  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), [
+    "bcba_in_cr_checklist",
+    "inactive",
+    "send_to_onboarding"
+  ]);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
   assert.deepEqual([...BCBA_PROPERTIES.signalOnly], []);
   const shared = [

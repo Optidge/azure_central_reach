@@ -1,15 +1,18 @@
-// 12/11 Zeke: "The code shouldn't be hardcoding the trigger ... I suggest we remove this in the
-// code." Danny 12/11: the BCBA and BT/RBT create trigger in the HubSpot workflows is now
-// send_to_onboarding = true; the Case create trigger is unchanged.
+// The create rule (Zeke 2026-12-15): "Sandbox Test = True plus the employee's own create trigger";
+// "remove ... centralreach_creates_only"; "Keep the update gate".
 //
-// The code holds no BCBA or BT/RBT trigger property or value. The HubSpot "creates" workflow
-// enrols on the trigger and ticks the create gate box (SYNC_CREATE_GATE_PROPERTY,
-// centralreach_creates_only); the worker, the hourly poller and the daily sweep rely on that box
-// alone. No create gate configured means no employee create at all (fail closed).
+// A record with no CentralReach ID is created only when
+//   - the record gate is true (SYNC_RECORD_GATE_PROPERTY; the sandbox: sandbox_test_field), and
+//   - its own create signal is set: Case enter_in_central_reach contains Yes; BCBA and BT/RBT
+//     send_to_onboarding is true.
+// The create gate box of 12/11 (centralreach_creates_only, SYNC_CREATE_GATE_PROPERTY) is read
+// nowhere: not by the workers, the hourly poller, the daily sweep or their backup create searches.
+// A record with a CentralReach ID is still gated by the record gate and centralreach_updates_only.
 //
-// Proves: (i) no workflow signal, no create (webhook, poller, sweep); (ii) with the signal, a
-// create whatever send_to_credentialing / send_to_onboarding hold; (iii) the Case create rule and
-// its backup search are unchanged; (iv) existing records with both boxes blank are untouched.
+// Proves: (a) Case create rule; (b) employee create rule; (c) send_to_onboarding blank or false:
+// no create and no CentralReach call; (d) the old creates box with send_to_onboarding blank: no
+// create; (e) record gate blank: no create on any path; (f) a linked record is gated by
+// centralreach_updates_only; (g) the poller and sweep backup create filters.
 // HubSpot is faked, Cosmos is the in-memory container and CentralReach the fake HTTP adapter.
 // No live call.
 import test from "node:test";
@@ -17,19 +20,25 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { EMPLOYEE_CREATE_SIGNAL_PROPERTY } from "../../constants/hubspot.mjs";
 import {
   caseSyncEligibility,
   employeeCreateSignalIsSet,
   employeeSyncEligibility,
   gateProperties
 } from "../../lib/syncEligibility.mjs";
+import { caseRequestProperties } from "../../mappings/client/clientProperties.mjs";
 import { employeeRequestProperties } from "../../mappings/employees/employeeProperties.mjs";
+import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import {
   CREATES_BOX,
+  CREATE_SIGNAL,
+  clientWorkflowDeps,
   employeeConfig,
   employeeWorkflowDeps,
-  hubspotAnswer
+  hubspotAnswer,
+  workflowConfig
 } from "./stage2Fakes.mjs";
 import {
   CASE_TYPE,
@@ -41,45 +50,81 @@ import {
   recordIds,
   setupPoller
 } from "./stage3PollerFakes.mjs";
-import { counters, linkedBt, setup, stage3Bcba, stage3Bt } from "./stage3WorkerFakes.mjs";
+import {
+  counters,
+  linkedBcba,
+  linkedBt,
+  linkedCase,
+  setup,
+  stage3Bcba,
+  stage3Bt,
+  stage3Case
+} from "./stage3WorkerFakes.mjs";
 
 const UPDATES_BOX = "centralreach_updates_only";
+const CLIENT_POST = "POST /contacts/client";
 const EMPLOYEE_POST = "POST /contacts/employee";
-const PRODUCTION_LIKE = {
-  recordGateProperty: null,
+// The sandbox as Azure holds it (record gate + update gate). `createGateProperty` is a left-over
+// key: SYNC_CREATE_GATE_PROPERTY may still be set in Azure, and it must change nothing.
+const SANDBOX = Object.freeze({
+  recordGateProperty: GATE,
   createGateProperty: CREATES_BOX,
   updateGateProperty: UPDATES_BOX
-};
-const SANDBOX_THREE = { recordGateProperty: GATE, createGateProperty: CREATES_BOX, updateGateProperty: UPDATES_BOX };
-// What the trigger properties may hold; none of them is read by the code.
-const TRIGGER_VALUES = [
-  {},
-  { send_to_onboarding: "true" },
-  { send_to_onboarding: "NA" },
-  { send_to_onboarding: "" },
-  { send_to_credentialing: "Yes" },
-  { send_to_credentialing: "No" },
-  { send_to_onboarding: "true", send_to_credentialing: "Yes" }
+});
+// The same without the left-over key, and the sandbox with the record gate alone.
+const SANDBOX_SETTINGS = [
+  SANDBOX,
+  { recordGateProperty: GATE, updateGateProperty: UPDATES_BOX },
+  { recordGateProperty: GATE }
 ];
+// Production as the config rules require it today: the update gate, the record gate optional.
+const PRODUCTION_NO_RECORD_GATE = Object.freeze({ recordGateProperty: null, updateGateProperty: UPDATES_BOX });
+// Every send_to_onboarding value that is not the signal. "Yes" is the option's label, not its
+// stored value; NA is the BT/RBT's second option.
+const NOT_THE_SIGNAL = ["", null, "false", "NA", "Yes", "yes", "No"];
+const OLD = "2026-01-01T00:00:00.000Z";
 
 // An unlinked employee of each type (no CentralReach ID in HubSpot or Cosmos).
 const UNLINKED = [
   ["bt_rbt", "HS1", (props) => stage3Bt(props)],
   ["bcba", "HS2", (props) => stage3Bcba({ employee_id: "", ucaba_email_address: "pat@example.com", ...props })]
 ];
+const WORKER_SOURCES = ["hubspotWorkflow", "employeePoller", "dailySweep"];
 
-function run(employeeType, recordId, record, { sync = {}, logs = [], source } = {}) {
+function runEmployee(employeeType, recordId, record, { sync = SANDBOX, source, portalId, attempt, logs } = {}) {
   return runEmployeeSyncWorkflow(
-    { recordId, employeeType, source },
-    employeeWorkflowDeps({ record, logs, config: employeeConfig({ sync }) })
+    { recordId, employeeType, source, attempt },
+    employeeWorkflowDeps({ record, logs, config: employeeConfig({ sync, portalId }) })
   );
 }
 
+function runCase(record, { sync = SANDBOX, source, portalId, attempt, logs } = {}) {
+  return runClientSyncWorkflow(
+    { dealId: "deal-1", source, attempt },
+    clientWorkflowDeps({ record, logs, config: workflowConfig({ sync, portalId }) })
+  );
+}
+
+// The run was skipped for this reason, with no CentralReach call, no HubSpot write, no Cosmos write.
+async function assertSkippedUntouched(run, { container, cr, record }, reason, label) {
+  const count = counters({ container, cr, record });
+  const start = count.mark();
+  const result = await run();
+  assert.equal(result.status, "skipped", label);
+  assert.equal(result.reason, reason, label);
+  const done = count.since(start);
+  assert.deepEqual(done.crCalls, [], label);
+  assert.equal(done.hubspotWrites.length, 0, label);
+  assert.equal(done.stateWrites.length, 0, label);
+}
+
 // ---------------------------------------------------------------------------------------------
-// The code holds no trigger
+// Where the rule lives
 // ---------------------------------------------------------------------------------------------
 
-test("[BR1][12/11] no BCBA or BT/RBT trigger property or value is named anywhere in src/ outside the tests", () => {
+test("[BR1][12/15] the employee create signal is the one constant send_to_onboarding; src/ reads no create gate setting, no creates box and no send_to_credentialing", () => {
+  assert.equal(EMPLOYEE_CREATE_SIGNAL_PROPERTY, "send_to_onboarding");
+  assert.equal(CREATE_SIGNAL, EMPLOYEE_CREATE_SIGNAL_PROPERTY);
   const srcRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const files = [];
   const walk = (dir) => {
@@ -96,262 +141,610 @@ test("[BR1][12/11] no BCBA or BT/RBT trigger property or value is named anywhere
   };
   walk(srcRoot);
   assert.equal(files.length > 20, true);
+  // Comments are dropped, so a note that names the retired box or setting is allowed.
+  const codeOf = (text) =>
+    text
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("//"))
+      .join("\n");
   for (const file of files) {
-    const text = readFileSync(file, "utf8");
-    for (const name of ["send_to_onboarding", "send_to_credentialing", "EMPLOYEE_ENTRY_PROPERTY", "EMPLOYEE_ENTRY_YES_VALUE"]) {
-      assert.equal(text.includes(name), false, `${path.relative(srcRoot, file)} names ${name}`);
+    const relative = path.relative(srcRoot, file);
+    const code = codeOf(readFileSync(file, "utf8"));
+    // Fix pass 12/15: lib/config.mjs alone holds the two retired names, once each: the box as a
+    // refused sandbox record gate name, the setting for the one "ignored" warning. Never a gate.
+    const retired = relative === path.join("lib", "config.mjs") ? 1 : 0;
+    const allowedCount = { SYNC_CREATE_GATE_PROPERTY: retired, centralreach_creates_only: retired };
+    for (const name of [...Object.keys(allowedCount), "createGateProperty", "send_to_credentialing"]) {
+      assert.equal(code.split(name).length - 1, allowedCount[name] ?? 0, `${relative} uses ${name}`);
+    }
+
+    // The property name is written once, in the constants file.
+    if (relative !== path.join("constants", "hubspot.mjs")) {
+      assert.equal(code.includes('"send_to_onboarding"'), false, `${relative} hardcodes send_to_onboarding`);
     }
   }
 });
 
-test("[BR1][12/11] neither employee type requests a trigger property; the create box comes from the gate setting", () => {
+test("[BR1][12/15] both employee types request send_to_onboarding from HubSpot, and the Case enter_in_central_reach; none requests the creates box or send_to_credentialing", () => {
   for (const type of ["bt_rbt", "bcba"]) {
     const names = employeeRequestProperties(type);
-    for (const trigger of ["send_to_onboarding", "send_to_credentialing", "entered_in_centralreach"]) {
-      assert.equal(names.includes(trigger), false, `${type} ${trigger}`);
+    assert.equal(names.includes("send_to_onboarding"), true, type);
+    for (const notRead of [CREATES_BOX, "send_to_credentialing", "entered_in_centralreach"]) {
+      assert.equal(names.includes(notRead), false, `${type} ${notRead}`);
     }
   }
+  const caseNames = caseRequestProperties();
+  assert.equal(caseNames.includes("enter_in_central_reach"), true);
+  assert.equal(caseNames.includes(CREATES_BOX), false);
+  assert.equal(caseNames.includes("send_to_onboarding"), false);
 });
 
-test("[BR1][12/11] employeeCreateSignalIsSet: only the configured create box, ticked (true), is the signal", () => {
-  assert.equal(employeeCreateSignalIsSet({ [CREATES_BOX]: "true" }, CREATES_BOX), true);
-  assert.equal(employeeCreateSignalIsSet({ [CREATES_BOX]: true }, CREATES_BOX), true);
-  assert.equal(employeeCreateSignalIsSet({ [CREATES_BOX]: " TRUE " }, CREATES_BOX), true);
-  for (const value of ["false", "", null, undefined, "Yes", "yes"]) {
-    assert.equal(employeeCreateSignalIsSet({ [CREATES_BOX]: value }, CREATES_BOX), false, String(value));
-  }
-  // No create gate configured: never a signal, whatever the record holds.
-  for (const configured of [null, undefined, ""]) {
+test("[BR1][12/15] employeeCreateSignalIsSet: only send_to_onboarding true (true or \"true\") is the signal; the creates box is never one", () => {
+  assert.equal(employeeCreateSignalIsSet({ send_to_onboarding: "true" }), true);
+  assert.equal(employeeCreateSignalIsSet({ send_to_onboarding: true }), true);
+  assert.equal(employeeCreateSignalIsSet({ send_to_onboarding: " TRUE " }), true);
+  for (const value of [...NOT_THE_SIGNAL, undefined, false, 0, 1]) {
+    assert.equal(employeeCreateSignalIsSet({ send_to_onboarding: value }), false, String(value));
     assert.equal(
-      employeeCreateSignalIsSet(
-        { [CREATES_BOX]: "true", send_to_onboarding: "true", send_to_credentialing: "Yes" },
-        configured
-      ),
-      false
+      employeeCreateSignalIsSet({ send_to_onboarding: value, [CREATES_BOX]: "true", send_to_credentialing: "Yes" }),
+      false,
+      String(value)
     );
   }
+  assert.equal(employeeCreateSignalIsSet({}), false);
+  assert.equal(employeeCreateSignalIsSet(null), false);
+  assert.equal(employeeCreateSignalIsSet({ [CREATES_BOX]: "true" }), false);
+  // A second argument (the create gate property of 12/11) is ignored.
+  assert.equal(employeeCreateSignalIsSet({ [CREATES_BOX]: "true" }, CREATES_BOX), false);
 });
 
 // ---------------------------------------------------------------------------------------------
-// (i) No workflow signal → no create
+// (b) (c) (d) (e) BCBA and BT/RBT workers
 // ---------------------------------------------------------------------------------------------
 
 for (const [employeeType, recordId, makeRecord] of UNLINKED) {
-  for (const source of ["hubspotWorkflow", "employeePoller", "dailySweep"]) {
-    test(`[BR1][BR4][12/11][SAFETY] ${employeeType}, ${source}: an unlinked employee whose create box no workflow ticked is never created, whatever its trigger says`, async () => {
-      for (const sync of [SANDBOX_THREE, PRODUCTION_LIKE]) {
-        for (const trigger of TRIGGER_VALUES) {
-          for (const box of ["", null, "false"]) {
-            const { container, cr } = setup();
-            const record = makeRecord({
-              ...trigger,
-              [GATE]: "true",
-              [CREATES_BOX]: box,
-              [UPDATES_BOX]: "true",
-              hs_lastmodifieddate: "2026-01-01T00:00:00.000Z"
-            });
-            const count = counters({ container, cr, record });
-            const start = count.mark();
-            const result = await run(employeeType, recordId, record, { sync, source });
-            const label = JSON.stringify({ sync, trigger, box });
-            assert.equal(result.status, "skipped", label);
-            assert.equal(result.reason, "record_gate", label);
-            const done = count.since(start);
-            assert.deepEqual(done.crCalls, [], label);
-            assert.equal(done.hubspotWrites.length, 0, label);
-            assert.equal(done.stateWrites.length, 0, label);
-          }
-        }
-      }
-    });
-  }
-
-  test(`[BR1][12/11][SAFETY] ${employeeType}: with no create gate configured (sandbox record gate only, or none) no unlinked employee is created, even with the box and the triggers set`, async () => {
-    for (const sync of [{ recordGateProperty: GATE }, { recordGateProperty: null }]) {
-      const { cr } = setup();
-      const record = makeRecord({
-        [GATE]: "true",
-        [CREATES_BOX]: "true",
-        send_to_onboarding: "true",
-        send_to_credentialing: "Yes"
-      });
-      const result = await runEmployeeSyncWorkflow(
-        { recordId, employeeType, source: "hubspotWorkflow" },
-        employeeWorkflowDeps({ record, config: employeeConfig({ sync: { ...sync, createGateProperty: null } }) })
-      );
-      assert.equal(result.status, "skipped", JSON.stringify(sync));
-      assert.equal(result.reason, "entry_not_yes", JSON.stringify(sync));
-      assert.deepEqual(cr.calls, []);
-      assert.deepEqual(record.writes, []);
-    }
-  });
-
-  test(`[BR1][12/11] ${employeeType}: a HubSpot answer without the create box key is a failed read, with no CentralReach call and no HubSpot write`, async () => {
-    const { cr } = setup();
-    const record = makeRecord({});
-    const reader = async (_id, _type, names) => {
-      const answer = hubspotAnswer(record.read(), names);
-      delete answer.properties[CREATES_BOX];
-      return answer;
-    };
-    await assert.rejects(
-      runEmployeeSyncWorkflow(
-        { recordId, employeeType },
-        { ...employeeWorkflowDeps({ record }), getBtRbtRecordById: reader, getBcbaRecordById: reader }
-      ),
-      (error) => error.code === "HUBSPOT_READ_FAILED"
-    );
-    assert.deepEqual(cr.calls, []);
-    assert.deepEqual(record.writes, []);
-  });
-}
-
-test("[BR1][12/11][SAFETY] the hourly poller and the daily sweep never queue an unlinked employee without the ticked create box; with no create gate configured they search no employee backup create at all", async () => {
-  const OLD = "2026-11-10T12:00:00.000Z";
-  // Create gate configured: only the ticked ones are queued (backup create, after the wait).
-  let poller = setupPoller({ now: "2026-11-20T06:00:00.000Z", config: pollerConfig({ createGateProperty: CREATES_BOX }) });
-  for (const [type, base] of [[SANDBOX_BT_TYPE, 10], [SANDBOX_BCBA_TYPE, 20]]) {
-    poller.hubspot.add(type, String(base + 1), { [GATE]: "true", [CREATES_BOX]: "true", hs_lastmodifieddate: poller.minutesAgo(90) });
-    poller.hubspot.add(type, String(base + 2), { [GATE]: "true", send_to_onboarding: "true", hs_lastmodifieddate: poller.minutesAgo(90) });
-    poller.hubspot.add(type, String(base + 3), { [GATE]: "true", send_to_credentialing: "Yes", hs_lastmodifieddate: poller.minutesAgo(90) });
-    poller.hubspot.add(type, String(base + 4), { [GATE]: "true", [CREATES_BOX]: "false", send_to_onboarding: "true", hs_lastmodifieddate: poller.minutesAgo(90) });
-  }
-  await poller.run();
-  assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11", "21"]);
-
-  poller.setNow("2026-11-20T08:00:00.000Z");
-  for (const type of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
-    poller.hubspot.set(type, type === SANDBOX_BT_TYPE ? "12" : "22", { hs_lastmodifieddate: OLD });
-  }
-  poller.queues.clear();
-  await poller.run();
-  const swept = poller.queues.employee.filter((message) => message.body.source === "dailySweep");
-  assert.deepEqual(recordIds(swept).sort(), ["11", "21"]);
-
-  // No create gate configured (record gate only): no employee backup create search and nothing
-  // unlinked queued, even with the box and the trigger set.
-  poller = setupPoller({ now: "2026-11-20T08:00:00.000Z" });
-  for (const type of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
-    poller.hubspot.add(type, "31", { [GATE]: "true", [CREATES_BOX]: "true", send_to_onboarding: "true", hs_lastmodifieddate: OLD });
-  }
-  await poller.run();
-  assert.deepEqual(recordIds(poller.queues.employee), []);
-  assert.deepEqual(
-    poller.hubspot.backupCreateRequests.map((request) => request.objectTypeId),
-    [CASE_TYPE]
-  );
-  for (const type of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
-    for (const request of poller.hubspot.requestsFor(type)) {
-      assert.equal(request.body.filterGroups.length, 1, "linked group only");
-    }
-  }
-});
-
-// ---------------------------------------------------------------------------------------------
-// (ii) The workflow signal → a create, whatever the triggers hold
-// ---------------------------------------------------------------------------------------------
-
-for (const [employeeType, recordId, makeRecord] of UNLINKED) {
-  test(`[BR1][12/11] ${employeeType}: the ticked create box creates once, whatever send_to_onboarding / send_to_credentialing hold`, async () => {
-    for (const sync of [SANDBOX_THREE, PRODUCTION_LIKE]) {
-      for (const trigger of TRIGGER_VALUES) {
+  test(`[BR1][12/15] (b) ${employeeType}: record gate true and send_to_onboarding true creates once on every sandbox setting, with the creates box blank, false or ticked`, async () => {
+    for (const sync of SANDBOX_SETTINGS) {
+      for (const box of ["", null, "false", "true"]) {
         const { cr } = setup();
-        const record = makeRecord({ ...trigger, [GATE]: "true", [CREATES_BOX]: "true", [UPDATES_BOX]: "" });
-        const result = await run(employeeType, recordId, record, { sync, source: "hubspotWorkflow" });
-        const label = JSON.stringify({ sync, trigger });
+        const record = makeRecord({ [GATE]: "true", send_to_onboarding: "true", [CREATES_BOX]: box, [UPDATES_BOX]: "" });
+        const result = await runEmployee(employeeType, recordId, record, { sync, source: "hubspotWorkflow" });
+        const label = JSON.stringify({ sync, box });
         assert.notEqual(result.status, "skipped", label);
         assert.equal(cr.count(EMPLOYEE_POST), 1, label);
         assert.notEqual(String(record.properties.employee_id || ""), "", label);
       }
     }
   });
+
+  for (const source of ["employeePoller", "dailySweep"]) {
+    test(`[BR1][12/15] (b) ${employeeType}, ${source}: a backup create past the waiting time needs the same two things and creates once`, async () => {
+      const { cr } = setup();
+      const record = makeRecord({ [GATE]: "true", send_to_onboarding: "true", [CREATES_BOX]: "", [UPDATES_BOX]: "", hs_lastmodifieddate: OLD });
+      const result = await runEmployee(employeeType, recordId, record, { source });
+      assert.notEqual(result.status, "skipped");
+      assert.equal(cr.count(EMPLOYEE_POST), 1);
+    });
+  }
+
+  for (const source of WORKER_SOURCES) {
+    test(`[BR1][12/15][SAFETY] (c) (d) ${employeeType}, ${source}: send_to_onboarding blank, false, NA or its label is never created, with the record gate true and the creates box and send_to_credentialing set: no CentralReach call, no HubSpot write`, async () => {
+      for (const sync of SANDBOX_SETTINGS) {
+        for (const value of NOT_THE_SIGNAL) {
+          for (const box of ["true", ""]) {
+            const { container, cr } = setup();
+            const record = makeRecord({
+              [GATE]: "true",
+              send_to_onboarding: value,
+              [CREATES_BOX]: box,
+              [UPDATES_BOX]: "true",
+              send_to_credentialing: "Yes",
+              hs_lastmodifieddate: OLD
+            });
+            await assertSkippedUntouched(
+              () => runEmployee(employeeType, recordId, record, { sync, source }),
+              { container, cr, record },
+              "entry_not_yes",
+              JSON.stringify({ sync, value, box })
+            );
+          }
+        }
+      }
+    });
+
+    test(`[BR1][BR4][12/15][SAFETY] (e) ${employeeType}, ${source}: record gate blank, false or not true is never created, with send_to_onboarding true and both boxes ticked: no CentralReach call, no HubSpot write`, async () => {
+      for (const sync of SANDBOX_SETTINGS) {
+        for (const gate of ["", null, "false", "no", "Yes"]) {
+          const { container, cr } = setup();
+          const record = makeRecord({
+            [GATE]: gate,
+            send_to_onboarding: "true",
+            [CREATES_BOX]: "true",
+            [UPDATES_BOX]: "true",
+            hs_lastmodifieddate: OLD
+          });
+          await assertSkippedUntouched(
+            () => runEmployee(employeeType, recordId, record, { sync, source }),
+            { container, cr, record },
+            "record_gate",
+            JSON.stringify({ sync, gate })
+          );
+        }
+      }
+    });
+  }
+
+  test(`[BR1][12/15] ${employeeType}: a HubSpot answer without the send_to_onboarding key is a failed read, with no CentralReach call and no HubSpot write`, async () => {
+    const { cr } = setup();
+    const record = makeRecord({ [GATE]: "true" });
+    const reader = async (_id, _type, names) => {
+      const answer = hubspotAnswer(record.read(), names);
+      delete answer.properties.send_to_onboarding;
+      return answer;
+    };
+    await assert.rejects(
+      runEmployeeSyncWorkflow(
+        { recordId, employeeType },
+        {
+          ...employeeWorkflowDeps({ record, config: employeeConfig({ sync: SANDBOX }) }),
+          getBtRbtRecordById: reader,
+          getBcbaRecordById: reader
+        }
+      ),
+      (error) => error.code === "HUBSPOT_READ_FAILED"
+    );
+    assert.deepEqual(cr.calls, []);
+    assert.deepEqual(record.writes, []);
+  });
+
+  test(`[BR1][12/15] ${employeeType}: a HubSpot answer without the centralreach_creates_only key is read as usual (the key is not requested): the employee is created`, async () => {
+    const { cr } = setup();
+    const record = makeRecord({ [GATE]: "true", [UPDATES_BOX]: "" });
+    const requested = [];
+    const reader = async (_id, _type, names) => {
+      requested.push(...names);
+      return hubspotAnswer(record.read(), names);
+    };
+    const result = await runEmployeeSyncWorkflow(
+      { recordId, employeeType, source: "hubspotWorkflow" },
+      {
+        ...employeeWorkflowDeps({ record, config: employeeConfig({ sync: SANDBOX }) }),
+        getBtRbtRecordById: reader,
+        getBcbaRecordById: reader
+      }
+    );
+    assert.equal(requested.includes(CREATES_BOX), false);
+    assert.equal(requested.includes("send_to_onboarding"), true);
+    assert.notEqual(result.status, "skipped");
+    assert.equal(cr.count(EMPLOYEE_POST), 1);
+  });
 }
 
-test("[BR2][12/11] a linked BT/RBT keeps updating with both trigger properties and the create box blank (Requirement 2)", async () => {
-  const { cr } = setup();
-  const record = linkedBt(cr, { [CREATES_BOX]: "", send_to_onboarding: "", send_to_credentialing: "", first_name: "Changed" });
-  const result = await run("bt_rbt", "HS1", record);
-  assert.notEqual(result.status, "skipped");
-  assert.equal(cr.count(EMPLOYEE_POST), 0);
-  assert.equal(cr.count("GET /contacts/employee/{id}"), 1);
-});
-
 // ---------------------------------------------------------------------------------------------
-// (iii) The Case is unchanged
+// (a) (e) The Case
 // ---------------------------------------------------------------------------------------------
 
-test("[BR1][12/11] the Case create rule is unchanged: Entered in CentralReach contains Yes; the creates box alone does not create a Case", () => {
-  const gates = gateProperties(PRODUCTION_LIKE);
-  const decide = (properties) =>
-    caseSyncEligibility({ properties: { dealstage: "1", [CREATES_BOX]: "true", ...properties }, linked: false, gates });
-  assert.deepEqual(decide({ enter_in_central_reach: "Yes" }), { eligible: true, reason: null });
-  assert.deepEqual(decide({ enter_in_central_reach: "Insurance Card(s);Yes" }), { eligible: true, reason: null });
-  assert.deepEqual(decide({ enter_in_central_reach: "" }), { eligible: false, reason: "entry_not_yes" });
-  assert.deepEqual(decide({ enter_in_central_reach: "No" }), { eligible: false, reason: "entry_not_yes" });
-  // The employee rule does not leak into the Case: the box alone is not enough.
-  assert.deepEqual(
-    caseSyncEligibility({ properties: { dealstage: "1", [CREATES_BOX]: "true" }, linked: false, gates, createGateProperty: CREATES_BOX }),
-    { eligible: false, reason: "entry_not_yes" }
-  );
-});
-
-test("[BR1][12/11] the Case backup create search body is the same as before the change (no filter dropped or added)", async () => {
-  for (const [config, gateFilters] of [
-    [pollerConfig(), [[GATE, "EQ", "true"]]],
-    [pollerConfig({ createGateProperty: CREATES_BOX }), [[GATE, "EQ", "true"], [CREATES_BOX, "EQ", "true"]]]
-  ]) {
-    const poller = setupPoller({ now: "2026-12-02T06:00:00.000Z", config });
-    await poller.run();
-    const [caseBackup] = poller.hubspot.backupCreateRequests.filter((request) => request.objectTypeId === CASE_TYPE);
-    const shape = caseBackup.body.filterGroups.map((group) =>
-      group.filters.map((filter) => [filter.propertyName, filter.operator, filter.value ?? filter.values])
-    );
-    const stage = ["dealstage", "NOT_IN", ["1383894301", "1383894303", "1383894302", "1332962645"]];
-    const between = (clock) => [clock, "BETWEEN", "2026-12-02T04:00:00.000Z"];
-    assert.deepEqual(shape, [
-      [...gateFilters, stage, ["enter_in_central_reach", "CONTAINS_TOKEN", "Yes"], ["client_id_number", "NOT_HAS_PROPERTY", undefined], between("entered_in_centralreach_at")],
-      [...gateFilters, stage, ["enter_in_central_reach", "CONTAINS_TOKEN", "Yes"], ["client_id_number", "NOT_HAS_PROPERTY", undefined], between("hs_lastmodifieddate")]
-    ]);
-  }
-});
-
-// ---------------------------------------------------------------------------------------------
-// (iv) Existing records (both boxes blank) are untouched at cutover
-// ---------------------------------------------------------------------------------------------
-
-test("[BR4][12/11][SAFETY] an existing BCBA or BT/RBT with both boxes blank is neither created nor updated, linked or not, whatever its triggers (production settings)", async () => {
-  for (const [employeeType, recordId, makeRecord] of UNLINKED) {
-    for (const linked of [false, true]) {
-      for (const trigger of TRIGGER_VALUES) {
-        const { container, cr } = setup();
-        const record = linked
-          ? makeRecord({ ...trigger, employee_id: "5009", [CREATES_BOX]: "", [UPDATES_BOX]: "" })
-          : makeRecord({ ...trigger, [CREATES_BOX]: "", [UPDATES_BOX]: "" });
-        const count = counters({ container, cr, record });
-        const start = count.mark();
-        const result = await run(employeeType, recordId, record, { sync: PRODUCTION_LIKE });
-        const label = JSON.stringify({ employeeType, linked, trigger });
-        assert.equal(result.status, "skipped", label);
-        assert.equal(result.reason, "record_gate", label);
-        const done = count.since(start);
-        assert.deepEqual(done.crCalls, [], label);
-        assert.equal(done.hubspotWrites.length, 0, label);
-        assert.equal(done.stateWrites.length, 0, label);
-      }
+test("[BR1][12/15] (a) Case decision: created only with the record gate true and Entered in CentralReach containing Yes; the creates box and send_to_onboarding do not count", () => {
+  for (const sync of SANDBOX_SETTINGS) {
+    const gates = gateProperties(sync);
+    const decide = (properties) =>
+      caseSyncEligibility({ properties: { dealstage: "1", ...properties }, linked: false, gates });
+    const yes = { [GATE]: "true", enter_in_central_reach: "Yes" };
+    assert.deepEqual(decide(yes), { eligible: true, reason: null });
+    assert.deepEqual(decide({ ...yes, enter_in_central_reach: "Insurance Card(s);Yes" }), { eligible: true, reason: null });
+    assert.deepEqual(decide({ ...yes, [CREATES_BOX]: "false", [UPDATES_BOX]: "false" }), { eligible: true, reason: null });
+    for (const entry of ["", null, "No", "yes", "true"]) {
+      assert.deepEqual(
+        decide({ [GATE]: "true", enter_in_central_reach: entry, [CREATES_BOX]: "true", send_to_onboarding: "true" }),
+        { eligible: false, reason: "entry_not_yes" },
+        String(entry)
+      );
+    }
+    for (const gate of ["", null, "false", "no"]) {
+      assert.deepEqual(
+        decide({ ...yes, [GATE]: gate, [CREATES_BOX]: "true", [UPDATES_BOX]: "true" }),
+        { eligible: false, reason: "record_gate", gate: "create" },
+        String(gate)
+      );
     }
   }
+});
 
-  // Neither the poll nor the sweep queues them.
-  const poller = setupPoller({
-    now: "2026-11-20T08:00:00.000Z",
-    config: { ...pollerConfig({ recordGateProperty: null }), sync: { ...PRODUCTION_LIKE } }
-  });
-  for (const type of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
-    poller.hubspot.add(type, "41", { send_to_onboarding: "true", hs_lastmodifieddate: "2026-11-10T12:00:00.000Z" });
-    poller.hubspot.add(type, "42", { employee_id: "5010", send_to_onboarding: "true", hs_lastmodifieddate: "2026-11-10T12:00:00.000Z" });
+test("[BR1][12/15] (a) Case worker: record gate true and Entered = Yes creates once, with the creates box blank or ticked", async () => {
+  for (const sync of SANDBOX_SETTINGS) {
+    for (const box of ["", null, "true"]) {
+      const { cr } = setup();
+      const record = stage3Case({ [GATE]: "true", [CREATES_BOX]: box, [UPDATES_BOX]: "" });
+      const result = await runCase(record, { sync, source: "hubspotWorkflow" });
+      const label = JSON.stringify({ sync, box });
+      assert.notEqual(result.status, "skipped", label);
+      assert.equal(cr.count(CLIENT_POST), 1, label);
+      assert.notEqual(String(record.properties.client_id_number || ""), "", label);
+    }
   }
-  poller.hubspot.add(CASE_TYPE, "43", { enter_in_central_reach: "Yes", hs_lastmodifieddate: "2026-11-10T12:00:00.000Z" });
+});
+
+for (const source of ["hubspotWorkflow", "intakePoller", "dailySweep"]) {
+  test(`[BR1][BR4][12/15][SAFETY] (a) (e) Case worker, ${source}: Entered not Yes, or the record gate not true, is never created whatever the creates box holds: no CentralReach call, no HubSpot write`, async () => {
+    for (const sync of SANDBOX_SETTINGS) {
+      for (const [properties, reason] of [
+        [{ [GATE]: "true", enter_in_central_reach: "" }, "entry_not_yes"],
+        [{ [GATE]: "true", enter_in_central_reach: "No" }, "entry_not_yes"],
+        [{ [GATE]: "", enter_in_central_reach: "Yes" }, "record_gate"],
+        [{ [GATE]: null, enter_in_central_reach: "Yes" }, "record_gate"],
+        [{ [GATE]: "false", enter_in_central_reach: "Yes" }, "record_gate"]
+      ]) {
+        const { container, cr } = setup();
+        const record = stage3Case({
+          ...properties,
+          [CREATES_BOX]: "true",
+          [UPDATES_BOX]: "true",
+          hs_lastmodifieddate: OLD
+        });
+        await assertSkippedUntouched(
+          () => runCase(record, { sync, source }),
+          { container, cr, record },
+          reason,
+          JSON.stringify({ sync, properties })
+        );
+      }
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------------------------
+// (f) A linked record is still gated by centralreach_updates_only
+// ---------------------------------------------------------------------------------------------
+
+const LINKED = [
+  ["Case", (cr, props) => linkedCase(cr, props), (record, options) => runCase(record, options)],
+  ["bt_rbt", (cr, props) => linkedBt(cr, props), (record, options) => runEmployee("bt_rbt", "HS1", record, options)],
+  ["bcba", (cr, props) => linkedBcba(cr, props), (record, options) => runEmployee("bcba", "HS2", record, options)]
+];
+
+for (const [kind, makeLinked, run] of LINKED) {
+  test(`[BR2][BR4][12/15] (f) ${kind}: a linked record updates only with the record gate and centralreach_updates_only true; the create signal and the creates box open nothing and block nothing`, async () => {
+    const signals = { enter_in_central_reach: "Yes", send_to_onboarding: "true", [CREATES_BOX]: "true" };
+    const noSignals = { enter_in_central_reach: "", send_to_onboarding: "", [CREATES_BOX]: "" };
+    for (const sync of [SANDBOX, { recordGateProperty: GATE, updateGateProperty: UPDATES_BOX }]) {
+      // The updates box not true: skipped on the update gate, with every create signal set.
+      for (const updates of ["", null, "false"]) {
+        const { container, cr } = setup();
+        const record = makeLinked(cr, { ...signals, [GATE]: "true", [UPDATES_BOX]: updates });
+        await assertSkippedUntouched(() => run(record, { sync }), { container, cr, record }, "record_gate", String(updates));
+      }
+      // The record gate not true: skipped, with the updates box ticked.
+      {
+        const { container, cr } = setup();
+        const record = makeLinked(cr, { ...signals, [GATE]: "", [UPDATES_BOX]: "true" });
+        await assertSkippedUntouched(() => run(record, { sync }), { container, cr, record }, "record_gate", "record gate blank");
+      }
+      // Both true: it goes on, with no create signal at all (Requirement 2), and never creates.
+      {
+        const { cr } = setup();
+        const record = makeLinked(cr, { ...noSignals, [GATE]: "true", [UPDATES_BOX]: "true" });
+        const result = await run(record, { sync });
+        assert.notEqual(result.status, "skipped");
+        assert.equal(cr.count(CLIENT_POST) + cr.count(EMPLOYEE_POST), 0);
+      }
+    }
+  });
+}
+
+test("[BR2][BR4][12/15] (f) decision: with the update gate set, a record with a CentralReach ID is a record_gate skip on the update path unless centralreach_updates_only is true", () => {
+  const gates = gateProperties(SANDBOX);
+  for (const eligibility of [caseSyncEligibility, employeeSyncEligibility]) {
+    const decide = (updates) =>
+      eligibility({
+        properties: { dealstage: "1", [GATE]: "true", [UPDATES_BOX]: updates, [CREATES_BOX]: "true", send_to_onboarding: "true", enter_in_central_reach: "Yes" },
+        linked: true,
+        hubspotHasCrId: true,
+        gates
+      });
+    assert.deepEqual(decide("true"), { eligible: true, reason: null });
+    for (const updates of ["", null, "false", "Yes"]) {
+      assert.deepEqual(decide(updates), { eligible: false, reason: "record_gate", gate: "update" }, String(updates));
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// (g) The hourly poller and the daily sweep
+// ---------------------------------------------------------------------------------------------
+
+const shapeOf = (request) =>
+  request.body.filterGroups.map((group) =>
+    group.filters.map((filter) => [filter.propertyName, filter.operator, filter.value ?? filter.values])
+  );
+const sandboxPollerConfig = () => ({ ...pollerConfig(), sync: { ...SANDBOX } });
+
+test("[BR1][12/15] (g) the hourly backup create search bodies: record gate true, the create signal, an empty CentralReach ID and the waited clock; no creates box", async () => {
+  for (const config of [pollerConfig(), sandboxPollerConfig()]) {
+    const poller = setupPoller({ now: "2026-12-02T06:00:00.000Z", config });
+    await poller.run();
+    const backup = (type) => poller.hubspot.backupCreateRequests.filter((request) => request.objectTypeId === type);
+    const gate = [GATE, "EQ", "true"];
+    const stage = ["dealstage", "NOT_IN", ["1383894301", "1383894303", "1383894302", "1332962645"]];
+    const between = (clock) => [clock, "BETWEEN", "2026-12-02T04:00:00.000Z"];
+    assert.equal(backup(CASE_TYPE).length, 1);
+    assert.deepEqual(shapeOf(backup(CASE_TYPE)[0]), [
+      [gate, stage, ["enter_in_central_reach", "CONTAINS_TOKEN", "Yes"], ["client_id_number", "NOT_HAS_PROPERTY", undefined], between("entered_in_centralreach_at")],
+      [gate, stage, ["enter_in_central_reach", "CONTAINS_TOKEN", "Yes"], ["client_id_number", "NOT_HAS_PROPERTY", undefined], between("hs_lastmodifieddate")]
+    ]);
+    for (const type of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
+      assert.equal(backup(type).length, 1, type);
+      assert.deepEqual(shapeOf(backup(type)[0]), [
+        [gate, ["send_to_onboarding", "EQ", "true"], ["employee_id", "NOT_HAS_PROPERTY", undefined], between("hs_lastmodifieddate")]
+      ]);
+    }
+    for (const request of poller.hubspot.backupCreateRequests) {
+      assert.equal(JSON.stringify(request.body).includes(CREATES_BOX), false);
+      assert.equal(JSON.stringify(request.body).includes(UPDATES_BOX), false);
+    }
+  }
+});
+
+test("[BR1][12/15][SAFETY] (g) the hourly poller and the daily sweep queue an unlinked record as a backup create only with the record gate true, its create signal and no CentralReach ID", async () => {
+  const OLD_CHANGE = "2026-11-10T12:00:00.000Z";
+  const poller = setupPoller({ now: "2026-11-20T06:00:00.000Z", config: sandboxPollerConfig() });
+  const due = poller.minutesAgo(90);
+  const add = (type, id, properties) => poller.hubspot.add(type, id, { hs_lastmodifieddate: due, ...properties });
+  for (const [type, base] of [[SANDBOX_BT_TYPE, 10], [SANDBOX_BCBA_TYPE, 20]]) {
+    // Queued: record gate true and send_to_onboarding true, no CentralReach ID.
+    add(type, String(base + 1), { [GATE]: "true", send_to_onboarding: "true" });
+    // (d) the creates box and send_to_credentialing with no send_to_onboarding.
+    add(type, String(base + 2), { [GATE]: "true", [CREATES_BOX]: "true", send_to_credentialing: "Yes" });
+    // (c) send_to_onboarding false or NA.
+    add(type, String(base + 3), { [GATE]: "true", send_to_onboarding: "false", [CREATES_BOX]: "true" });
+    add(type, String(base + 4), { [GATE]: "true", send_to_onboarding: "NA", [CREATES_BOX]: "true" });
+    // (e) the record gate blank or false.
+    add(type, String(base + 5), { send_to_onboarding: "true", [CREATES_BOX]: "true", [UPDATES_BOX]: "true" });
+    add(type, String(base + 6), { [GATE]: "false", send_to_onboarding: "true", [CREATES_BOX]: "true" });
+    // Already linked, updates box blank: never a create, and not an update either.
+    add(type, String(base + 7), { [GATE]: "true", send_to_onboarding: "true", employee_id: "7001" });
+  }
+  add(CASE_TYPE, "1", { [GATE]: "true", enter_in_central_reach: "Yes" });
+  add(CASE_TYPE, "2", { [GATE]: "true", [CREATES_BOX]: "true" });
+  add(CASE_TYPE, "3", { enter_in_central_reach: "Yes", [CREATES_BOX]: "true" });
+  add(CASE_TYPE, "4", { [GATE]: "true", enter_in_central_reach: "Yes", client_id_number: "5001" });
+
   await poller.run();
-  assert.deepEqual(recordIds(poller.queues.employee), []);
-  assert.deepEqual(dealIds(poller.queues.client), []);
+  assert.deepEqual(recordIds(poller.queues.employee).sort(), ["11", "21"]);
+  assert.deepEqual(dealIds(poller.queues.client).sort(), ["1"]);
+
+  // The daily sweep, later the same day: the same records and no others.
+  poller.setNow("2026-11-20T08:00:00.000Z");
+  for (const [type, ids] of [[SANDBOX_BT_TYPE, ["11", "12", "13", "14", "15", "16", "17"]], [SANDBOX_BCBA_TYPE, ["21", "22", "23", "24", "25", "26", "27"]], [CASE_TYPE, ["1", "2", "3", "4"]]]) {
+    for (const id of ids) {
+      poller.hubspot.set(type, id, { hs_lastmodifieddate: OLD_CHANGE });
+    }
+  }
+  poller.queues.clear();
+  await poller.run();
+  const swept = (messages) => messages.filter((message) => message.body.source === "dailySweep");
+  assert.deepEqual(recordIds(swept(poller.queues.employee)).sort(), ["11", "21"]);
+  assert.deepEqual(dealIds(swept(poller.queues.client)).sort(), ["1"]);
+  const sweepRequests = poller.hubspot.requests.filter(
+    (request) => request.body.sorts[0].propertyName === "hs_object_id" && request.body.filterGroups.length === 2
+  );
+  assert.equal(sweepRequests.length, 3);
+  for (const request of sweepRequests) {
+    const isCase = request.objectTypeId === CASE_TYPE;
+    const [, backupGroup] = shapeOf(request);
+    const names = backupGroup.map(([name]) => name);
+    assert.deepEqual(backupGroup[0], [GATE, "EQ", "true"]);
+    assert.equal(names.includes(isCase ? "enter_in_central_reach" : "send_to_onboarding"), true);
+    assert.deepEqual(
+      backupGroup.find(([name]) => name === (isCase ? "client_id_number" : "employee_id")),
+      [isCase ? "client_id_number" : "employee_id", "NOT_HAS_PROPERTY", undefined]
+    );
+    assert.equal(names.includes(CREATES_BOX), false);
+    assert.equal(backupGroup.length <= 6, true);
+  }
+});
+
+test("[BR1][BR4][12/15][SAFETY] (e) (g) with no record gate (production without SYNC_RECORD_GATE_PROPERTY, or the sandbox's none) the poller and the sweep search no backup create at all", async () => {
+  for (const sync of [PRODUCTION_NO_RECORD_GATE, { recordGateProperty: null }]) {
+    const poller = setupPoller({
+      now: "2026-11-20T08:00:00.000Z",
+      config: { ...pollerConfig({ recordGateProperty: null }), sync: { ...sync } }
+    });
+    const old = "2026-11-10T12:00:00.000Z";
+    for (const type of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
+      poller.hubspot.add(type, "41", { send_to_onboarding: "true", [CREATES_BOX]: "true", hs_lastmodifieddate: old });
+      poller.hubspot.add(type, "42", { send_to_onboarding: "true", hs_lastmodifieddate: poller.minutesAgo(90) });
+    }
+    poller.hubspot.add(CASE_TYPE, "43", { enter_in_central_reach: "Yes", hs_lastmodifieddate: old });
+    poller.hubspot.add(CASE_TYPE, "44", { enter_in_central_reach: "Yes", hs_lastmodifieddate: poller.minutesAgo(90) });
+
+    const summary = await poller.run();
+
+    const label = JSON.stringify(sync);
+    assert.equal(summary.errorsCount, 0, label);
+    assert.deepEqual(poller.hubspot.backupCreateRequests, [], label);
+    for (const request of poller.hubspot.requests) {
+      assert.equal(request.body.filterGroups.length, 1, `${label}: linked group only`);
+      assert.equal(JSON.stringify(request.body).includes("send_to_onboarding"), false, label);
+      assert.equal(JSON.stringify(request.body).includes("enter_in_central_reach"), false, label);
+    }
+    assert.deepEqual(recordIds(poller.queues.employee), [], label);
+    assert.deepEqual(dealIds(poller.queues.client), [], label);
+  }
+});
+
+// ---------------------------------------------------------------------------------------------
+// Fix pass 12/15 (review SHOULD-FIX 1 and 3): production without a record gate fails closed.
+// Zeke 12/15: "Keep the update gate, and then we will re-review before launching into production".
+// Until that review names the production create gate, the production portal with no record gate
+// refuses every record with no CentralReach ID in HubSpot: a new record (no create) and a record
+// linked only in Cosmos (no update of the linked CentralReach record). The reason is
+// create_gate_not_configured, with no CentralReach call, no HubSpot write and no Cosmos write.
+// The update path (CentralReach ID in HubSpot) and the sandbox are unchanged.
+// These imports are here, not at the top, so no earlier line of this file moves (the test matrix
+// cites tests by line).
+// ---------------------------------------------------------------------------------------------
+import { putState } from "../../lib/cosmosState.mjs";
+import { createPathRefused } from "../../lib/syncEligibility.mjs";
+import { PRODUCTION_PORTAL, SANDBOX_PORTAL } from "./stage2Fakes.mjs";
+import { seedClient, seedEmployee } from "./stage3WorkerFakes.mjs";
+
+const REFUSED = "create_gate_not_configured";
+const PRODUCTION_WITH_RECORD_GATE = Object.freeze({ recordGateProperty: GATE, updateGateProperty: UPDATES_BOX });
+// Every signal and every box a workflow could set: none of them opens the refused path.
+const EVERYTHING_SET = {
+  enter_in_central_reach: "Yes",
+  send_to_onboarding: "true",
+  [GATE]: "true",
+  [CREATES_BOX]: "true",
+  [UPDATES_BOX]: "true"
+};
+// A first run and a retry (the queue passes the attempt number on a scheduled retry).
+const ATTEMPTS = [undefined, 2];
+
+// An unlinked record of each kind, with the sources its worker is run from.
+const UNLINKED_KINDS = [
+  ["Case", ["hubspotWorkflow", "intakePoller", "dailySweep"], () => stage3Case(EVERYTHING_SET), (record, options) => runCase(record, options), CLIENT_POST],
+  ["bt_rbt", WORKER_SOURCES, () => UNLINKED[0][2](EVERYTHING_SET), (record, options) => runEmployee("bt_rbt", "HS1", record, options), EMPLOYEE_POST],
+  ["bcba", WORKER_SOURCES, () => UNLINKED[1][2](EVERYTHING_SET), (record, options) => runEmployee("bcba", "HS2", record, options), EMPLOYEE_POST]
+];
+
+// A record linked only in Cosmos: HubSpot holds no CentralReach ID, the link record holds one.
+const COSMOS_ONLY = [
+  ["Case", "sync:client", "deal-1", "2001", (cr) => seedClient(cr, "2001"), () => stage3Case({ ...EVERYTHING_SET, client_id_number: "" }), (record, options) => runCase(record, options)],
+  ["bt_rbt", "sync:employee", "bt_rbt:HS1", "5001", (cr) => seedEmployee(cr, "5001", "1000001"), () => stage3Bt({ ...EVERYTHING_SET, employee_id: "" }), (record, options) => runEmployee("bt_rbt", "HS1", record, options)],
+  ["bcba", "sync:employee", "bcba:HS2", "5002", (cr) => seedEmployee(cr, "5002", "1000002"), () => stage3Bcba({ ...EVERYTHING_SET, employee_id: "", ucaba_email_address: "pat@example.com" }), (record, options) => runEmployee("bcba", "HS2", record, options)]
+];
+
+const seedLink = (pk, portalId, key, crContactId) =>
+  putState({ pk, id: `${portalId}:${key}`, type: "link", ttlSeconds: -1, data: { crContactId } });
+
+test("[BR4][12/15][SAFETY] createPathRefused: only the production portal with no gate property on the create path", () => {
+  const noRecordGate = gateProperties(PRODUCTION_NO_RECORD_GATE);
+  const withRecordGate = gateProperties(PRODUCTION_WITH_RECORD_GATE);
+  assert.deepEqual(noRecordGate, { create: [], update: [UPDATES_BOX] });
+  for (const portalId of [PRODUCTION_PORTAL, ` ${PRODUCTION_PORTAL} `, Number(PRODUCTION_PORTAL)]) {
+    assert.equal(createPathRefused({ portalId, gates: noRecordGate }), true, String(portalId));
+    assert.equal(createPathRefused({ portalId, gates: gateProperties(null) }), true, String(portalId));
+    assert.equal(createPathRefused({ portalId, gates: null }), true, String(portalId));
+    assert.equal(createPathRefused({ portalId, gates: withRecordGate }), false, String(portalId));
+  }
+  // The sandbox is never refused by this rule, with or without a record gate ("none").
+  for (const portalId of [SANDBOX_PORTAL, null, undefined, ""]) {
+    for (const gates of [noRecordGate, withRecordGate, gateProperties({ recordGateProperty: null }), null]) {
+      assert.equal(createPathRefused({ portalId, gates }), false, String(portalId));
+    }
+  }
+  // The decision: the create path is refused before any signal or box is read; the update path
+  // (CentralReach ID in HubSpot) is decided as before.
+  for (const decideFor of [caseSyncEligibility, employeeSyncEligibility]) {
+    const base = { properties: { ...EVERYTHING_SET, dealstage: "1" }, gates: noRecordGate, portalId: PRODUCTION_PORTAL };
+    assert.deepEqual(decideFor({ ...base, linked: false, hubspotHasCrId: false }), { eligible: false, reason: REFUSED });
+    assert.deepEqual(decideFor({ ...base, linked: true, hubspotHasCrId: false }), { eligible: false, reason: REFUSED });
+    assert.deepEqual(decideFor({ ...base, linked: true, hubspotHasCrId: true }), { eligible: true, reason: null });
+    assert.deepEqual(
+      decideFor({ ...base, properties: { ...EVERYTHING_SET, [UPDATES_BOX]: "" }, linked: true, hubspotHasCrId: true }),
+      { eligible: false, reason: "record_gate", gate: "update" }
+    );
+    assert.deepEqual(decideFor({ ...base, portalId: SANDBOX_PORTAL, linked: false, hubspotHasCrId: false }), { eligible: true, reason: null });
+  }
+});
+
+for (const [kind, sources, makeRecord, run, post] of UNLINKED_KINDS) {
+  test(`[BR4][12/15][SAFETY][CUTOVER] ${kind}: production with no record gate refuses the create on every source and on a retry, with every signal and box set: reason create_gate_not_configured in the result and the log, no CentralReach call, no HubSpot write, no Cosmos write`, async () => {
+    for (const sync of [PRODUCTION_NO_RECORD_GATE, { recordGateProperty: null }, {}]) {
+      for (const source of sources) {
+        for (const attempt of ATTEMPTS) {
+          const label = `${kind} ${JSON.stringify(sync)} ${source} attempt ${attempt}`;
+          const { container, cr } = setup();
+          const record = makeRecord();
+          const logs = [];
+          await assertSkippedUntouched(
+            () => run(record, { sync, source, attempt, logs, portalId: PRODUCTION_PORTAL }),
+            { container, cr, record },
+            REFUSED,
+            label
+          );
+          assert.equal(cr.count(post), 0, label);
+          assert.equal(logs.filter((entry) => entry.meta?.reason === REFUSED).length, 1, label);
+        }
+      }
+    }
+    // Control: the same record on the webhook is created once where a record gate is configured
+    // (production with a record gate, and the sandbox as it is today).
+    for (const [portalId, sync] of [[PRODUCTION_PORTAL, PRODUCTION_WITH_RECORD_GATE], [SANDBOX_PORTAL, SANDBOX]]) {
+      const { cr } = setup();
+      const result = await run(makeRecord(), { sync, source: "hubspotWorkflow", portalId });
+      assert.notEqual(result.status, "skipped", `${kind} ${portalId}`);
+      assert.equal(cr.count(post), 1, `${kind} ${portalId}`);
+    }
+  });
+}
+
+for (const [kind, pk, key, crContactId, seedContact, makeRecord, run] of COSMOS_ONLY) {
+  test(`[BR4][12/15][SAFETY][CUTOVER] ${kind} linked only in Cosmos (no CentralReach ID in HubSpot): production with no record gate refuses the run on every source and on a retry: no CentralReach call, no HubSpot write, no Cosmos write`, async () => {
+    for (const source of UNLINKED_KINDS.find(([name]) => name === kind)[1]) {
+      for (const attempt of ATTEMPTS) {
+        const label = `${kind} ${source} attempt ${attempt}`;
+        const { container, cr } = setup();
+        seedContact(cr);
+        await seedLink(pk, PRODUCTION_PORTAL, key, crContactId);
+        const record = makeRecord();
+        const logs = [];
+        await assertSkippedUntouched(
+          () => run(record, { sync: PRODUCTION_NO_RECORD_GATE, source, attempt, logs, portalId: PRODUCTION_PORTAL }),
+          { container, cr, record },
+          REFUSED,
+          label
+        );
+        assert.equal(logs.filter((entry) => entry.meta?.reason === REFUSED && entry.meta?.linked === true).length, 1, label);
+      }
+    }
+    // Control: the fixture is a Cosmos-only link. Where a record gate is configured the same
+    // record goes on to its linked CentralReach record and is never created again (unchanged).
+    for (const [portalId, sync] of [[PRODUCTION_PORTAL, PRODUCTION_WITH_RECORD_GATE], [SANDBOX_PORTAL, SANDBOX]]) {
+      const { cr } = setup();
+      seedContact(cr);
+      await seedLink(pk, portalId, key, crContactId);
+      const result = await run(makeRecord(), { sync, source: "hubspotWorkflow", portalId });
+      assert.notEqual(result.status, "skipped", `${kind} ${portalId}`);
+      assert.equal(cr.count(CLIENT_POST) + cr.count(EMPLOYEE_POST), 0, `${kind} ${portalId}`);
+      assert.equal(cr.calls.some((call) => String(call.url).includes(crContactId)), true, `${kind} ${portalId}`);
+    }
+  });
+}
+
+for (const [kind, makeLinked, run] of LINKED) {
+  test(`[BR2][BR4][12/15][CUTOVER] ${kind}: production with no record gate leaves the update path as it was: a record with a CentralReach ID in HubSpot updates with centralreach_updates_only true and is a record_gate skip without it`, async () => {
+    const options = { sync: PRODUCTION_NO_RECORD_GATE, portalId: PRODUCTION_PORTAL };
+    for (const updates of ["", null, "false"]) {
+      const { container, cr } = setup();
+      const record = makeLinked(cr, { ...EVERYTHING_SET, [UPDATES_BOX]: updates });
+      await assertSkippedUntouched(() => run(record, options), { container, cr, record }, "record_gate", `${kind} ${String(updates)}`);
+    }
+    // The updates box true: it goes on, with no create signal and no other box, and never creates.
+    const { cr } = setup();
+    const record = makeLinked(cr, { enter_in_central_reach: "", send_to_onboarding: "", [UPDATES_BOX]: "true" });
+    const result = await run(record, options);
+    assert.notEqual(result.status, "skipped", kind);
+    assert.equal(cr.calls.length > 0, true, kind);
+    assert.equal(cr.count(CLIENT_POST) + cr.count(EMPLOYEE_POST), 0, kind);
+  });
+}
+
+// Records with no create signal were never created; they still are not, and the reason is now the
+// refusal (it is decided first).
+test("[BR4][12/15][CUTOVER] production with no record gate: an unlinked employee with no create signal is refused too, whatever the boxes hold", async () => {
+  for (const [employeeType, recordId, makeRecord] of UNLINKED) {
+    for (const value of NOT_THE_SIGNAL) {
+      const { container, cr } = setup();
+      const record = makeRecord({ send_to_onboarding: value, [CREATES_BOX]: "true", [UPDATES_BOX]: "true" });
+      await assertSkippedUntouched(
+        () => runEmployee(employeeType, recordId, record, { sync: PRODUCTION_NO_RECORD_GATE, portalId: PRODUCTION_PORTAL }),
+        { container, cr, record },
+        REFUSED,
+        `${employeeType} ${JSON.stringify(value)}`
+      );
+    }
+  }
 });

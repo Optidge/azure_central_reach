@@ -18,6 +18,7 @@ import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mj
 import { runContactFanOutWorkflow } from "../../workflows/contactFanOutWorkflow.mjs";
 import { useStateContainer } from "../../lib/cosmosState.mjs";
 import {
+  PRODUCTION_GATE_PROPERTIES,
   getConfig,
   getIntakePollerConfig,
   validateConfig,
@@ -270,12 +271,22 @@ test("[BR14][3.11] the example settings file holds no retired setting and every 
 });
 
 // ---------------------------------------------------------------------------------------------
-// Items 14 and 24 (R-28, row 3.12): the production guard and the two path gate settings
+// Items 14 and 24 (R-28, row 3.12): the production guard and the update gate setting.
+// Zeke 2026-12-15: SYNC_CREATE_GATE_PROPERTY is not read any more. The app loads and gates the
+// same with it left out, blank, set to its old name, to another name or to "none", on both
+// portals. The update gate rules (sandbox and production) are the ones from before 12/15.
 // ---------------------------------------------------------------------------------------------
 
 const PRODUCTION_PORTAL = "50317927";
+// The create gate box of 12/11: only ever a value of the setting that is no longer read.
 const CREATES = "centralreach_creates_only";
 const UPDATES = "centralreach_updates_only";
+const C = "SYNC_CREATE_GATE_PROPERTY";
+const U = "SYNC_UPDATE_GATE_PROPERTY";
+const R = "SYNC_RECORD_GATE_PROPERTY";
+// Every state Azure may hold the retired setting in. "none" and a misspelt name were refused
+// before 12/15; they change nothing now.
+const CREATE_SETTING_STATES = [undefined, "", "   ", CREATES, ` ${CREATES} `, "centralreach_create_only", UPDATES, "sandbox_test_field", "none"];
 // Every gate setting named, so the test process's own environment cannot leak in.
 const GATE_ENV = {
   ...ENV,
@@ -283,10 +294,17 @@ const GATE_ENV = {
   SYNC_UPDATE_GATE_PROPERTY: undefined,
   INCLUDE_TEST_RECORDS: undefined
 };
+// Production as it must be set: the update gate by its exact name. The record gate is optional.
 const PRODUCTION_ENV = {
   ...GATE_ENV,
   HUBSPOT_PORTAL_ID: PRODUCTION_PORTAL,
   SYNC_RECORD_GATE_PROPERTY: undefined,
+  SYNC_UPDATE_GATE_PROPERTY: UPDATES
+};
+// The sandbox as Azure holds it today (read-only check 12/15), create setting included.
+const LIVE_SANDBOX_ENV = {
+  ...GATE_ENV,
+  SYNC_RECORD_GATE_PROPERTY: "sandbox_test_field",
   SYNC_CREATE_GATE_PROPERTY: CREATES,
   SYNC_UPDATE_GATE_PROPERTY: UPDATES
 };
@@ -301,11 +319,26 @@ function assertRefused(env, name, label = JSON.stringify(env)) {
   });
 }
 
-test("[BR4][3.12] the sandbox with neither path setting reads sandbox_test_field on both paths", () => {
+// Valid for the worker and the poller, with these gate properties on each path.
+function assertLoads(env, gates, label = JSON.stringify(env)) {
+  withEnv(env, () => {
+    for (const validation of [validateConfig(), validateIntakePollerConfig()]) {
+      assert.equal(validation.isValid, true, label);
+      assert.deepEqual(validation.missing, [], label);
+      assert.deepEqual(validation.invalid, [], label);
+    }
+    for (const config of [getConfig(), getIntakePollerConfig()]) {
+      assert.deepEqual(gateProperties(config.sync), gates, label);
+      // The retired setting leaves no trace in the configuration.
+      assert.equal("createGateProperty" in config.sync, false, label);
+    }
+  });
+}
+
+test("[BR4][3.12] the sandbox with no update gate setting reads sandbox_test_field on both paths", () => {
   withEnv(GATE_ENV, () => {
     for (const config of [getConfig(), getIntakePollerConfig()]) {
       assert.equal(config.sync.recordGateProperty, "sandbox_test_field");
-      assert.equal(config.sync.createGateProperty, null);
       assert.equal(config.sync.updateGateProperty, null);
       assert.deepEqual(gateProperties(config.sync), {
         create: ["sandbox_test_field"],
@@ -315,34 +348,71 @@ test("[BR4][3.12] the sandbox with neither path setting reads sandbox_test_field
   });
 });
 
-test("[BR4][3.12] a path gate setting of none is invalid configuration on both portals", () => {
-  for (const base of [GATE_ENV, PRODUCTION_ENV]) {
-    for (const name of ["SYNC_CREATE_GATE_PROPERTY", "SYNC_UPDATE_GATE_PROPERTY"]) {
-      for (const none of ["none", " NONE ", " None "]) {
-        assertRefused({ ...base, [name]: none }, name);
-      }
+test("[BR4][3.12][12/15] SYNC_CREATE_GATE_PROPERTY present, absent, blank, misspelt or none: the sandbox and production load and gate exactly the same", () => {
+  for (const create of CREATE_SETTING_STATES) {
+    const label = `create setting ${JSON.stringify(create)}`;
+    // The sandbox as it is set today: create on the record gate, update on both.
+    assertLoads(
+      { ...LIVE_SANDBOX_ENV, [C]: create },
+      { create: ["sandbox_test_field"], update: ["sandbox_test_field", UPDATES] },
+      `sandbox, ${label}`
+    );
+    // The sandbox with the record gate alone.
+    assertLoads(
+      { ...GATE_ENV, [C]: create },
+      { create: ["sandbox_test_field"], update: ["sandbox_test_field"] },
+      `sandbox record gate only, ${label}`
+    );
+    // Production without and with a record gate.
+    assertLoads({ ...PRODUCTION_ENV, [C]: create }, { create: [], update: [UPDATES] }, `production, ${label}`);
+    assertLoads(
+      { ...PRODUCTION_ENV, [C]: create, [R]: "sandbox_test_field" },
+      { create: ["sandbox_test_field"], update: ["sandbox_test_field", UPDATES] },
+      `production with a record gate, ${label}`
+    );
+  }
+});
+
+test("[BR4][3.12][12/15] SYNC_CREATE_GATE_PROPERTY is never reported missing or invalid, on either portal", () => {
+  for (const base of [GATE_ENV, LIVE_SANDBOX_ENV, PRODUCTION_ENV, { ...PRODUCTION_ENV, [U]: undefined }]) {
+    for (const create of CREATE_SETTING_STATES) {
+      withEnv({ ...base, [C]: create }, () => {
+        for (const validation of [validateConfig(), validateIntakePollerConfig()]) {
+          assert.equal(validation.missing.includes(C), false, JSON.stringify(create));
+          assert.equal(validation.invalid.includes(C), false, JSON.stringify(create));
+        }
+      });
     }
   }
 });
 
-test("[BR4][3.12] production refuses a missing, swapped, misspelt or other gate property name", () => {
-  const cases = [
-    [{ SYNC_CREATE_GATE_PROPERTY: undefined }, ["SYNC_CREATE_GATE_PROPERTY"]],
-    [{ SYNC_UPDATE_GATE_PROPERTY: "" }, ["SYNC_UPDATE_GATE_PROPERTY"]],
-    [
-      { SYNC_CREATE_GATE_PROPERTY: UPDATES, SYNC_UPDATE_GATE_PROPERTY: CREATES },
-      ["SYNC_CREATE_GATE_PROPERTY", "SYNC_UPDATE_GATE_PROPERTY"]
-    ],
-    [{ SYNC_CREATE_GATE_PROPERTY: "centralreach_create_only" }, ["SYNC_CREATE_GATE_PROPERTY"]],
+test("[BR4][3.12] SYNC_UPDATE_GATE_PROPERTY = none is invalid configuration on both portals", () => {
+  for (const base of [GATE_ENV, LIVE_SANDBOX_ENV, PRODUCTION_ENV]) {
+    for (const none of ["none", " NONE ", " None "]) {
+      assertRefused({ ...base, [U]: none }, U);
+    }
+  }
+});
+
+test("[BR4][3.12] production refuses a missing, misspelt or other update gate property name, whatever SYNC_CREATE_GATE_PROPERTY holds", () => {
+  const wrongNames = [
+    undefined,
+    "",
     // Case-sensitive: the name is sent to HubSpot as written.
-    [{ SYNC_CREATE_GATE_PROPERTY: "Centralreach_creates_only" }, ["SYNC_CREATE_GATE_PROPERTY"]],
-    [{ SYNC_UPDATE_GATE_PROPERTY: "CentralReach_Updates_Only" }, ["SYNC_UPDATE_GATE_PROPERTY"]],
-    [{ SYNC_CREATE_GATE_PROPERTY: "sandbox_test_field" }, ["SYNC_CREATE_GATE_PROPERTY"]],
-    [{ SYNC_UPDATE_GATE_PROPERTY: "sync_to_centralreach" }, ["SYNC_UPDATE_GATE_PROPERTY"]]
+    "CentralReach_Updates_Only",
+    "centralreach_update_only",
+    "sync_to_centralreach",
+    "sandbox_test_field",
+    // The old create name does not stand in for the update name.
+    CREATES
   ];
-  for (const [change, names] of cases) {
-    for (const name of names) {
-      assertRefused({ ...PRODUCTION_ENV, ...change }, name, JSON.stringify(change));
+  for (const name of wrongNames) {
+    for (const create of [undefined, CREATES, UPDATES]) {
+      assertRefused(
+        { ...PRODUCTION_ENV, [U]: name, [C]: create, [R]: "sandbox_test_field" },
+        U,
+        JSON.stringify({ name, create })
+      );
     }
   }
 });
@@ -356,43 +426,29 @@ test("[BR4][3.12] production refuses SYNC_RECORD_GATE_PROPERTY = none and INCLUD
   }
 });
 
-test("[BR4][3.12] production with the exact two names and no SYNC_RECORD_GATE_PROPERTY is valid", () => {
+test("[BR4][3.12][12/15] production with the exact update gate name and no SYNC_RECORD_GATE_PROPERTY is valid; its create path then has no gate property", () => {
   // INCLUDE_TEST_RECORDS other than true (any case) is read as false at run time and not flagged.
   for (const extra of [
     {},
-    { SYNC_CREATE_GATE_PROPERTY: ` ${CREATES} ` },
+    { [U]: ` ${UPDATES} ` },
     { INCLUDE_TEST_RECORDS: "false" },
     { INCLUDE_TEST_RECORDS: "yes" },
     { INCLUDE_TEST_RECORDS: "1" }
   ]) {
+    assertLoads({ ...PRODUCTION_ENV, ...extra }, { create: [], update: [UPDATES] }, JSON.stringify(extra));
     withEnv({ ...PRODUCTION_ENV, ...extra }, () => {
-      for (const validation of [validateConfig(), validateIntakePollerConfig()]) {
-        assert.equal(validation.isValid, true, JSON.stringify(extra));
-        assert.deepEqual(validation.missing, []);
-        assert.deepEqual(validation.invalid, []);
-      }
-      for (const config of [getConfig(), getIntakePollerConfig()]) {
-        assert.deepEqual(config.sync.recordGateProperty, null);
-        assert.deepEqual(gateProperties(config.sync), { create: [CREATES], update: [UPDATES] });
-      }
+      assert.deepEqual(getConfig().sync.recordGateProperty, null);
       assert.equal(getConfig().sync.includeTestRecords, false);
     });
   }
 });
 
-// Decision 77: the two path names next to the record gate (the sandbox needs the record gate with
-// any path setting); "none" only with no path setting.
-test("[BR4][3.12] the sandbox accepts any two gate names with the record gate, SYNC_RECORD_GATE_PROPERTY = none without a path setting, and INCLUDE_TEST_RECORDS = true", () => {
-  withEnv(
-    { ...GATE_ENV, SYNC_CREATE_GATE_PROPERTY: "box_a", SYNC_UPDATE_GATE_PROPERTY: "box_b" },
-    () => {
-      assert.equal(validateConfig().isValid, true);
-      assert.equal(validateIntakePollerConfig().isValid, true);
-      assert.deepEqual(gateProperties(getConfig().sync), {
-        create: ["sandbox_test_field", "box_a"],
-        update: ["sandbox_test_field", "box_b"]
-      });
-    }
+// Decision 77: the update gate next to the record gate (the sandbox needs the record gate with
+// the update gate setting); "none" only with no update gate setting.
+test("[BR4][3.12] the sandbox accepts any update gate name with the record gate, SYNC_RECORD_GATE_PROPERTY = none without the update gate setting, and INCLUDE_TEST_RECORDS = true", () => {
+  assertLoads(
+    { ...GATE_ENV, [C]: "box_a", [U]: "box_b" },
+    { create: ["sandbox_test_field"], update: ["sandbox_test_field", "box_b"] }
   );
   withEnv({ ...GATE_ENV, SYNC_RECORD_GATE_PROPERTY: "none", INCLUDE_TEST_RECORDS: "true" }, () => {
     assert.equal(validateConfig().isValid, true);
@@ -402,22 +458,24 @@ test("[BR4][3.12] the sandbox accepts any two gate names with the record gate, S
   });
 });
 
-test("[BR4][3.12] with one path setting not set, SYNC_RECORD_GATE_PROPERTY is still required", () => {
+test("[BR4][3.12][12/15] with the update gate setting not set, SYNC_RECORD_GATE_PROPERTY is still required on both portals; the create setting does not stand in for it", () => {
   for (const portal of [SANDBOX_PORTAL, PRODUCTION_PORTAL]) {
-    withEnv(
-      { ...GATE_ENV, HUBSPOT_PORTAL_ID: portal, SYNC_RECORD_GATE_PROPERTY: undefined, SYNC_CREATE_GATE_PROPERTY: CREATES },
-      () => {
-        assert.equal(validateConfig().missing.includes("SYNC_RECORD_GATE_PROPERTY"), true, portal);
-        assert.equal(validateIntakePollerConfig().missing.includes("SYNC_RECORD_GATE_PROPERTY"), true, portal);
-      }
-    );
+    for (const create of [undefined, CREATES]) {
+      withEnv(
+        { ...GATE_ENV, HUBSPOT_PORTAL_ID: portal, [R]: undefined, [C]: create },
+        () => {
+          assert.equal(validateConfig().missing.includes(R), true, portal);
+          assert.equal(validateIntakePollerConfig().missing.includes(R), true, portal);
+        }
+      );
+    }
   }
 });
 
-// Zeke 2026-11-25: SYNC_RECORD_GATE_PROPERTY next to the two path settings is enforced on both
-// paths together with each path's own property. Every combination of the three settings, on both
+// Zeke 2026-11-25 and 12/15: the record gate, when set, is enforced on both paths; the update
+// gate adds its property to the update path. Every combination of the three settings, on both
 // portals: what is missing, what is invalid, and the gate properties of each path when valid.
-test("[BR4][3.12] every combination of the record gate and the two path settings, on the sandbox and in production", () => {
+test("[BR4][3.12][12/15] every combination of the record gate, the retired create setting and the update gate, on the sandbox and in production", () => {
   const RECORD = "sandbox_test_field";
   const combos = [];
   for (const record of [undefined, RECORD]) {
@@ -430,26 +488,13 @@ test("[BR4][3.12] every combination of the record gate and the two path settings
   for (const portal of [SANDBOX_PORTAL, PRODUCTION_PORTAL]) {
     for (const { record, creates, updates } of combos) {
       const label = JSON.stringify({ portal, record, creates, updates });
-      const bothPaths = Boolean(creates && updates);
-      // Decision 77: only production may leave the record gate out, and only with both paths.
-      const recordOptional = portal === PRODUCTION_PORTAL && bothPaths;
-      const expectedMissing = !record && !recordOptional ? ["SYNC_RECORD_GATE_PROPERTY"] : [];
-      // Production: each path setting must be its exact name, so a missing one is invalid.
-      const expectedInvalid =
-        portal === PRODUCTION_PORTAL
-          ? [
-              ...(creates ? [] : ["SYNC_CREATE_GATE_PROPERTY"]),
-              ...(updates ? [] : ["SYNC_UPDATE_GATE_PROPERTY"])
-            ]
-          : [];
+      // Decision 77: only production may leave the record gate out, and only with the update gate.
+      const recordOptional = portal === PRODUCTION_PORTAL && Boolean(updates);
+      const expectedMissing = !record && !recordOptional ? [R] : [];
+      // Production: the update gate must be its exact name, so a missing one is invalid.
+      const expectedInvalid = portal === PRODUCTION_PORTAL && !updates ? [U] : [];
       withEnv(
-        {
-          ...GATE_ENV,
-          HUBSPOT_PORTAL_ID: portal,
-          SYNC_RECORD_GATE_PROPERTY: record,
-          SYNC_CREATE_GATE_PROPERTY: creates,
-          SYNC_UPDATE_GATE_PROPERTY: updates
-        },
+        { ...GATE_ENV, HUBSPOT_PORTAL_ID: portal, [R]: record, [C]: creates, [U]: updates },
         () => {
           for (const validation of [validateConfig(), validateIntakePollerConfig()]) {
             assert.deepEqual(validation.missing, expectedMissing, label);
@@ -461,7 +506,7 @@ test("[BR4][3.12] every combination of the record gate and the two path settings
             return;
           }
           const expected = {
-            create: [record, creates].filter(Boolean),
+            create: [record].filter(Boolean),
             update: [record, updates].filter(Boolean)
           };
           for (const config of [getConfig(), getIntakePollerConfig()]) {
@@ -473,16 +518,18 @@ test("[BR4][3.12] every combination of the record gate and the two path settings
   }
 });
 
-test("[BR4][3.12] SYNC_RECORD_GATE_PROPERTY = none with the two path settings is refused on the sandbox (decision 77) and in production", () => {
-  const env = { ...GATE_ENV, SYNC_CREATE_GATE_PROPERTY: CREATES, SYNC_UPDATE_GATE_PROPERTY: UPDATES, SYNC_RECORD_GATE_PROPERTY: "none" };
-  assertRefused(env, "SYNC_RECORD_GATE_PROPERTY");
-  assertRefused({ ...env, HUBSPOT_PORTAL_ID: PRODUCTION_PORTAL }, "SYNC_RECORD_GATE_PROPERTY");
+test("[BR4][3.12] SYNC_RECORD_GATE_PROPERTY = none with the update gate setting is refused on the sandbox (decision 77) and in production", () => {
+  for (const create of [undefined, CREATES]) {
+    const env = { ...GATE_ENV, [C]: create, [U]: UPDATES, [R]: "none" };
+    assertRefused(env, R);
+    assertRefused({ ...env, HUBSPOT_PORTAL_ID: PRODUCTION_PORTAL }, R);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------
-// Decision 77 (Zeke 2026-11-25, "Build the guard"): on the sandbox a path gate setting never runs
-// without the record gate. A missing, blank or "none" SYNC_RECORD_GATE_PROPERTY next to one or
-// both path settings is refused before any HubSpot or CentralReach call. Production unchanged.
+// Decision 77 (Zeke 2026-11-25, "Build the guard"): on the sandbox the update gate setting never
+// runs without the record gate. A missing, blank or "none" SYNC_RECORD_GATE_PROPERTY next to it
+// is refused before any HubSpot or CentralReach call. Production unchanged.
 // ---------------------------------------------------------------------------------------------
 
 // Not set, blank, spaces, "none" in two cases. The first three are reported missing, "none" invalid.
@@ -493,10 +540,9 @@ const RECORD_GATE_REFUSED = [
   ["none", "invalid"],
   [" NONE ", "invalid"]
 ];
-const SANDBOX_PATH_SETTINGS = [
-  ["both path settings", { SYNC_CREATE_GATE_PROPERTY: CREATES, SYNC_UPDATE_GATE_PROPERTY: UPDATES }],
-  ["the create path setting only", { SYNC_CREATE_GATE_PROPERTY: CREATES }],
-  ["the update path setting only", { SYNC_UPDATE_GATE_PROPERTY: UPDATES }]
+const SANDBOX_UPDATE_GATE_SETTINGS = [
+  ["the update gate setting", { [U]: UPDATES }],
+  ["the update gate setting next to the retired create setting", { [C]: CREATES, [U]: UPDATES }]
 ];
 
 // The worker and the poller both refuse it, name SYNC_RECORD_GATE_PROPERTY and print no value.
@@ -523,8 +569,8 @@ function assertRecordGateRefused(env, kind, label) {
   });
 }
 
-test("[BR4][3.12] decision 77: on the sandbox, one or both path settings with SYNC_RECORD_GATE_PROPERTY not set, blank, spaces or none is refused and names the setting without its value", () => {
-  for (const [paths, pathEnv] of SANDBOX_PATH_SETTINGS) {
+test("[BR4][3.12] decision 77: on the sandbox, the update gate setting with SYNC_RECORD_GATE_PROPERTY not set, blank, spaces or none is refused and names the setting without its value", () => {
+  for (const [paths, pathEnv] of SANDBOX_UPDATE_GATE_SETTINGS) {
     for (const [record, kind] of RECORD_GATE_REFUSED) {
       assertRecordGateRefused(
         { ...GATE_ENV, ...pathEnv, SYNC_RECORD_GATE_PROPERTY: record },
@@ -535,20 +581,22 @@ test("[BR4][3.12] decision 77: on the sandbox, one or both path settings with SY
   }
 });
 
-test("[BR4][3.12] decision 77: on the sandbox, one or both path settings with the record gate set are accepted and gate on the record gate too", () => {
-  for (const [paths, pathEnv] of SANDBOX_PATH_SETTINGS) {
-    withEnv({ ...GATE_ENV, ...pathEnv, SYNC_RECORD_GATE_PROPERTY: " sandbox_test_field " }, () => {
-      for (const validation of [validateConfig(), validateIntakePollerConfig()]) {
-        assert.equal(validation.isValid, true, paths);
-      }
-      const expected = {
-        create: ["sandbox_test_field", pathEnv.SYNC_CREATE_GATE_PROPERTY].filter(Boolean),
-        update: ["sandbox_test_field", pathEnv.SYNC_UPDATE_GATE_PROPERTY].filter(Boolean)
-      };
-      for (const config of [getConfig(), getIntakePollerConfig()]) {
-        assert.deepEqual(gateProperties(config.sync), expected, paths);
-      }
-    });
+test("[BR4][3.12][12/15] decision 77: on the sandbox, the retired create setting alone does not trip the guard: the record gate is still required, and none is the off switch as with no path setting", () => {
+  for (const blank of [undefined, "", "   "]) {
+    assertRecordGateRefused({ ...GATE_ENV, [C]: CREATES, [R]: blank }, "missing", JSON.stringify(blank));
+  }
+  for (const none of ["none", " NONE "]) {
+    assertLoads({ ...GATE_ENV, [C]: CREATES, [R]: none }, { create: [], update: [] }, none);
+  }
+});
+
+test("[BR4][3.12] decision 77: on the sandbox, the update gate setting with the record gate set is accepted and gates on the record gate too", () => {
+  for (const [paths, pathEnv] of SANDBOX_UPDATE_GATE_SETTINGS) {
+    assertLoads(
+      { ...GATE_ENV, ...pathEnv, SYNC_RECORD_GATE_PROPERTY: " sandbox_test_field " },
+      { create: ["sandbox_test_field"], update: ["sandbox_test_field", UPDATES] },
+      paths
+    );
   }
 });
 
@@ -579,31 +627,25 @@ test("[BR4][3.12] decision 77: on the sandbox with no path setting, the record g
   }
 });
 
-// Production, the 8 combinations of record gate (not set / set) x create path x update path,
-// plus "none": the outcomes from before decision 77, written out by hand.
-test("[BR4][3.12] decision 77: production behaves exactly as before in every combination of the record gate and the two path settings", () => {
+// Production, every combination of the record gate (not set / set / none) and the update gate
+// (not set / set), each with the retired create setting left out and set. The outcomes are the
+// 12/15 rule, written out by hand (not a comparison with d1568eb, which refused production
+// without the create setting); the create setting is not reported and adds no gate property.
+test("[BR4][3.12][12/15] production gate settings match the 12/15 rule: every combination of the record gate and the update gate gives the missing and invalid settings written out here, the same with and without SYNC_CREATE_GATE_PROPERTY", () => {
   const RECORD = "sandbox_test_field";
-  const C = "SYNC_CREATE_GATE_PROPERTY";
-  const U = "SYNC_UPDATE_GATE_PROPERTY";
-  const R = "SYNC_RECORD_GATE_PROPERTY";
-  // [record, creates, updates, expected missing, expected invalid, gates when valid]
+  // [record, updates, expected missing, expected invalid, gates when valid]
   const table = [
-    [undefined, undefined, undefined, [R], [C, U]],
-    [undefined, CREATES, undefined, [R], [U]],
-    [undefined, undefined, UPDATES, [R], [C]],
-    [undefined, CREATES, UPDATES, [], [], { create: [CREATES], update: [UPDATES] }],
-    [RECORD, undefined, undefined, [], [C, U]],
-    [RECORD, CREATES, undefined, [], [U]],
-    [RECORD, undefined, UPDATES, [], [C]],
-    [RECORD, CREATES, UPDATES, [], [], { create: [RECORD, CREATES], update: [RECORD, UPDATES] }],
-    ["none", CREATES, UPDATES, [], [R]],
-    ["none", undefined, undefined, [], [C, U, R]]
+    [undefined, undefined, [R], [U]],
+    [undefined, UPDATES, [], [], { create: [], update: [UPDATES] }],
+    [RECORD, undefined, [], [U]],
+    [RECORD, UPDATES, [], [], { create: [RECORD], update: [RECORD, UPDATES] }],
+    ["none", UPDATES, [], [R]],
+    ["none", undefined, [], [U, R]]
   ];
-  for (const [record, creates, updates, missing, invalid, gates] of table) {
-    const label = JSON.stringify({ record, creates, updates });
-    withEnv(
-      { ...PRODUCTION_ENV, SYNC_RECORD_GATE_PROPERTY: record, [C]: creates, [U]: updates },
-      () => {
+  for (const [record, updates, missing, invalid, gates] of table) {
+    for (const creates of [undefined, CREATES]) {
+      const label = JSON.stringify({ record, creates, updates });
+      withEnv({ ...PRODUCTION_ENV, [R]: record, [C]: creates, [U]: updates }, () => {
         for (const validation of [validateConfig(), validateIntakePollerConfig()]) {
           assert.deepEqual(validation.missing, missing, label);
           assert.deepEqual(validation.invalid, invalid, label);
@@ -616,28 +658,20 @@ test("[BR4][3.12] decision 77: production behaves exactly as before in every com
         for (const config of [getConfig(), getIntakePollerConfig()]) {
           assert.deepEqual(gateProperties(config.sync), gates, label);
         }
-      }
-    );
+      });
+    }
   }
 });
 
-// A record gate named the same as a path property would be merged into that path's property by
-// gateProperties, gating the path on that checkbox alone.
-test("[BR4][3.12] decision 77: on the sandbox, a record gate that names a path property (any case) is refused without its value; a different name is accepted", () => {
-  const pathEnvs = [
-    { SYNC_CREATE_GATE_PROPERTY: "box_a", SYNC_UPDATE_GATE_PROPERTY: "box_b" },
-    { SYNC_CREATE_GATE_PROPERTY: "box_a" },
-    { SYNC_UPDATE_GATE_PROPERTY: "box_b" }
-  ];
-  for (const pathEnv of pathEnvs) {
-    const sameNames = [
-      ...Object.values(pathEnv),
-      ...Object.values(pathEnv).map((name) => ` ${name.toUpperCase()} `),
-      CREATES,
-      UPDATES,
-      "CentralReach_Creates_Only"
-    ];
-    for (const record of sameNames) {
+test("[BR4][3.12] the production update gate name is centralreach_updates_only and it is the only production path gate", () => {
+  assert.deepEqual({ ...PRODUCTION_GATE_PROPERTIES }, { SYNC_UPDATE_GATE_PROPERTY: "centralreach_updates_only" });
+});
+
+// A record gate named the same as the update gate property would be merged into the update path's
+// property by gateProperties, gating that path on that checkbox alone.
+test("[BR4][3.12] decision 77: on the sandbox, a record gate that names the update gate property (any case) is refused without its value; a different name is accepted", () => {
+  for (const pathEnv of [{ [C]: "box_a", [U]: "box_b" }, { [U]: "box_b" }]) {
+    for (const record of ["box_b", " BOX_B ", UPDATES, "CentralReach_Updates_Only"]) {
       assertRecordGateRefused(
         { ...GATE_ENV, ...pathEnv, SYNC_RECORD_GATE_PROPERTY: record },
         "invalid",
@@ -645,41 +679,23 @@ test("[BR4][3.12] decision 77: on the sandbox, a record gate that names a path p
       );
     }
   }
-  for (const record of [CREATES, UPDATES]) {
-    assertRecordGateRefused(
-      { ...GATE_ENV, SYNC_CREATE_GATE_PROPERTY: CREATES, SYNC_UPDATE_GATE_PROPERTY: UPDATES, SYNC_RECORD_GATE_PROPERTY: record },
-      "invalid",
-      `production names, record gate ${record}`
-    );
-  }
-  withEnv(
-    { ...GATE_ENV, SYNC_CREATE_GATE_PROPERTY: CREATES, SYNC_UPDATE_GATE_PROPERTY: UPDATES, SYNC_RECORD_GATE_PROPERTY: "box_c" },
-    () => {
-      assert.equal(validateConfig().isValid, true);
-      assert.deepEqual(gateProperties(getConfig().sync), {
-        create: ["box_c", CREATES],
-        update: ["box_c", UPDATES]
-      });
-    }
-  );
+  assertRecordGateRefused({ ...LIVE_SANDBOX_ENV, [R]: UPDATES }, "invalid", "production update name as the record gate");
+  // 12/15: the retired create setting's value is not a path property, so it is not compared.
+  assertLoads({ ...GATE_ENV, [C]: "box_a", [U]: "box_b", [R]: "box_a" }, { create: ["box_a"], update: ["box_a", "box_b"] });
+  assertLoads({ ...LIVE_SANDBOX_ENV, [R]: "box_c" }, { create: ["box_c"], update: ["box_c", UPDATES] });
 });
 
 // The portal ID is trimmed before the production check, so a padded production ID gets production
 // rules: the record gate may be left out, and INCLUDE_TEST_RECORDS = true is refused.
 test("[BR4][3.12] a space-padded production HUBSPOT_PORTAL_ID gets the production gate rules", () => {
   const padded = { ...PRODUCTION_ENV, HUBSPOT_PORTAL_ID: ` ${PRODUCTION_PORTAL} ` };
-  withEnv(padded, () => {
-    for (const validation of [validateConfig(), validateIntakePollerConfig()]) {
-      assert.deepEqual(validation.missing, []);
-      assert.deepEqual(validation.invalid, []);
-    }
-    assert.deepEqual(gateProperties(getConfig().sync), { create: [CREATES], update: [UPDATES] });
-  });
+  assertLoads(padded, { create: [], update: [UPDATES] });
   assertRefused({ ...padded, INCLUDE_TEST_RECORDS: "true" }, "INCLUDE_TEST_RECORDS");
+  assertRefused({ ...padded, [U]: undefined, [R]: "sandbox_test_field" }, U);
 });
 
 // ---------------------------------------------------------------------------------------------
-// Decision 77, run level: with the guard tripped (sandbox, both path settings, record gate not
+// Decision 77, run level: with the guard tripped (sandbox, the update gate setting, record gate not
 // set or "none"), every entry point stops before any HubSpot or CentralReach call. The real
 // getConfig / getIntakePollerConfig run; every HubSpot, CentralReach, Cosmos and Service Bus
 // dependency only counts its calls, and any axios request is counted too.
@@ -886,3 +902,74 @@ for (const [label, env] of GUARD_TRIPPED_ENVS) {
     assert.deepEqual(httpCalls, []);
   });
 }
+
+// ---------------------------------------------------------------------------------------------
+// Fix pass 12/15 (review SHOULD-FIX 2): the retired create gate box is still refused as the
+// sandbox record gate (as d1568eb did), and a left-over SYNC_CREATE_GATE_PROPERTY gets one
+// warning, never an error. The import is here, not at the top, so no earlier line of this file
+// moves (the test matrix cites tests by line).
+// ---------------------------------------------------------------------------------------------
+import { resetRetiredCreateGateWarning, warnRetiredCreateGateSetting } from "../../lib/config.mjs";
+
+test("[BR4][3.12][12/15] decision 77: on the sandbox, a record gate that names the retired box centralreach_creates_only (any case) is refused, with the create setting present or left out", () => {
+  for (const createSetting of [undefined, CREATES, "box_a"]) {
+    for (const record of [CREATES, ` ${CREATES} `, "CentralReach_Creates_Only", "CENTRALREACH_CREATES_ONLY"]) {
+      assertRecordGateRefused(
+        { ...GATE_ENV, [C]: createSetting, [U]: UPDATES, [R]: record },
+        "invalid",
+        `create setting ${JSON.stringify(createSetting)}, record gate ${JSON.stringify(record)}`
+      );
+    }
+  }
+  // The live sandbox value, and any other name, still loads.
+  assertLoads(LIVE_SANDBOX_ENV, { create: ["sandbox_test_field"], update: ["sandbox_test_field", UPDATES] });
+  assertLoads({ ...LIVE_SANDBOX_ENV, [R]: "centralreach_creates" }, { create: ["centralreach_creates"], update: ["centralreach_creates", UPDATES] });
+});
+
+test("[BR4][3.12][12/15] a left-over SYNC_CREATE_GATE_PROPERTY logs one warning at config load that it is ignored, never fails, and changes nothing; no warning when it is left out or blank", () => {
+  const warnings = [];
+  const realWarn = console.warn;
+  console.warn = (...args) => warnings.push(args);
+  try {
+    // Left out or blank: no warning, however often the configuration loads.
+    for (const value of [undefined, "", "   "]) {
+      resetRetiredCreateGateWarning();
+      withEnv({ ...LIVE_SANDBOX_ENV, [C]: value }, () => {
+        getConfig();
+        getIntakePollerConfig();
+      });
+      assert.deepEqual(warnings, [], JSON.stringify(value));
+    }
+    // Present, with any value, on either portal: one warning for the process, and the same load.
+    for (const env of [LIVE_SANDBOX_ENV, PRODUCTION_ENV]) {
+      for (const value of [CREATES, "centralreach_create_only", "none"]) {
+        resetRetiredCreateGateWarning();
+        warnings.length = 0;
+        withEnv({ ...env, [C]: value }, () => {
+          const first = getConfig();
+          const again = getConfig();
+          const poller = getIntakePollerConfig();
+          assert.deepEqual(again.sync, first.sync);
+          assert.deepEqual(gateProperties(poller.sync), gateProperties(first.sync));
+          assert.equal("createGateProperty" in first.sync, false);
+        });
+        assert.equal(warnings.length, 1, value);
+        assert.match(String(warnings[0][0]), /SYNC_CREATE_GATE_PROPERTY is set but ignored/, value);
+        // The line names the setting, never its value.
+        assert.equal(JSON.stringify(warnings[0]).includes(value), false, value);
+      }
+    }
+    // A logger that throws does not stop the load.
+    resetRetiredCreateGateWarning();
+    assert.equal(
+      warnRetiredCreateGateSetting({ [C]: CREATES }, () => {
+        throw new Error("log failed");
+      }),
+      true
+    );
+    assert.equal(warnRetiredCreateGateSetting({ [C]: CREATES }), false);
+  } finally {
+    console.warn = realWarn;
+    resetRetiredCreateGateWarning();
+  }
+});

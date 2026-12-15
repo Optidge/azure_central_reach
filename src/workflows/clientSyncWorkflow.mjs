@@ -406,6 +406,7 @@ export async function runClientSyncWorkflow(
       properties: deal?.properties,
       linked: Boolean(existingContactId),
       hubspotHasCrId: hubspotHasContactId,
+      portalId: portal.portalId,
       includeTestRecords: Boolean(config.sync?.includeTestRecords),
       gates
     });

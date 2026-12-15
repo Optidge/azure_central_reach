@@ -437,7 +437,8 @@ test("[BR1][3.2] an unlinked record whose Entered in CentralReach is not Yes is 
   poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: recent }));
   poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "No", hs_lastmodifieddate: recent }));
   poller.hubspot.add(CASE_TYPE, "3", gated({ hs_lastmodifieddate: recent }));
-  // BT/RBT and BCBA (12/11): the trigger is not read; the creates box decides (no create gate here).
+  // BT/RBT and BCBA (12/15): send_to_onboarding = true is the create signal; send_to_credentialing
+  // is not read. Every record here changed inside the waiting time.
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_onboarding: "true", hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ send_to_onboarding: "NA", hs_lastmodifieddate: recent }));
@@ -449,7 +450,7 @@ test("[BR1][3.2] an unlinked record whose Entered in CentralReach is not Yes is 
 
   // The changed-since search queues no unlinked Case, Yes or not. 12/02 Zeke: an unlinked Case
   // with Entered = Yes is a backup create only once it waited 60 minutes (caseCreateWebhookOnly).
-  // 12/04 Zeke: the same for an unlinked employee (12/11: whose creates box is ticked); these
+  // 12/04 Zeke: the same for an unlinked employee (12/15: with send_to_onboarding true); these
   // changed 30 minutes ago, inside the 60-minute wait (employeeCreateWebhookOnly).
   assert.deepEqual(dealIds(poller.queues.client), []);
   assert.deepEqual(recordIds(poller.queues.employee), []);
@@ -488,7 +489,8 @@ test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke) and, 
     assert.deepEqual(branch(objectTypeId, "employee_id"), [
       { propertyName: "employee_id", operator: "HAS_PROPERTY" }
     ]);
-    // 12/04 Zeke: no create group; the backup create search is its own. 12/11: no trigger property.
+    // 12/04 Zeke: no create group; the backup create search is its own (12/15: it carries
+    // send_to_onboarding; the changed-since search does not).
     assert.deepEqual(branch(objectTypeId, "send_to_credentialing"), []);
     assert.deepEqual(branch(objectTypeId, "send_to_onboarding"), []);
     assert.equal(poller.hubspot.requestsFor(objectTypeId)[0].body.filterGroups.length, 1);
@@ -496,7 +498,8 @@ test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke) and, 
 });
 
 test("[BR14][3.2] no linked recheck, dedupe entry or lookback is left: one search per entity and only checkpoints in Cosmos", async () => {
-  // 12/11: the employee backup create search runs only with a create gate configured.
+  // 12/15: SYNC_CREATE_GATE_PROPERTY is still set here (as in Azure today); it is not read. The
+  // employee backup create search runs on the record gate.
   const config = withEnv({ ...POLLER_ENV, SYNC_CREATE_GATE_PROPERTY: "centralreach_creates_only" }, () =>
     getIntakePollerConfig()
   );
@@ -600,8 +603,8 @@ test("[BR14][3.3] a failed Case search still runs both employee searches", async
 });
 
 test("[BR14][3.3] a failed BT/RBT search still runs the BCBA search", async () => {
-  // 12/11: the employee backup create search runs only with a create gate configured.
-  const poller = setupPoller({ now: NOW, config: pollerConfig({ createGateProperty: "centralreach_creates_only" }) });
+  // 12/15: the employee backup create search runs with the record gate (pollerConfig default).
+  const poller = setupPoller({ now: NOW, config: pollerConfig() });
   const recent = poller.minutesAgo(30);
   poller.hubspot.add(CASE_TYPE, "1", gated({ client_id_number: "5001", hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ employee_id: "7002", hs_lastmodifieddate: recent }));

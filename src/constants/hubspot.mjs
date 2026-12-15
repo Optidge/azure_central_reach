@@ -56,12 +56,14 @@ export const CASE_EXCLUDED_STAGE_IDS = Object.freeze([
 ]);
 
 // Guide Requirement 1 entry gate (the Case create signal): a multi-checkbox that must contain Yes.
-// BCBA and BT/RBT have no trigger property in the code (Zeke 2026-12-11: "The code shouldn't be
-// hardcoding the trigger"). Their trigger lives only in the HubSpot "creates" workflows, which tick
-// the create gate box (SYNC_CREATE_GATE_PROPERTY); the code reads that box
-// (src/lib/syncEligibility.mjs employeeCreateSignalIsSet).
 export const CASE_ENTRY_PROPERTY = "enter_in_central_reach";
 export const ENTRY_YES_VALUE = "Yes";
+// The BCBA and BT/RBT create signal (Zeke 2026-12-15: "Sandbox Test = True plus the employee's own
+// create trigger"; the HubSpot create workflows enrol on it). An unlinked employee is created only
+// when it is true (stored value "true", shown as Yes; BT/RBT also has the option NA, which is not
+// true). It replaces the create gate box `centralreach_creates_only` (12/11), which the code no
+// longer reads (src/lib/syncEligibility.mjs employeeCreateSignalIsSet).
+export const EMPLOYEE_CREATE_SIGNAL_PROPERTY = "send_to_onboarding";
 // Sandbox rounds are named in docs/workstreams/architecture-update/SANDBOX-TEST-PLAN.md.
 // sandbox_test_field = true. test_record stays blank. npm test does not create those records.
 export const TEST_RECORD_PROPERTY = "test_record";

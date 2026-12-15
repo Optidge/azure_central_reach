@@ -13,7 +13,7 @@ import {
   SWEEP_MAX_MESSAGES_PER_RUN,
   SWEEP_MESSAGES_PER_MINUTE
 } from "../../workflows/intakePollerWorkflow.mjs";
-import { CREATES_BOX, SANDBOX_PORTAL, queueContext } from "./stage2Fakes.mjs";
+import { CREATE_SIGNAL, SANDBOX_PORTAL, queueContext } from "./stage2Fakes.mjs";
 import {
   CASE_TYPE,
   EXCLUDED_STAGES,
@@ -191,12 +191,16 @@ test("[BR14][3.5] a failed sweep search for one entity still sweeps the others, 
   assert.equal(again.summary.sweep.done, true);
 });
 
-test("[BR10][3.5] 12/02 / 12/04 / 12/11 Zeke: the sweep queues every unlinked Case with Entered = Yes and every unlinked employee whose create box is ticked past the waiting time, whatever its status; the waiting branch is gone", async () => {
-  const poller = setupPoller({ now: EIGHT, config: pollerConfig({ createGateProperty: CREATES_BOX }) });
-  // The create gate is configured, so every unlinked record (Case too) needs its creates box.
-  const ticked = (properties) => gated({ [CREATES_BOX]: "true", ...properties });
-  poller.hubspot.add(CASE_TYPE, "1", ticked({ enter_in_central_reach: "Yes", last_sync_status: "waiting" }));
-  poller.hubspot.add(CASE_TYPE, "2", ticked({ enter_in_central_reach: "Yes", last_sync_status: "error" }));
+test("[BR10][3.5] 12/02 / 12/04 / 12/15 Zeke: the sweep queues every unlinked Case with Entered = Yes and every unlinked employee with send_to_onboarding true past the waiting time, whatever its status; the waiting branch is gone", async () => {
+  const poller = setupPoller({ now: EIGHT, config: pollerConfig() });
+  // 12/15: an unlinked employee needs the record gate and send_to_onboarding = true; a Case needs
+  // the record gate and Entered = Yes (no create box on either).
+  const ticked = (properties) => gated({ [CREATE_SIGNAL]: "true", ...properties });
+  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", last_sync_status: "waiting" }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", last_sync_status: "error" }));
+  // 12/15: a Case with only the 12/11 create box, and one outside the record gate: not queued.
+  poller.hubspot.add(CASE_TYPE, "3", gated({ centralreach_creates_only: "true", last_sync_status: "waiting" }));
+  poller.hubspot.add(CASE_TYPE, "4", { enter_in_central_reach: "Yes", hs_lastmodifieddate: OLD });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", ticked({ last_sync_status: "waiting" }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", ticked({ last_sync_status: "error" }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "13", ticked({ last_sync_status: "success" }));
@@ -204,17 +208,21 @@ test("[BR10][3.5] 12/02 / 12/04 / 12/11 Zeke: the sweep queues every unlinked Ca
   // Linked and waiting (the temporary External System ID): queued once, not twice.
   poller.hubspot.add(SANDBOX_BT_TYPE, "15", gated({ employee_id: "7001", last_sync_status: "waiting" }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", ticked({ last_sync_status: "waiting" }));
-  // 12/04: changed 30 minutes ago (inside the 60-minute wait): not queued. 12/11: the trigger
-  // alone (send_to_onboarding = true, send_to_credentialing = Yes) with no ticked box: not queued.
+  // 12/04: changed 30 minutes ago (inside the 60-minute wait): not queued. 12/15: the 12/11 create
+  // box and send_to_credentialing = Yes with send_to_onboarding blank, false or NA: not queued.
+  // send_to_onboarding = true outside the record gate: not queued.
   poller.hubspot.add(SANDBOX_BT_TYPE, "16", ticked({ hs_lastmodifieddate: "2026-11-20T07:30:00.000Z" }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", gated({ send_to_onboarding: "true", send_to_credentialing: "Yes", last_sync_status: "waiting" }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", gated({ centralreach_creates_only: "true", send_to_credentialing: "Yes", last_sync_status: "waiting" }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "23", gated({ centralreach_creates_only: "true", [CREATE_SIGNAL]: "false" }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "17", gated({ centralreach_creates_only: "true", [CREATE_SIGNAL]: "NA" }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "18", { [CREATE_SIGNAL]: "true", hs_lastmodifieddate: OLD });
 
   const sweep = await runAt(poller, EIGHT);
 
   // 12/02 Zeke: both unlinked Cases have Entered = Yes and were last modified more than the
   // waiting time ago, so both are queued as backup creates, whatever their status. 12/04 Zeke:
-  // the same for the unlinked employees whose create box is ticked (12/11; the worker checks the
-  // clock again); the linked 15 is queued once.
+  // the same for the unlinked employees with send_to_onboarding true (12/15; the worker checks
+  // the clock again); the linked 15 is queued once.
   assert.deepEqual(sweep.cases, ["1", "2"]);
   assert.deepEqual(sweep.employees, ["11", "12", "13", "14", "15", "21"]);
 });
@@ -233,11 +241,11 @@ test("[BR18][3.5] a linked record whose value changed with no edit is not found 
 });
 
 test("[BR4][3.5] with the record gate set, both sweep branches carry the gate filter and a record outside the gate is not queued", async () => {
-  const poller = setupPoller({ now: EIGHT, config: pollerConfig({ createGateProperty: CREATES_BOX }) });
+  const poller = setupPoller({ now: EIGHT, config: pollerConfig() });
   addOneLinkedOfEach(poller);
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", hs_lastmodifieddate: OLD });
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", { [GATE]: "false", employee_id: "7003", hs_lastmodifieddate: OLD });
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [CREATES_BOX]: "true", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [CREATE_SIGNAL]: "true", hs_lastmodifieddate: OLD });
 
   const sweep = await runAt(poller, EIGHT);
 
@@ -247,41 +255,54 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
   assert.equal(requests.length, 3);
   // 12/02 Zeke: the Case sweep has the linked group and the backup create group (Entered = Yes,
   // last modified at least the waiting time ago), both with the gate filter; no waiting group.
-  // The creates box is the create path's own gate, on the backup create group only.
+  // 12/15: no create box and no employee signal in the Case search; the backup create group
+  // also requires an empty CR ID.
   const [caseRequest, ...employeeRequests] = requests;
   assert.equal(caseRequest.objectTypeId, CASE_TYPE);
   assert.deepEqual(
     filtersOf(caseRequest, GATE),
     [0, 1].map(() => ({ propertyName: GATE, operator: "EQ", value: "true" }))
   );
-  assert.deepEqual(filtersOf(caseRequest, CREATES_BOX), [
+  assert.deepEqual(filtersOf(caseRequest, CREATE_SIGNAL), [undefined, undefined]);
+  assert.deepEqual(filtersOf(caseRequest, "enter_in_central_reach"), [
     undefined,
-    { propertyName: CREATES_BOX, operator: "EQ", value: "true" }
+    { propertyName: "enter_in_central_reach", operator: "CONTAINS_TOKEN", value: "Yes" }
   ]);
+  assert.deepEqual(filtersOf(caseRequest, "client_id_number"), [
+    { propertyName: "client_id_number", operator: "HAS_PROPERTY" },
+    { propertyName: "client_id_number", operator: "NOT_HAS_PROPERTY" }
+  ]);
+  assert.equal(JSON.stringify(caseRequest.body).includes("centralreach_creates_only"), false);
+  for (const group of caseRequest.body.filterGroups) {
+    assert.equal(group.filters.length <= 6, true, "HubSpot allows six filters in a group");
+  }
   assert.deepEqual(filtersOf(caseRequest, "last_sync_status").filter(Boolean), []);
   assert.deepEqual(filtersOf(caseRequest, "hs_lastmodifieddate"), [
     undefined,
     { propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }
   ]);
   for (const request of employeeRequests) {
-    // 12/04 Zeke: linked, or the backup create group (12/11: the workflow-ticked creates box,
-    // once, and no trigger property; last modified at least the employee waiting time ago); no
-    // waiting group.
+    // 12/04 Zeke: linked, or the backup create group (12/15: the record gate, send_to_onboarding
+    // true, an empty CR ID, last modified at least the employee waiting time ago); no waiting
+    // group; the 12/11 create box is not searched.
     assert.equal(request.body.filterGroups.length, 2);
     assert.deepEqual(
       filtersOf(request, GATE),
       [0, 1].map(() => ({ propertyName: GATE, operator: "EQ", value: "true" }))
     );
     assert.deepEqual(filtersOf(request, "last_sync_status").filter(Boolean), []);
-    assert.deepEqual(filtersOf(request, CREATES_BOX), [
+    assert.deepEqual(filtersOf(request, CREATE_SIGNAL), [
       undefined,
-      { propertyName: CREATES_BOX, operator: "EQ", value: "true" }
+      { propertyName: CREATE_SIGNAL, operator: "EQ", value: "true" }
     ]);
-    const backupGroup = request.body.filterGroups[1].filters;
-    assert.equal(backupGroup.filter((filter) => filter.propertyName === CREATES_BOX).length, 1);
+    assert.equal(CREATE_SIGNAL, "send_to_onboarding");
+    assert.deepEqual(filtersOf(request, "employee_id"), [
+      { propertyName: "employee_id", operator: "HAS_PROPERTY" },
+      { propertyName: "employee_id", operator: "NOT_HAS_PROPERTY" }
+    ]);
     const names = request.body.filterGroups.flatMap((group) => group.filters.map((filter) => filter.propertyName));
     assert.equal(names.includes("send_to_credentialing"), false);
-    assert.equal(names.includes("send_to_onboarding"), false);
+    assert.equal(names.includes("centralreach_creates_only"), false);
     assert.deepEqual(filtersOf(request, "hs_lastmodifieddate"), [
       undefined,
       { propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }

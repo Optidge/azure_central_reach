@@ -26,7 +26,7 @@ import {
   pollerConfig,
   setupPoller
 } from "./stage3PollerFakes.mjs";
-import { CREATES_BOX, SANDBOX_PORTAL, employeeConfig, employeeWorkflowDeps } from "./stage2Fakes.mjs";
+import { CREATE_SIGNAL, SANDBOX_PORTAL, employeeConfig, employeeWorkflowDeps } from "./stage2Fakes.mjs";
 import { counters, linkedBt, setup, stage3Bcba, stage3Bt } from "./stage3WorkerFakes.mjs";
 
 const REQ = "12/04 Zeke: employee creates come from the webhook; the poller is a backup";
@@ -161,16 +161,18 @@ test(`[BR2][3.9] ${REQ}: a linked employee changed a moment ago is never held by
 // The poller
 // ---------------------------------------------------------------------------------------------
 
-test(`[BR1][3.2] ${REQ}: the poller queues an unlinked employee whose create box is ticked once, from the backup search, only after the waiting time`, async () => {
+test(`[BR1][3.2] ${REQ}: the poller queues an unlinked employee with send_to_onboarding true once, from the backup search, only after the waiting time`, async () => {
   const start = Date.parse("2026-12-04T06:00:00.000Z");
   const at = (minutes) => new Date(start + minutes * 60000).toISOString();
-  const poller = setupPoller({ config: pollerConfig({ createGateProperty: CREATES_BOX }), now: at(0) });
+  const poller = setupPoller({ config: pollerConfig(), now: at(0) });
   const changed = at(-30);
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ [CREATES_BOX]: "true", hs_lastmodifieddate: changed }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ [CREATES_BOX]: "true", hs_lastmodifieddate: changed }));
-  // No workflow tick (the trigger alone is not read), and outside the record gate: never queued.
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ send_to_onboarding: "true", hs_lastmodifieddate: changed }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [CREATES_BOX]: "true", hs_lastmodifieddate: changed });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ [CREATE_SIGNAL]: "true", hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ [CREATE_SIGNAL]: "true", hs_lastmodifieddate: changed }));
+  // The 12/11 create box alone (no send_to_onboarding), NA, a linked employee, and a record
+  // outside the record gate: never queued by the backup search.
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ centralreach_creates_only: "true", hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ [CREATE_SIGNAL]: "NA", hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [CREATE_SIGNAL]: "true", hs_lastmodifieddate: changed });
 
   // 30 minutes after the change: not due, not queued.
   await poller.run();

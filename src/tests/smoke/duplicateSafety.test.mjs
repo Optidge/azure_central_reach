@@ -224,9 +224,7 @@ function employeeDeps(overrides = {}) {
         hubspotPortalId: "52311591"
       },
       features: { allowEmployeeCreate: true, putOnlyMode: false },
-      ttl: { successTtlSeconds: 86400, failTtlSeconds: 3600 },
-      // 12/11 Zeke: the employee create signal is the workflow-ticked create gate box.
-      sync: { createGateProperty: "centralreach_creates_only" }
+      ttl: { successTtlSeconds: 86400, failTtlSeconds: 3600 }
     }),
     createHubSpotClient: () => {},
     createCentralReachClient: () => {},
@@ -240,7 +238,7 @@ function employeeDeps(overrides = {}) {
       // tests are about the CR id. BCBA: the United Care email (Zeke 12/14).
       properties: {
         hs_object_id: "2",
-        centralreach_creates_only: "true",
+        send_to_onboarding: "true",
         employee_id: "",
         ucaba_email_address: "pat@uca.example",
         ...overrides.properties

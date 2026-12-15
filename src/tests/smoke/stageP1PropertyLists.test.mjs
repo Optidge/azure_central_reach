@@ -22,7 +22,7 @@ import {
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import {
-  CREATES_BOX,
+  CREATE_SIGNAL,
   btRecord,
   caseRecord,
   clientWorkflowDeps,
@@ -115,18 +115,24 @@ test("[P.1] Case: gate, status, link and ID properties are in system", () => {
   );
 });
 
-test("[P.1] BT/RBT and BCBA: the checklist property, the start dates (Danny item 4) and the Inactive signal (Zeke 12/11) are in mustTrigger; no create trigger property (12/11 Zeke: the HubSpot workflow owns it)", () => {
+test("[P.1] BT/RBT and BCBA: the checklist property, the start dates (Danny item 4) and the Inactive signal (Zeke 12/11) and the create signal send_to_onboarding (Zeke 12/15) are in mustTrigger", () => {
   // Danny item 4 (12/11): the start dates that set a placeholder employee Active (names pending Sara).
   // Zeke 12/11 (S6): `inactive`, the Inactive signal.
+  // Zeke 12/15: `send_to_onboarding`, the create signal (replaces the 12/11 create gate box).
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), [
     "btrbt_in_cr_checklist",
     "final_confirmed_start_date_1",
     "final_confirmed_start_date_2",
-    "inactive"
+    "inactive",
+    "send_to_onboarding"
   ]);
   // Zeke 12/14: the BCBA activation property is ucaba_email_address, which is mapped, so it is a
   // trigger through the mapped list, not mustTrigger.
-  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), ["bcba_in_cr_checklist", "inactive"]);
+  assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), [
+    "bcba_in_cr_checklist",
+    "inactive",
+    "send_to_onboarding"
+  ]);
   assert.equal(BCBA_PROPERTIES.mapped.includes("ucaba_email_address"), true);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
   assert.deepEqual([...BCBA_PROPERTIES.signalOnly], []);
@@ -208,7 +214,7 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
       employeeType: "bcba",
       record: hubspotRecord({
         hs_object_id: "HS1",
-        [CREATES_BOX]: "true",
+        [CREATE_SIGNAL]: "true",
         employee_id: "",
         first_name: "Sam",
         last_name: "Lee",
@@ -247,9 +253,11 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
       // employee_id is listed and is also the configured CR ID property, as before the move.
       assert.deepEqual(
         sorted(properties),
-        sorted([...employeeRequestProperties(employeeType), "employee_id", "sandbox_test_field", CREATES_BOX]),
+        sorted([...employeeRequestProperties(employeeType), "employee_id", "sandbox_test_field"]),
         employeeType
       );
+      // 12/15: the create signal is one of the listed properties (mustTrigger).
+      assert.equal(properties.includes(CREATE_SIGNAL), true, employeeType);
     }
   }
 });

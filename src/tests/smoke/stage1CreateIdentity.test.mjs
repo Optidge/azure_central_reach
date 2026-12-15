@@ -79,8 +79,8 @@ function employeeRecord(employeeType, properties) {
     id,
     properties: {
       hs_object_id: id,
-      // 12/11 Zeke: the create signal is the workflow-ticked create gate box.
-      centralreach_creates_only: "true",
+      // 12/15 Zeke: the create signal is send_to_onboarding = true.
+      send_to_onboarding: "true",
       employee_id: "",
       first_name: "Alex",
       last_name: "Rivera",
@@ -100,7 +100,7 @@ function employeeHarness({
   employeeType = "bt_rbt",
   properties = {},
   features = { allowEmployeeCreate: true, putOnlyMode: false },
-  sync = { createGateProperty: "centralreach_creates_only" },
+  sync = {},
   crEmployee = { contact: { contactId: "7001", externalSystemId: "1000001", primaryEmail: "stored@example.com" } },
   findEmployeeByExternalSystemId = async () => ({ found: false, crContactId: null }),
   findHubSpotRecordsByEmployeeId = async () => [],

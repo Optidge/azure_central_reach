@@ -10,13 +10,16 @@
 //                (BR13), so a HubSpot workflow must not trigger on them.
 //
 // `npm run check:triggers` (row 3.10) reads mapped, signalOnly and mustTrigger.
-// No create trigger property is listed (Zeke 12/11): the HubSpot "creates" workflow owns it.
+// The create signal (Zeke 12/15: `send_to_onboarding`, EMPLOYEE_CREATE_SIGNAL_PROPERTY) is in
+// mustTrigger, as the Case's `enter_in_central_reach` is: the create workflow enrols on it and
+// the worker reads it to decide a create.
 // The CR ID property (employee_id unless configured otherwise) and the record gate property come
 // from configuration; the workflow adds them to the request.
 import { CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS } from "../../constants/centralReach.mjs";
 import {
   BCBA_CHECKLIST_PROPERTY,
   BT_RBT_CHECKLIST_PROPERTY,
+  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
   EMPLOYEE_INACTIVE_SIGNAL,
   EMPLOYEE_START_DATE_PROPERTIES,
   HUBSPOT_EMPLOYEE_TYPES,
@@ -63,7 +66,9 @@ export const BT_RBT_PROPERTIES = Object.freeze({
   // webhook (src/lib/placeholderActivation.mjs; names pending Sara, src/constants/hubspot.mjs).
   // Zeke 12/11 (S6): `inactive` = Inactive sets the employee Inactive, so it must send it too.
   // Not mapped: no hash, no MAPPING_VERSION change.
+  // Zeke 12/15: the create signal `send_to_onboarding` (read by the gate, not mapped).
   mustTrigger: Object.freeze([
+    EMPLOYEE_CREATE_SIGNAL_PROPERTY,
     BT_RBT_CHECKLIST_PROPERTY,
     ...EMPLOYEE_START_DATE_PROPERTIES[HUBSPOT_EMPLOYEE_TYPES.BT_RBT],
     EMPLOYEE_INACTIVE_SIGNAL.property
@@ -124,7 +129,12 @@ export const BCBA_PROPERTIES = Object.freeze({
   signalOnly: Object.freeze([]),
   // Zeke 12/11 (S6): the Inactive signal, as for BT/RBT above. The BCBA activation property
   // (Danny item 4; Zeke 12/14: `ucaba_email_address`) is mapped above, so it is not listed here.
-  mustTrigger: Object.freeze([BCBA_CHECKLIST_PROPERTY, EMPLOYEE_INACTIVE_SIGNAL.property]),
+  // Zeke 12/15: the create signal `send_to_onboarding` (read by the gate, not mapped).
+  mustTrigger: Object.freeze([
+    EMPLOYEE_CREATE_SIGNAL_PROPERTY,
+    BCBA_CHECKLIST_PROPERTY,
+    EMPLOYEE_INACTIVE_SIGNAL.property
+  ]),
   system: Object.freeze([
     "hs_object_id",
     "employee_id",

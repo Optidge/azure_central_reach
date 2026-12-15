@@ -442,17 +442,18 @@ test("[BR15][3.20] skipped: the gate decides, the reason code is the skip reason
   assert.deepEqual(record.writes, []);
 });
 
-// Item 24: two gate properties, one per path (production's settings, D18 d).
-const CREATES = "centralreach_creates_only";
+// Item 24 and Zeke 12/15: the record gate is the create path's gate; the update path also has
+// its own box. SYNC_CREATE_GATE_PROPERTY (centralreach_creates_only) is not read.
+const RECORD_GATE = "sandbox_test_field";
 const UPDATES = "centralreach_updates_only";
-const TWO_GATES = { recordGateProperty: null, createGateProperty: CREATES, updateGateProperty: UPDATES };
+const TWO_GATES = { recordGateProperty: RECORD_GATE, updateGateProperty: UPDATES };
 
 test("[BR15][3.20] a record_gate skip line has exactly the keys plus gate, the path whose box was not true", async () => {
   for (const [linked, gate] of [[false, "create"], [true, "update"]]) {
     const { cr } = setup();
     const record = linked
-      ? linkedCase(cr, { [CREATES]: "true", [UPDATES]: null })
-      : stage3Case({ [CREATES]: null, [UPDATES]: "true" });
+      ? linkedCase(cr, { [RECORD_GATE]: "true", [UPDATES]: null })
+      : stage3Case({ [RECORD_GATE]: null, [UPDATES]: "true" });
     const logs = [];
     const config = workflowConfig({ sync: TWO_GATES });
     const result = await runClientSyncWorkflow(input(), caseDeps({ record, logs, getConfig: () => config }));
@@ -469,7 +470,7 @@ test("[BR15][3.20] a record_gate skip line has exactly the keys plus gate, the p
 
 test("[BR15][3.20] a test_record skip with two gates set logs exactly the keys, with no gate key", async () => {
   setup();
-  const record = stage3Case({ test_record: "true", [CREATES]: "true", [UPDATES]: "true" });
+  const record = stage3Case({ test_record: "true", [RECORD_GATE]: "true", [UPDATES]: "true" });
   const logs = [];
   const config = workflowConfig({ sync: TWO_GATES });
   const result = await runClientSyncWorkflow(input(), caseDeps({ record, logs, getConfig: () => config }));
@@ -484,7 +485,7 @@ test("[BR15][3.20] an excluded_stage skip logs exactly the keys, with no gate ke
   const { cr } = setup();
   const record = linkedCase(cr, {
     dealstage: CASE_EXCLUDED_STAGE_IDS[0],
-    [CREATES]: "true",
+    [RECORD_GATE]: "true",
     [UPDATES]: "true"
   });
   const logs = [];

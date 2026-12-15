@@ -107,6 +107,7 @@ import { STATE_TYPES } from "../constants/state.mjs";
 import {
   BCBA_CHECKLIST_PROPERTY,
   BT_RBT_CHECKLIST_PROPERTY,
+  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
   EMPLOYEE_INACTIVE_SIGNAL,
   HUBSPOT_EMPLOYEE_TYPES,
   TEST_RECORD_PROPERTY
@@ -319,10 +320,11 @@ function missingMappedProperties(employeeType, properties) {
 
 // The requested properties, besides the mapped ones, that the gate and the status check read
 // before anything is mapped (rule 5.1, row 3.7). The configured gate properties (record gate and
-// the create gate box that is also the create signal) are added by the worker. No trigger property
-// is read (Zeke 12/11). The CR ID property and the checklist are checked after the gate.
+// update gate) are added by the worker. The create signal (Zeke 12/15: send_to_onboarding) is
+// read on every run. The CR ID property and the checklist are checked after the gate.
 const EMPLOYEE_GATE_AND_STATUS_PROPERTIES = Object.freeze([
   TEST_RECORD_PROPERTY,
+  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
   "last_sync_status",
   "last_sync_error"
 ]);
@@ -576,9 +578,9 @@ export async function runEmployeeSyncWorkflow(
       properties: hubspotProps,
       linked: Boolean(existingContactId),
       hubspotHasCrId: hubspotHasContactId,
+      portalId,
       includeTestRecords: Boolean(config.sync?.includeTestRecords),
-      gates,
-      createGateProperty: config.sync?.createGateProperty || null
+      gates
     });
     if (!eligibility.eligible) {
       // No Central Reach call and no HubSpot writeback for a skipped employee.
@@ -609,7 +611,7 @@ export async function runEmployeeSyncWorkflow(
     // handles the creates. The pollers are for back ups only." An unlinked employee queued by the
     // poller or the daily sweep is a backup create, allowed only once its clock, read in this run,
     // is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES old. The clock is hs_lastmodifieddate (no
-    // stamp property exists for the create box being ticked; config.mjs employeeBackupCreateSettings).
+    // stamp property exists for the create signal being set; config.mjs employeeBackupCreateSettings).
     // Otherwise it is skipped: no CentralReach call and no HubSpot write (a write would move the
     // clock). An unreadable clock is skipped with a warning, never created early.
     if (!existingContactId && isBackupPathSource(source)) {

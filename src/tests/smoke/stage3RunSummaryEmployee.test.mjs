@@ -272,17 +272,18 @@ for (const type of TYPES) {
   });
 
   test(`[BR15][3.20] ${name}: a record_gate skip logs exactly the keys plus gate, the path whose box was not true`, async () => {
-    const creates = "centralreach_creates_only";
+    // 12/15: the create path's gate is the record gate; the update path also has its own box.
+    const recordGate = "sandbox_test_field";
     const updates = "centralreach_updates_only";
     const config = workflowConfig({
-      sync: { recordGateProperty: null, createGateProperty: creates, updateGateProperty: updates }
+      sync: { recordGateProperty: recordGate, updateGateProperty: updates }
     });
     for (const [crId, gate] of [["", "create"], [type.contactId, "update"]]) {
       const { cr } = setup();
-      // The open box is the other path's, so this path's gate skips the record.
+      // Create: the record gate is blank. Update: the record gate is true, the update box blank.
       const record = type.record({
         employee_id: crId,
-        [creates]: gate === "create" ? null : "true",
+        [recordGate]: gate === "create" ? null : "true",
         [updates]: gate === "update" ? null : "true"
       });
       const logs = [];

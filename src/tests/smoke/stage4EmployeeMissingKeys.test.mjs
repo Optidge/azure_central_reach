@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { HUBSPOT_EMPLOYEE_TYPES } from "../../constants/hubspot.mjs";
 import { BCBA_PROPERTIES, BT_RBT_PROPERTIES } from "../../mappings/employees/employeeProperties.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
-import { CREATES_BOX, employeeConfig, employeeWorkflowDeps, hubspotAnswer } from "./stage2Fakes.mjs";
+import { CREATE_SIGNAL, employeeConfig, employeeWorkflowDeps, hubspotAnswer } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
   BT_LINK,
@@ -225,9 +225,9 @@ for (const [employeeType, makeRecord] of [
   [HUBSPOT_EMPLOYEE_TYPES.BT_RBT, (cr) => linkedBt(cr, { [GATE_PROPERTY]: "true" })],
   [HUBSPOT_EMPLOYEE_TYPES.BCBA, (cr) => linkedBcba(cr, { [GATE_PROPERTY]: "true" })]
 ]) {
-  // 12/11 Zeke: the create gate box (the employee create signal) replaces the trigger property.
+  // 12/15 Zeke: the employee create signal send_to_onboarding is read on every run.
   for (const key of [
-    CREATES_BOX,
+    CREATE_SIGNAL,
     "test_record",
     "last_sync_status",
     "last_sync_error",

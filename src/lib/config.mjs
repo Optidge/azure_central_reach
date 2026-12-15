@@ -12,13 +12,20 @@
  *
  * Optional, read outside this file: INTAKE_POLLER_SCHEDULE (src/functions/intakePoller.mjs), the
  * poller's six-field NCRONTAB schedule. Hourly when it is not set.
- * Optional, read here: SYNC_CREATE_GATE_PROPERTY and SYNC_UPDATE_GATE_PROPERTY (item 24), the gate
- * of the create path and of the update path. Required in production (exact names); with both set,
- * SYNC_RECORD_GATE_PROPERTY is optional in production, and when it is set a record needs it true
- * as well (Zeke 2026-11-25; src/lib/syncEligibility.mjs gateProperties). On the sandbox it is
- * always required, and "none" is invalid next to a path setting (decision 77).
+ * Optional, read here: SYNC_UPDATE_GATE_PROPERTY (item 24), the gate of the update path. Required
+ * in production (exact name); with it set, SYNC_RECORD_GATE_PROPERTY is optional in production,
+ * and when it is set a record needs it true as well (Zeke 2026-11-25; src/lib/syncEligibility.mjs
+ * gateProperties). On the sandbox the record gate is always required, and "none" is invalid next
+ * to the update gate setting (decision 77).
+ * No longer read (Zeke 2026-12-15): SYNC_CREATE_GATE_PROPERTY. The app runs the same with it set
+ * to any value or left out; when it is set, one warning per process says it is ignored. A create
+ * needs the record gate and the object's create signal (Case enter_in_central_reach = Yes; BCBA
+ * and BT/RBT send_to_onboarding = true). In production with no record gate the create path is
+ * refused (syncEligibility.createPathRefused) until the production gate re-review.
  * See README.md → Configuration Notes for optional keys that are read elsewhere in src/.
  */
+import { safeLog } from "./safeLog.mjs";
+
 const REQUIRED_ENV_NAMES = [
   "CR_CLIENT_ID",
   "CR_CLIENT_SECRET",
@@ -147,15 +154,45 @@ const PORTAL_OBJECT_TYPE_ENV_NAMES = Object.freeze({
   HS_BT_RBT_OBJECT_TYPE_ID: "btRbtObjectTypeId"
 });
 
-// Production portal only (items 14 and 24, D18): each path's gate setting must name exactly this
-// property, so a missing, swapped or misspelt name refuses to run. The sandbox may name any
-// property, or neither (then both paths are gated by SYNC_RECORD_GATE_PROPERTY alone).
-const PRODUCTION_PORTAL_ID = "50317927";
+// Production portal only (items 14 and 24, D18): the update path's gate setting must name exactly
+// this property, so a missing or misspelt name refuses to run. The sandbox may name any property,
+// or none (then both paths are gated by SYNC_RECORD_GATE_PROPERTY alone).
+// Zeke 2026-12-15: the create path has no gate setting any more; SYNC_CREATE_GATE_PROPERTY is not
+// read and not required on any portal.
+export const PRODUCTION_PORTAL_ID = "50317927";
 export const PRODUCTION_GATE_PROPERTIES = Object.freeze({
-  SYNC_CREATE_GATE_PROPERTY: "centralreach_creates_only",
   SYNC_UPDATE_GATE_PROPERTY: "centralreach_updates_only"
 });
 const PATH_GATE_ENV_NAMES = Object.freeze(Object.keys(PRODUCTION_GATE_PROPERTIES));
+
+// The create gate of 12/11, retired 12/15. Neither is read to gate anything. The property name is
+// kept only so the sandbox still refuses it as its record gate (recordGateIsPathProperty), and the
+// setting name only for the one warning below.
+const RETIRED_CREATE_GATE_ENV_NAME = "SYNC_CREATE_GATE_PROPERTY";
+const RETIRED_CREATE_GATE_PROPERTY = "centralreach_creates_only";
+
+// One warning per process when the left-over setting is still present. Never an error: the app
+// runs the same with or without it.
+let retiredCreateGateWarned = false;
+export function warnRetiredCreateGateSetting(env = process.env, log = safeLog) {
+  if (retiredCreateGateWarned || String(env[RETIRED_CREATE_GATE_ENV_NAME] ?? "").trim() === "") {
+    return false;
+  }
+  retiredCreateGateWarned = true;
+  try {
+    log("warn", `${RETIRED_CREATE_GATE_ENV_NAME} is set but ignored: it is not read since 2026-12-15.`, {
+      setting: RETIRED_CREATE_GATE_ENV_NAME
+    });
+  } catch {
+    // A failed log line must never stop a configuration load.
+  }
+  return true;
+}
+
+// Tests only: lets the once-per-process warning be checked again.
+export function resetRetiredCreateGateWarning() {
+  retiredCreateGateWarned = false;
+}
 
 function invalidConfiguration(name) {
   return new Error(`Invalid configuration: ${name}`);
@@ -218,9 +255,9 @@ function isNoneSetting(value) {
   return settingValue(value).toLowerCase() === "none";
 }
 
-// Both path settings are set: in production SYNC_RECORD_GATE_PROPERTY may then be left out. When
-// it is set it is still enforced, on both paths, together with each path's own property
-// (gateProperties).
+// The update gate setting is set: in production SYNC_RECORD_GATE_PROPERTY may then be left out.
+// When it is set it is still enforced, on both paths, together with the update path's own
+// property (gateProperties).
 function pathGatesSet(env) {
   return PATH_GATE_ENV_NAMES.every((name) => settingValue(env[name]) !== "");
 }
@@ -229,9 +266,9 @@ function anyPathGateSet(env) {
   return PATH_GATE_ENV_NAMES.some((name) => settingValue(env[name]) !== "");
 }
 
-// Decision 77: the record gate may be left out only in production with both path settings. On
-// the sandbox it is always required, so a record is never let through on a path checkbox alone
-// (a HubSpot workflow ticks the creates box, and CentralReach has no sandbox).
+// Decision 77: the record gate may be left out only in production with the update gate setting.
+// On the sandbox it is always required, so a record is never let through on a path checkbox or a
+// create signal alone (HubSpot workflows set those, and CentralReach has no sandbox).
 function recordGateOptional(env) {
   return settingValue(env.HUBSPOT_PORTAL_ID) === PRODUCTION_PORTAL_ID && pathGatesSet(env);
 }
@@ -255,8 +292,8 @@ export function syncRecordGateProperty(
   return raw;
 }
 
-// SYNC_CREATE_GATE_PROPERTY or SYNC_UPDATE_GATE_PROPERTY (item 24). Not set → null: that path is
-// gated by SYNC_RECORD_GATE_PROPERTY alone (syncEligibility.gateProperties). "none" is invalid on
+// SYNC_UPDATE_GATE_PROPERTY (item 24). Not set → null: the update path is gated by
+// SYNC_RECORD_GATE_PROPERTY alone (syncEligibility.gateProperties). "none" is invalid on
 // every portal: the only off switch is SYNC_RECORD_GATE_PROPERTY = none, sandbox only.
 export function syncPathGateProperty(name, value = process.env[name]) {
   const raw = settingValue(value);
@@ -270,16 +307,14 @@ export function syncPathGateProperty(name, value = process.env[name]) {
 }
 
 // The raw gate settings. Which properties gate each path is decided in
-// syncEligibility.gateProperties, not here.
+// syncEligibility.gateProperties, not here. SYNC_CREATE_GATE_PROPERTY is not read (Zeke 12/15);
+// when it is still present, one warning says so.
 function gateSettings(env = process.env) {
+  warnRetiredCreateGateSetting(env);
   return {
     recordGateProperty: syncRecordGateProperty(env.SYNC_RECORD_GATE_PROPERTY, {
       optional: recordGateOptional(env)
     }),
-    createGateProperty: syncPathGateProperty(
-      "SYNC_CREATE_GATE_PROPERTY",
-      env.SYNC_CREATE_GATE_PROPERTY
-    ),
     updateGateProperty: syncPathGateProperty(
       "SYNC_UPDATE_GATE_PROPERTY",
       env.SYNC_UPDATE_GATE_PROPERTY
@@ -287,14 +322,17 @@ function gateSettings(env = process.env) {
   };
 }
 
-// Decision 77 on the sandbox: the record gate must be its own property. Named the same as either
-// path setting or either production path property (any case), gateProperties would merge it into
-// that path's property and gate the path on that checkbox alone.
+// Decision 77 on the sandbox: the record gate must be its own property. Named the same as the
+// update gate setting or the production update gate property (any case), gateProperties would
+// merge it into the update path's property and gate that path on that checkbox alone. The retired
+// create gate box is refused too, as before 12/15: HubSpot workflows still tick it, so as the
+// record gate it would let a record through on a workflow's tick, with sandbox_test_field unread.
 function recordGateIsPathProperty(env) {
   const recordGate = settingValue(env.SYNC_RECORD_GATE_PROPERTY).toLowerCase();
   const pathProperties = [
     ...PATH_GATE_ENV_NAMES.map((name) => env[name]),
-    ...Object.values(PRODUCTION_GATE_PROPERTIES)
+    ...Object.values(PRODUCTION_GATE_PROPERTIES),
+    RETIRED_CREATE_GATE_PROPERTY
   ];
   return (
     recordGate !== "" &&
@@ -302,12 +340,14 @@ function recordGateIsPathProperty(env) {
   );
 }
 
-// Items 14 and 24 (R-28, row 3.12): settings that would open a gate. A path setting of "none" is
-// invalid everywhere. In production, each path setting must be exactly its production name, and
+// Items 14 and 24 (R-28, row 3.12): settings that would open a gate. SYNC_UPDATE_GATE_PROPERTY =
+// none is invalid everywhere. In production, it must be exactly its production name, and
 // SYNC_RECORD_GATE_PROPERTY = none and INCLUDE_TEST_RECORDS = true are invalid. The sandbox keeps
-// both options, except that SYNC_RECORD_GATE_PROPERTY = none next to a path setting is invalid
-// there (decision 77): "none" is the sandbox's off switch for the record gate alone. So is a
-// record gate that names a path property (recordGateIsPathProperty).
+// both options, except that SYNC_RECORD_GATE_PROPERTY = none next to the update gate setting is
+// invalid there (decision 77): "none" is the sandbox's off switch for the record gate alone. So is
+// a record gate that names the update gate property (recordGateIsPathProperty).
+// So is a record gate that names the retired create gate box, centralreach_creates_only.
+// SYNC_CREATE_GATE_PROPERTY is never checked: any value, or none at all, is accepted (12/15).
 function invalidGateEnvNames(env) {
   const invalid = PATH_GATE_ENV_NAMES.filter((name) => isNoneSetting(env[name]));
   if (settingValue(env.HUBSPOT_PORTAL_ID) !== PRODUCTION_PORTAL_ID) {
@@ -381,10 +421,9 @@ export function caseBackupCreateOf(sync) {
 
 // The backup create of a BT/RBT or BCBA (Zeke 12/04: "The workflow in hubspot that contains a
 // webhook sending the event is what handles the creates. The pollers are for back ups only."). The
-// poller and the daily sweep may create an unlinked employee whose create gate box
-// (SYNC_CREATE_GATE_PROPERTY, ticked by the HubSpot "creates" workflow; Zeke 12/11: no trigger
-// property in the code) is true only once its clock is at least the waiting time old. There is no
-// stamp property for "the box was ticked", so the clock is hs_lastmodifieddate: ticking the box
+// poller and the daily sweep may create an unlinked employee whose create signal (Zeke 12/15:
+// send_to_onboarding = true) is set only once its clock is at least the waiting time old. There
+// is no stamp property for "the signal was set", so the clock is hs_lastmodifieddate: setting it
 // moves it, so it is never earlier than that moment, and a record is never created early (an edit
 // after it only makes the wait longer).
 // Optional app setting:
@@ -451,7 +490,7 @@ function invalidLeaseEnvNames(env) {
   return outlivesTheRun ? [] : ["LEASE_TTL_SECONDS"];
 }
 
-// SYNC_RECORD_GATE_PROPERTY is required except in production with both path settings set.
+// SYNC_RECORD_GATE_PROPERTY is required except in production with the update gate setting set.
 function requiredEnvNames(names, env) {
   return recordGateOptional(env)
     ? names.filter((name) => name !== "SYNC_RECORD_GATE_PROPERTY")
