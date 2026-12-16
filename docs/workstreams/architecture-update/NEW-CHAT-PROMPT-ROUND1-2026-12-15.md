@@ -6,8 +6,11 @@ The previous chat handed off at 50% context, before the run started. Read this w
 
 - **Orchestrator:** this chat. Opus 5.5 high, which Zeke sets in the model selector. The chat only orchestrates. Builds, script edits, doc and artifact edits, wide reads and the run steps all go to background workers; the chat keeps conclusions only. Watch the context window: at about 65%, refresh "State at 2026-12-15" in `SANDBOX-TESTING-HANDOFF.md` and hand off to a new chat.
 - **Builder workers:** Opus 5.5 high, for script and run-plan changes that decide what is written to CentralReach.
-- **Run and read workers:** Sonnet 5.5 high, for executing run steps, GET read-backs, recording ledger results and republishing pages.
 - **Reviewer:** Fable 5.2 high. Exactly one independent review of the one-day run plan before the first write. Check scope, order, the pause rule, record-gate fields, and that nothing touches production.
+- **Script runners:** Haiku 5.5, low effort. They run a run-sheet script step (the scripts already do the 5-minute wait, the rechecks, the step ledger line and the KQL file) and return its output. If the output is unexpected (an error, a missing ID, a step that did not settle), stop and report; never retry or work around it.
+- **Page rebuild and republish:** Haiku 5.5, low effort. Run `node scripts/sandbox/build-matrix-v2-pages.mjs` and republish the ledger artifact.
+- **Readers:** Sonnet 5.5, medium effort. GET read-backs from HubSpot and CentralReach, compare to the matrix rows, and write PASS / FAIL / NOT PROVEN into `ledger-results.json`.
+- **Manual judgement steps:** Sonnet 5.5 high, only for the loop checks and for diagnosing a FAIL. A fix that needs a code change goes to an Opus builder.
 
 ## Goal (Zeke, 2026-12-15)
 
