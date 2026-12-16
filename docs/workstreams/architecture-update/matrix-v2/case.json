@@ -157,7 +157,7 @@
       "field": "FirstName / LastName",
       "where": "client core payload (POST on create, PUT on update)"
      },
-     "rule": "Required on create: a blank name is not sent (create error). dealname is never read.",
+     "rule": "Required on create: a blank name is not sent (create error). dealname is never read. The blank legs (X02-1, X02-2) are NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16); unit-only.",
      "source": "Case tab t.qyo7zljzpxa 'Legal Name': Read the sensitive first and last names. Exclude dealname. / Workbook 'Client Metadata Flow' R8",
      "round1": {
       "NY": "Test first name / test last name ending R13",
@@ -1313,7 +1313,7 @@
       "field": "Referral Source (126222)",
       "where": "client metadata (create and update)"
      },
-     "rule": "As stored; Other sends referral_other; Other with blank referral_other sends 'Other'. Both are syncs of the Guardian Contact.",
+     "rule": "As stored; Other sends referral_other; Other with blank referral_other sends 'Other'. Both are syncs of the Guardian Contact. Zeke 12/16: test the real sync. Built: Contact workflow 1954352225 copies the Guardian other___hear_about_us_ to referral_other on every associated Case (ON before W1; a workflow copy, not a HubSpot property sync). C3 (Case refresh workflow 1931927833 trigger for the NY Round 2 UNF-C leg) closed by Zeke 12/16: 'The workflows are set up to catch any updated field down the object'; no change. The script never writes Case referral_other; it writes only the Guardian Contact other___hear_about_us_ (sandbox GET 12/16: Case referral_other is still a plain text property, calculated false).",
      "source": "Case tab t.qyo7zljzpxa 'Policyholder and Referral Source' 11/23: if that is blank, send 'Other' / Workbook 'Client Metadata Flow' R75",
      "round1": {
       "NY": "Blank (not set)",
@@ -2296,8 +2296,8 @@
       "X02-2"
      ],
      "requirement": "A create missing a required field sends nothing",
-     "howTested": "Hand-made Cases entered at E3.3: CO-30 (blank phi_date_of_birth) and X02-1 (blank phi_last_name). X02-2 at E13.1: first name cleared on the linked NJ-W Case, then restored",
-     "expected": "HS error naming the property; no CentralReach call; CR name unchanged on the update leg",
+     "howTested": "Hand-made Case entered at E3.3: CO-30 (blank phi_date_of_birth). X02-1 (blank phi_last_name at create) and X02-2 (first name cleared on the linked NJ-W Case, E13.1) are NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16); the name half is unit-only (src/mappings/client/validateClientPayload.mjs).",
+     "expected": "HS error naming the property; no CentralReach call",
      "round": "both",
      "source": "Start here t.0 Client · FirstName/LastName/DateOfBirth rows",
      "unitOnly": false
@@ -2344,7 +2344,7 @@
       "C16"
      ],
      "requirement": "Decoy properties and candidate associations never reach CentralReach",
-     "howTested": "E2.1 with --decoys: n2_what_type_of_insurance, total_hours_*, _f auth dates, coordinator workflow properties, dealname; Potential IA/Supervising BCBA, Previous IA, Potential BT, unlabeled links",
+     "howTested": "E2.1 with --decoys: n2_what_type_of_insurance, total_hours_* (calculated by HubSpot from the create body's schedule hours; not sent or PATCHed: calculated, 12/16 read), _f auth dates, coordinator workflow properties, dealname; Potential IA/Supervising BCBA, Previous IA, Potential BT, unlabeled links",
      "expected": "No decoy value in any CR field; 131314/131313 hold only the real role names",
      "round": "both",
      "source": "Case tab t.qyo7zljzpxa 'Field and API exclusions' and section 4 (candidates only, never sync)",
@@ -2972,6 +2972,30 @@
     "what": "ADDED: decision 77 gate-settings check (retired create setting ignored with one warning; the retired box refused as the record gate), UNIT-ONLY plus the E0.2 read-back",
     "source": "src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting)",
     "by": "12/15 alignment"
+   },
+   {
+    "rowId": "CF-43",
+    "what": "Note added: Zeke 12/16: test the real sync; Case referral_other must be a real Guardian->Case sync before the COW/NJW Cases are created (W1). The script never writes Case referral_other; it writes only the Guardian Contact other___hear_about_us_ (sandbox GET 12/16: Case referral_other is still a plain text property, calculated false).",
+    "source": "Zeke 12/16 (C1: 'We need to test this for real sync then'); referral-other-sandbox-sync-2026-11-25.md; field-format-check-2026-12-16/case-review.md G5",
+    "by": "12/16 field-format (C1)"
+   },
+   {
+    "rowId": "CK-03",
+    "what": "X02-1 (Case created with phi_last_name blank) and X02-2 (E13-BLANK-c, first name cleared and restored) removed; recorded NOT RUN.",
+    "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+    "by": "12/16 required fields"
+   },
+   {
+    "rowId": "CF-04",
+    "what": "X02-1 and X02-2 removed (required Case first / last name); recorded NOT RUN.",
+    "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+    "by": "12/16 required fields"
+   },
+   {
+    "rowId": "CF-43",
+    "what": "The Guardian->Case copy is Contact workflow 1954352225 (not a property sync); C3 (workflow 1931927833 trigger for UNF-C) closed by Zeke, no change.",
+    "source": "Zeke 12/16 (C3: 'The workflows are set up to catch any updated field down the object'); D/referral-other-sandbox-sync-2026-12-16.md",
+    "by": "12/16 C1 / C3"
    }
   ],
   "confirmedRows": 61

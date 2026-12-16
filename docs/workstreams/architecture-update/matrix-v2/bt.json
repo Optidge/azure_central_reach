@@ -212,7 +212,7 @@
             "field": "FirstName",
             "where": "Employee core field"
           },
-          "rule": "Sent from first_name (bt_name is not read). Required: a blank first name ends as error with no CentralReach write (update legs on NJ-W, Round 2). The hand-made create records X04-3a / X04-3b miss the email and the last name (TK-13); no live create runs with a blank first name: it is the same required-field check as the last name (src/mappings/employees/validateEmployeePayload.mjs), NOT PROVEN end-to-end on a create.",
+          "rule": "Sent from first_name (bt_name is not read). Required: a blank first name ends as error with no CentralReach write. The blank legs (LV-42, the X04-3 update leg) are NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16); the check is unit-only (src/mappings/employees/validateEmployeePayload.mjs).",
           "source": "Start here and shared rules (t.0), Employee FirstName row: 'Guide source: first_name'; BT/RBT tab (t.4sus95hf6wb7) Legal Name row",
           "round1": {
             "NY": "'Jane' on BT/RBT 1 (BT), 'Jill' on BT/RBT 2 (RBT)",
@@ -222,7 +222,7 @@
           "round2": {
             "NY": "'Jane U1' / 'Jill U1'",
             "CO": "'Jane U1' / 'Jill U1'",
-            "NJ": "'Jane U1' / 'Jill U1'. Then BT/RBT 1: first_name blanked at E8.1 (LV-42): the daily sweep run ends error, no CentralReach write; restored 'Jane U1' at E9.3. BT/RBT 2: first_name blanked at E11.2 (X04-3 update leg): error, no CentralReach write; restored 'Jill U1'"
+            "NJ": "'Jane U1' / 'Jill U1'"
           },
           "unitOnly": false
         },
@@ -305,23 +305,23 @@
           "hubspot": {
             "object": "BT/RBT (mirror of Contact)",
             "internalName": "gender",
-            "label": "Gender - Employee (read-only mirror of the Contact gender)"
+            "label": "Gender - Employee (read-only property sync of the Contact's gender_employee)"
           },
           "centralreach": {
             "field": "Gender (Male / Female)",
             "where": "Employee core field"
           },
-          "rule": "Read from the BT/RBT gender mirror; sent as Male or Female (m / f accepted). An unreadable value on an update is skipped (success, property named). Record-first: the script edits the workflow-made Contact (MC-T leg 1), never creates it.",
+          "rule": "Read from the BT/RBT gender, a read-only property sync of the workflow-made Contact's gender_employee (select: male, female; sandbox GET 12/16, history evaluationType=SYNC, sourcePropertyName=gender_employee). Sent as Male or Female (m / f accepted). The script writes only Contact gender_employee (never Contact gender 'Gender Meta', which feeds nothing). An unreadable value cannot be stored on that select (Zeke 12/16: test the real sync). Record-first: the script edits the workflow-made Contact, never creates it.",
           "source": "BT/RBT tab (t.4sus95hf6wb7), Legal Name and Gender row: 'Read gender from the Contact mirror'",
           "round1": {
-            "NY": "Not set at create (the workflow-made Contact holds no gender): nothing expected",
-            "CO": "Not set at create (the workflow-made Contact holds no gender): nothing expected",
-            "NJ": "Not set at create (the workflow-made Contact holds no gender): nothing expected"
+            "NY": "Zeke 12/16 (T2): --e2e-contact-dob writes the Contact gender_employee after the workflow makes the Contact; the sync fills the BT/RBT gender and it reaches CentralReach (read at W3, after settle). BT/RBT 1: male -> Male; BT/RBT 2: female -> Female (BT/RBT 1 was created with Send to Onboarding = true, so its gender arrives as the first update; BT/RBT 2 is entered at E3-ENTER-W part 2, so its create carries it)",
+            "CO": "Zeke 12/16 (T2): Contact gender_employee written after the workflow makes the Contact (--e2e-contact-dob). BT/RBT 1: female -> Female; BT/RBT 2: male -> Male (both created with Send to Onboarding = true: the gender arrives as the first update; read at W3, after settle)",
+            "NJ": "Zeke 12/16 (T2): Contact gender_employee written after the workflow makes the Contact (--e2e-contact-dob). NJ-W BT/RBT 1: male -> Male; NJ-W BT/RBT 2: female -> Female (first update, read at W3); NJ-B BT/RBT 1: male -> Male (on its create at E5.3 a, W12)"
           },
           "round2": {
-            "NY": "BT/RBT 1 (BT): Female (Contact edit MC-T leg 1, E4.5c); BT/RBT 2 (RBT): not edited",
-            "CO": "BT/RBT 1 (BT): Male (MC-T leg 1). BT/RBT 2 (RBT): its Contact gender is set to an unreadable value at E11.3 (BT-088, MC-T leg 4; the value comes from preflight G0-18): skipped, success, last_sync_error names gender, CentralReach Gender unchanged; restored at E12.1",
-            "NJ": "BT/RBT 1 (BT): Female (MC-T leg 1); BT/RBT 2 (RBT): not edited"
+            "NY": "BT/RBT 1 (BT): Female (Contact gender_employee, MC-T leg 1, E4.5c: a real change from Round 1 Male); BT/RBT 2 (RBT): not edited (stays Female)",
+            "CO": "BT/RBT 1 (BT): Male (gender_employee, MC-T leg 1; Round 1 Female). BT/RBT 2 (RBT): BT-088 at E11.3 (MC-T leg 4, Zeke 12/16 'test the real sync'): its Contact gender_employee male -> female; the sync changes the BT/RBT gender; success, CentralReach Gender = Female; restored (gender_employee back to male, CentralReach Male) at E12.1. The unreadable-value half of BT-088 is NOT RUN: gender_employee is a male/female select; no unreadable value can be stored (Zeke 12/16: test the real sync)",
+            "NJ": "BT/RBT 1 (BT): Female (gender_employee, MC-T leg 1; Round 1 Male); BT/RBT 2 (RBT): not edited (stays Female)"
           },
           "unitOnly": false
         },
@@ -344,7 +344,7 @@
             "field": "PrimaryEmail",
             "where": "Employee core field"
           },
-          "rule": "Sent from email on the BT/RBT record; email_contact (the Contact mirror) is not read; there is no separate work email. Create: required; blank or malformed ends as error before the create. Update: a new address is sent; malformed is skipped; blank leaves CentralReach's address (sent back).",
+          "rule": "Sent from email on the BT/RBT record; email_contact (the Contact mirror) is not read; there is no separate work email. Create: required; blank or malformed ends as error before the create. Update: a new address is sent; malformed is skipped; blank leaves CentralReach's address (sent back). The blank legs (X04-3a create, U2-3b update) are NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16).",
           "source": "BT/RBT tab (t.4sus95hf6wb7), Primary Email row, 12/04 Q-063: 'the email property on the BT/RBT record'",
           "round1": {
             "NY": "The set's test address on the record: bt_azure_test_<round> (BT/RBT 1 (BT)), bt2_azure_test_<round> (BT/RBT 2 (RBT)) on the test mailbox",
@@ -1351,7 +1351,7 @@
             "Q8-4b-T"
           ],
           "requirement": "A create missing a required value ends as error before any CentralReach call",
-          "howTested": "Hand-made BT/RBT records at E3.3, one gap each: blank email (X04-3a), blank last name (X04-3b), blank date_of_birth (DOB-T), unreadable date_of_birth (R20-T), malformed email (Q8-4b-T); each archived right after its read. A blank first name is tested as an update only (TF-05).",
+          "howTested": "Hand-made BT/RBT records at E3.3, one gap each: blank date_of_birth (DOB-T), unreadable date_of_birth (R20-T), malformed email (Q8-4b-T); each archived right after its read. The blank email (X04-3a), blank last name (X04-3b) and the W22 blank first name (X04-3 update leg) are NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16); those halves are unit-only.",
           "expected": "HubSpot last_sync_status error naming the property, never the value; no CentralReach call; no employee_id.",
           "round": "1",
           "source": "Start here and shared rules (t.0), 12/11 Q8 rule (D-2026-12-09-18): 'A field CentralReach requires to create the record ... still fails the create'"
@@ -1371,8 +1371,8 @@
             "BT-078"
           ],
           "requirement": "An unreadable value on an update is skipped; the rest of the record syncs",
-          "howTested": "NJ-W BT/RBT 1 Contact phone '12345' at E11.1 (U-39, MC-T leg 3), then a paired home_apt edit while the bad value is still there (Q8-PAIR). At E11.3, each with a paired home_apt edit: NJ-W BT/RBT 1 date_of_birth '01/05/90' (BT-084), CO-W BT/RBT 2 Contact gender unreadable (BT-088, MC-T leg 4), NY-W BT/RBT 2 email malformed (BT-078). All restored afterwards (E11.1 restore, E12.1 or the same push).",
-          "expected": "Each skip run: success; last_sync_error names the property, never the value; CentralReach keeps its value. Each paired good edit lands in CentralReach. An unreadable optional value on a create (M02) is UNIT-ONLY: q8SkipBadField.test.mjs; NOT PROVEN end-to-end.",
+          "howTested": "NJ-W BT/RBT 1 Contact phone '12345' at E11.1 (U-39, MC-T leg 3), then a paired home_apt edit while the bad value is still there (Q8-PAIR). At E11.3, each with a paired home_apt edit: NJ-W BT/RBT 1 date_of_birth '01/05/90' (BT-084), NY-W BT/RBT 2 email malformed (BT-078). BT-088 (Zeke 12/16, 'test the real sync'): the CO-W BT/RBT 2 Contact gender_employee is changed to the other valid option (a real sync to the BT/RBT gender and CentralReach Gender), no paired edit; its unreadable-value half is NOT RUN: gender_employee is a male/female select; no unreadable value can be stored. All restored afterwards (E11.1 restore, E12.1 or the same push).",
+          "expected": "Each skip run: success; last_sync_error names the property, never the value; CentralReach keeps its value. Each paired good edit lands in CentralReach. BT-088: success; the BT/RBT gender and CentralReach Gender take the new value. An unreadable optional value on a create (M02) is UNIT-ONLY: q8SkipBadField.test.mjs; NOT PROVEN end-to-end. BT-088 unreadable half: NOT RUN (Zeke 12/16).",
           "round": "2",
           "source": "Changelog D-2026-12-09-18 (12/11): 'skip only the bad field with a warning, and let the rest of the record sync'"
         },
@@ -1387,8 +1387,8 @@
             "U-37"
           ],
           "requirement": "A blank on an update never clears a CentralReach core value",
-          "howTested": "U2-3b-T email blanked (E13.1); NY-W BT/RBT 1 date_of_birth blanked (U2-5) and workday_id cleared (U-37).",
-          "expected": "CentralReach keeps primary email and date of birth (sent back); 148668 still holds the Workday ID.",
+          "howTested": "NY-W BT/RBT 1 date_of_birth blanked (U2-5) and workday_id cleared (U-37). U2-3b (U2-3b-T email blanked) is NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16).",
+          "expected": "CentralReach keeps the date of birth (sent back); 148668 still holds the Workday ID.",
           "round": "2",
           "source": "Start here and shared rules (t.0), Employee DateOfBirth row 11/24 ('sends back the date CentralReach holds'); BT/RBT tab External System ID row (blank workday_id sends nothing)"
         },
@@ -1407,8 +1407,8 @@
             "NJ-7"
           ],
           "requirement": "Label edge cases: two Work States, a blank Work State, a blank or other bt_rbt_type",
-          "howTested": "CO-W BT/RBT 1 -> Colorado;New York (CO-20) and NJ-W BT/RBT 1 -> New Jersey;New York (NJ-7) at E7.1 a; NJ-W BT/RBT 2 location blank then restored (X06-2); NJ-W BT/RBT 1 bt_rbt_type blank, then 'BT to RBT', then restored (E12.2).",
-          "expected": "Base labels 1052618, 1052643 and 1131825 stay throughout. CO-20: CO-W BT/RBT 1 (an RBT since U1) holds CO Employee 1107687 + NY Employee 1132655 and RBT CO 1107692 + RBT NY 1052631; NJ Employee 1107686 and RBT NJ 1132651 are removed. NJ-7: NJ-W BT/RBT 1 (an RBT since U1) holds NJ Employee + NY Employee and RBT NJ 1132651 + RBT NY 1052631; no Behavior Technician label. X06-2: NJ-W BT/RBT 2 (a BT in New York since U1) with location blank loses NY Employee 1132655 and Behavior Technician NY 1052630; both come back on the restore. A blank or other bt_rbt_type adds or removes no role label; state labels are still managed ('BT to RBT' logs warning unmapped_bt_rbt_type).",
+          "howTested": "CO-W BT/RBT 1 -> Colorado;New York (CO-20) and NJ-W BT/RBT 1 -> New Jersey;New York (NJ-7) at E7.1 a; NJ-W BT/RBT 1 bt_rbt_type 'BT to RBT', then restored (E12.2). A blank Work State (X06-2) and a blank bt_rbt_type (TL3 U1c) are NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16); unit-only.",
+          "expected": "Base labels 1052618, 1052643 and 1131825 stay throughout. CO-20: CO-W BT/RBT 1 (an RBT since U1) holds CO Employee 1107687 + NY Employee 1132655 and RBT CO 1107692 + RBT NY 1052631; NJ Employee 1107686 and RBT NJ 1132651 are removed. NJ-7: NJ-W BT/RBT 1 (an RBT since U1) holds NJ Employee + NY Employee and RBT NJ 1132651 + RBT NY 1052631; no Behavior Technician label. An other bt_rbt_type adds or removes no role label; state labels are still managed ('BT to RBT' logs warning unmapped_bt_rbt_type).",
           "round": "2",
           "source": "BT/RBT tab (t.4sus95hf6wb7), Labels Role by state row, Finding 11/24: 'has no role label added or removed'"
         },
@@ -1793,6 +1793,48 @@
         "what": "ADDED: decision 77 gate-settings check, UNIT-ONLY plus the E0.2 read-back",
         "source": "src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting)",
         "by": "12/15 alignment"
+      },
+      {
+        "rowId": "TF-08",
+        "what": "The BT/RBT gender source is Contact gender_employee (select male, female), not Contact gender. Round 1 now expects the gender: --e2e-contact-dob writes gender_employee on each pushed BT/RBT's workflow-made Contact (BT/RBT 1 the other option than MC-T leg 1, so that leg is a real change). BT-088 is a real gender_employee change; its unreadable half is NOT RUN.",
+        "source": "Zeke 12/16 (T2: 'If gender comes from the property sync field, then the associated contact gender field needs to be filled in'; 'verify what the correct value needs to come in as on each entity'); HubSpot sandbox 52311591 GET 12/16 (bt gender calculated, Contact gender_employee male/female); scripts/sandbox/e2e-plan.mjs employeeContactGender, E4-MCT1, E11-FORCED-LV18, E12-RESTORE",
+        "by": "12/16 field-format (T2)"
+      },
+      {
+        "rowId": "TK-14",
+        "what": "BT-088 is now a real gender_employee change (no paired edit); its unreadable-value half is NOT RUN with Zeke's reason.",
+        "source": "Zeke 12/16 (T2); sandbox GET 12/16; e2e-plan.mjs E11-FORCED-LV18 (G018_NOT_RUN_REASON)",
+        "by": "12/16 field-format (T2)"
+      },
+      {
+        "rowId": "TK-13",
+        "what": "X04-3a (blank email) and X04-3b (blank last name) removed; the W22 X04-3 first_name clear removed; recorded NOT RUN; the B1 / T1 create-then-clear plan is withdrawn.",
+        "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+        "by": "12/16 required fields"
+      },
+      {
+        "rowId": "TF-05",
+        "what": "LV-42 (E8.1, already off with the next-morning tail) and the X04-3 update leg (E11.2) removed with their restores; recorded NOT RUN.",
+        "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+        "by": "12/16 required fields"
+      },
+      {
+        "rowId": "TK-15",
+        "what": "U2-3b (U2-3b-T email blank, E13.1) and its restore removed; recorded NOT RUN.",
+        "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+        "by": "12/16 required fields"
+      },
+      {
+        "rowId": "TK-16",
+        "what": "X06-2 (location blank) and TL3 U1c (bt_rbt_type blank) removed; U1d ('BT to RBT') and its restore kept; recorded NOT RUN.",
+        "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+        "by": "12/16 required fields"
+      },
+      {
+        "rowId": "TF-09",
+        "what": "X04-3a and U2-3b (email blanks) removed; recorded NOT RUN.",
+        "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+        "by": "12/16 required fields"
       }
     ],
     "confirmedRows": 16

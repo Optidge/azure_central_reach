@@ -128,3 +128,80 @@ test("[matrix-v2] pages embed the data as parseable JSON that cannot close the s
   assert.equal(JSON.parse(m[1]).steps[0].step, "</script><b>x");
   assert.ok(B.renderMatrix(B.buildMatrixModel(ins)).startsWith("<!DOCTYPE html>"));
 });
+
+// Records sync: a temporary rounds folder with one set file, a legacy file, the hand-made file and the links file.
+function recordsFixture() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "rounds-rec-"));
+  const sets = [{ id: "NYW", round: 13 }, { id: "COW", round: 11 }];
+  fs.writeFileSync(path.join(dir, "round-13.json"), JSON.stringify({ set: "NYW", createdAt: "T-set", ids:
+    { guardianContact: "1", deal: "2", bcba: "3", bcba2: "4", bt1: "5", bt2: "6" } }));
+  fs.writeFileSync(path.join(dir, "round-11.json"), JSON.stringify({ createdAt: "legacy", ids: { deal: "99" } }));
+  fs.writeFileSync(path.join(dir, B.HANDMADE_FILE), JSON.stringify({ updatedAt: "T-hm", ids: { "CO-30-guardian": "10", "CO-30": "11", "ZZ-T": "12" } }));
+  fs.writeFileSync(path.join(dir, B.LINKS_FILE), "| Time (UTC) | Set | Record | Link |\n|---|---|---|---|\n" +
+    "| T-deal | NYW | deal | https://app.hubspot.com/contacts/52311591/record/0-3/2 |\n" +
+    "| T-zz | HM ZZ-T | bt | https://app.hubspot.com/contacts/52311591/record/2-72890325/12 |\n");
+  return { dir, sets, handmade: { "CO-30": { object: "deal" } } };
+}
+
+test("[matrix-v2] records sync: set files, hand-made file and link times give the ledger keys; legacy set files are skipped", () => {
+  const { dir, sets, handmade } = recordsFixture();
+  const src = B.collectSourceRecords(dir, { sets, handmade });
+  assert.deepEqual(Object.keys(src), ["guardian|NY-W", "case|NY-W", "bcba|NY-W", "bcba2|NY-W", "bt|NY-W-1", "bt|NY-W-2",
+    "handmade|CO-30|guardian", "handmade|CO-30|deal", "handmade|ZZ-T|bt"]);
+  assert.deepEqual(src["case|NY-W"], { hubspotId: "2", createdAt: "T-deal" });
+  assert.equal(src["bcba|NY-W"].createdAt, "T-set");
+  assert.equal(src["handmade|CO-30|deal"].createdAt, "T-hm");
+  assert.equal(B.objectOfKey("handmade|CO-30|guardian"), "contact");
+  assert.equal(B.objectOfKey("bcba2|NY-W"), "bcba");
+  assert.equal(B.objectOfKey("case|NY-W"), "deal");
+});
+
+test("[matrix-v2] records sync: idempotent, keeps typed-in fields, never removes a record, keeps a replaced ID under previous", () => {
+  const stored = { "case|NY-W": { hubspotId: "2", crId: "777", createdAt: "" }, "bcba|NY-W": { hubspotId: "old", crId: "8", createdAt: "t0" },
+    "case|XX": { hubspotId: "5", crId: "", createdAt: "t" } };
+  const source = { "case|NY-W": { hubspotId: "2", createdAt: "T" }, "bcba|NY-W": { hubspotId: "3", createdAt: "T" }, "bt|NY-W-1": { hubspotId: "4", createdAt: "T" } };
+  const first = B.mergeRecords(stored, source);
+  assert.deepEqual(first.records["case|NY-W"], { hubspotId: "2", crId: "777", createdAt: "T" });
+  assert.deepEqual(first.records["bcba|NY-W"], { hubspotId: "3", crId: "", createdAt: "T", previous: [{ hubspotId: "old", crId: "8", createdAt: "t0" }] });
+  assert.deepEqual(first.records["bt|NY-W-1"], { crId: "", hubspotId: "4", createdAt: "T" });
+  assert.ok(first.records["case|XX"], "a record no source names stays");
+  const second = B.mergeRecords(first.records, source);
+  assert.deepEqual([second.added, second.replaced, second.filled], [[], [], []]);
+  assert.deepEqual(second.records, first.records);
+});
+
+test("[matrix-v2] syncRecords writes records only, leaves results as they are, and writes nothing on a second run", () => {
+  const { dir } = recordsFixture();
+  const matrixDir = fs.mkdtempSync(path.join(os.tmpdir(), "matrix-rec-"));
+  const file = path.join(matrixDir, B.RESULTS_FILE);
+  const results = { "case|1|NY-W|CF-01": { verdict: "PASS", note: "kept" } };
+  fs.writeFileSync(file, JSON.stringify({ records: {}, results }));
+  B.syncRecords({ matrixDir, roundsDir: dir });
+  const after = JSON.parse(fs.readFileSync(file, "utf8"));
+  assert.deepEqual(after.results, results);
+  assert.equal(after.records["guardian|NY-W"].hubspotId, "1");
+  const text = fs.readFileSync(file, "utf8");
+  const again = B.syncRecords({ matrixDir, roundsDir: dir });
+  assert.equal(again.added.length + again.replaced.length + again.filled.length, 0);
+  assert.equal(fs.readFileSync(file, "utf8"), text);
+});
+
+test("[matrix-v2] ledger Records section: a HubSpot link per stored ID with the right object type; no link for a non-numeric ID", () => {
+  const store = { results: {}, records: {
+    "guardian|NY-W": { hubspotId: "1" }, "case|NY-W": { hubspotId: "2" }, "bcba2|NY-W": { hubspotId: "4" }, "bt|NY-W-2": { hubspotId: "6" },
+    "handmade|CO-30|guardian": { hubspotId: "10" }, "handmade|DOB-B|bcba": { hubspotId: "<x>" } } };
+  const R = B.buildRecordsModel(store, [{ id: "NYW", round: 13 }]);
+  assert.deepEqual(R.columns, ["Guardian", "Case", "BCBA", "BCBA 2", "BT/RBT 1", "BT/RBT 2"]);
+  const url = (col) => R.sets[0].cells[R.columns.indexOf(col)].url;
+  assert.equal(url("Guardian"), "https://app.hubspot.com/contacts/52311591/record/0-1/1");
+  assert.equal(url("Case"), "https://app.hubspot.com/contacts/52311591/record/0-3/2");
+  assert.equal(url("BCBA 2"), "https://app.hubspot.com/contacts/52311591/record/2-72890322/4");
+  assert.equal(url("BT/RBT 2"), "https://app.hubspot.com/contacts/52311591/record/2-72890325/6");
+  assert.equal(url("BCBA"), "");
+  assert.deepEqual(R.handmade.map((h) => [h.name, h.objectName, h.url]), [
+    ["CO-30", "Contact (Guardian)", "https://app.hubspot.com/contacts/52311591/record/0-1/10"], ["DOB-B", "BCBA", ""]]);
+  const html = B.renderLedger(B.buildLedgerModel({ ...inputs(), store }));
+  assert.ok(html.includes('target="_blank" rel="noopener"'), "links open in a new tab");
+  const ledger = B.buildLedgerModel({ ...inputs(), store });
+  assert.equal(ledger.entities[0].rounds[0].records[0].hubspotUrl, "https://app.hubspot.com/contacts/52311591/record/0-3/2");
+});

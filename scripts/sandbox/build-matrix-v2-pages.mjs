@@ -23,12 +23,22 @@
 //     verdict   : PASS | FAIL | NOT PROVEN | NOT RUN. A row with no result shows NOT RUN, or NOT PROVEN when unitOnly.
 //
 // The pages are self-contained: data embedded as JSON, a small inline render script, no external requests.
-// Read-only toward every input.
+//
+// Records sync (every build, before the pages are built): the test records the scripts created are copied into
+// ledger-results.json `records`, so the ledger's Records section links each one in HubSpot. Sources, read-only:
+//   sandbox-rounds/round-<N>.json      one per set (e2e-plan.mjs SETS: NYW 13, COW 11, NJW 6, NJB 3); a file whose
+//                                      `set` is not that set (an earlier run's file) is skipped
+//   sandbox-rounds/handmade-e2e.json   the hand-made records (and push-created ones), by key
+//   sandbox-rounds/e2e-record-links.md the time each record was created (createdAt)
+// Record keys: guardian|NY-W, case|NY-W, bcba|NY-W, bcba2|NY-W, bt|NY-W-1, bt|NY-W-2 (NJ-B likewise), the employee
+// Contacts as bcba-contact|NY-W ... when a set file carries them, and handmade|<key>|<deal|bcba|bt|guardian>.
+// Only `records` is written; `results` is left as it is. A record already there is never removed: crId and any other
+// field typed in stay; if a source shows a new HubSpot ID for a key, the old entry moves to that key's `previous`.
 
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createValues, RUN_CUTOFF, RUN_TAG, RECORD_GATE, BCBA_CREATE_PHONE } from "./e2e-plan.mjs";
+import { createValues, RUN_CUTOFF, RUN_TAG, RECORD_GATE, BCBA_CREATE_PHONE, SETS, HANDMADE, TYPES, recordLink } from "./e2e-plan.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
@@ -38,6 +48,8 @@ export const ROUNDS_DIR = path.join(DOCS_DIR, "sandbox-rounds");
 export const RESULTS_FILE = "ledger-results.json";
 export const STEP_LEDGER_FILE = "e2e-step-ledger.jsonl";
 export const STEP_KQL_DIR = "step-kql";
+export const HANDMADE_FILE = "handmade-e2e.json";
+export const LINKS_FILE = "e2e-record-links.md";
 export const MATRIX_OUT = path.join(DOCS_DIR, "uca-sandbox-matrix.html");
 export const LEDGER_OUT = path.join(DOCS_DIR, "uca-run-ledger.html");
 export const APP_INSIGHTS_APP_ID = "df1c0c8f-12fe-41b7-a022-e3e5f1989f2e";
@@ -111,6 +123,122 @@ export function loadInputs({ matrixDir = MATRIX_DIR, roundsDir = ROUNDS_DIR } = 
   return { entities, store: loadStore(path.join(matrixDir, RESULTS_FILE)), steps: loadSteps(roundsDir) };
 }
 
+// ---------------------------------------------------------------- records sync
+
+// One column per record of a set: the records key prefix, the column title, the object, the set file's `ids` key and
+// the record key suffix (BT/RBT keys carry -1 / -2, like RECORDS). `optional` columns show only when a set file has them.
+export const SET_ROLES = Object.freeze([
+  { role: "guardian", col: "Guardian", object: "contact", idKey: "guardianContact" },
+  { role: "case", col: "Case", object: "deal", idKey: "deal" },
+  { role: "bcba", col: "BCBA", object: "bcba", idKey: "bcba" },
+  { role: "bcba2", col: "BCBA 2", object: "bcba", idKey: "bcba2" },
+  { role: "bt", col: "BT/RBT 1", object: "bt", idKey: "bt1", suffix: "-1" },
+  { role: "bt", col: "BT/RBT 2", object: "bt", idKey: "bt2", suffix: "-2" },
+  { role: "bcba-contact", col: "BCBA Contact", object: "contact", idKey: "bcbaContact", optional: true },
+  { role: "bcba2-contact", col: "BCBA 2 Contact", object: "contact", idKey: "bcba2Contact", optional: true },
+  { role: "bt-contact", col: "BT/RBT 1 Contact", object: "contact", idKey: "bt1Contact", suffix: "-1", optional: true },
+  { role: "bt-contact", col: "BT/RBT 2 Contact", object: "contact", idKey: "bt2Contact", suffix: "-2", optional: true },
+]);
+const OBJECT_NAMES = { contact: "Contact", deal: "Case", bcba: "BCBA", bt: "BT/RBT" };
+const HANDMADE_PREFIX = "handmade|";
+export const setKey = (setId) => `${setId.slice(0, 2)}-${setId.slice(2)}`; // NYW -> NY-W
+const roleKey = (role, setId) => `${role.role}|${setKey(setId)}${role.suffix ?? ""}`;
+
+// The object a records key points at: handmade|<key>|<object or "guardian">, else the role prefix.
+export function objectOfKey(key) {
+  if (key.startsWith(HANDMADE_PREFIX)) { const o = key.split("|")[2]; return o === "guardian" ? "contact" : o; }
+  return SET_ROLES.find((r) => key.startsWith(`${r.role}|`))?.object ?? "";
+}
+const typeIdOf = (object) => TYPES[object] ?? "";
+const objectOfTypeId = (typeId) => Object.keys(TYPES).find((k) => TYPES[k] === typeId) ?? "";
+
+// e2e-record-links.md rows "| time | set | record | https://.../record/<typeId>/<id> |": id -> { time, typeId }.
+export function readLinkTimes(roundsDir) {
+  const file = path.join(roundsDir, LINKS_FILE);
+  const out = {};
+  if (!fs.existsSync(file)) return out;
+  for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+    const m = line.match(/^\|\s*([^|]+?)\s*\|.*\/record\/([0-9-]+)\/(\d+)\s*\|\s*$/);
+    if (m && !out[m[3]]) out[m[3]] = { time: m[1], typeId: m[2] };
+  }
+  return out;
+}
+
+// Every record the run's source files name: { "<key>": { hubspotId, createdAt } }.
+export function collectSourceRecords(roundsDir = ROUNDS_DIR, { sets = SETS, handmade = HANDMADE } = {}) {
+  const links = readLinkTimes(roundsDir);
+  const out = {};
+  const put = (key, id, fallbackTime) => { out[key] = { hubspotId: String(id), createdAt: links[id]?.time ?? fallbackTime ?? "" }; };
+  for (const set of sets) {
+    const file = path.join(roundsDir, `round-${set.round}.json`);
+    if (!fs.existsSync(file)) continue;
+    const data = readJson(file);
+    if (data.set !== set.id) continue;
+    for (const role of SET_ROLES) if (data.ids?.[role.idKey]) put(roleKey(role, set.id), data.ids[role.idKey], data.createdAt);
+  }
+  const hmFile = path.join(roundsDir, HANDMADE_FILE);
+  if (fs.existsSync(hmFile)) {
+    const data = readJson(hmFile);
+    for (const [key, id] of Object.entries(data.ids ?? {})) {
+      if (!id) continue;
+      const guardian = key.endsWith("-guardian");
+      const base = guardian ? key.slice(0, -"-guardian".length) : key;
+      const object = guardian ? "guardian" : handmade[base]?.object ?? (objectOfTypeId(links[id]?.typeId) || "unknown");
+      put(`${HANDMADE_PREFIX}${base}|${object}`, id, data.updatedAt);
+    }
+  }
+  return out;
+}
+
+// Adds source records to the stored ones without removing any. Returns the merged records and what changed.
+export function mergeRecords(stored, source) {
+  const records = { ...stored };
+  const added = [], replaced = [], filled = [];
+  for (const [key, src] of Object.entries(source)) {
+    const cur = records[key];
+    if (!cur || !cur.hubspotId) {
+      records[key] = { crId: "", ...cur, hubspotId: src.hubspotId, createdAt: cur?.createdAt || src.createdAt };
+      added.push(key);
+    } else if (cur.hubspotId !== src.hubspotId) {
+      const { previous = [], ...old } = cur;
+      records[key] = { hubspotId: src.hubspotId, crId: "", createdAt: src.createdAt, previous: [...previous, old] };
+      replaced.push(key);
+    } else if (!cur.createdAt && src.createdAt) {
+      records[key] = { ...cur, createdAt: src.createdAt };
+      filled.push(key);
+    }
+  }
+  return { records, added, replaced, filled };
+}
+
+// Writes the merged records into ledger-results.json; writes nothing when nothing changed.
+export function syncRecords({ matrixDir = MATRIX_DIR, roundsDir = ROUNDS_DIR } = {}) {
+  const file = path.join(matrixDir, RESULTS_FILE);
+  const store = loadStore(file);
+  const merged = mergeRecords(store.records, collectSourceRecords(roundsDir));
+  if (merged.added.length + merged.replaced.length + merged.filled.length) {
+    fs.writeFileSync(file, `${JSON.stringify({ ...store, records: merged.records }, null, 2)}\n`);
+  }
+  return merged;
+}
+
+const hubspotUrl = (object, id) => (typeIdOf(object) && /^\d+$/.test(String(id ?? "")) ? recordLink(typeIdOf(object), id) : "");
+const recordCell = (key, rec = {}) => ({ key, object: objectOfKey(key), hubspotId: rec.hubspotId ?? "", crId: rec.crId ?? "",
+  createdAt: rec.createdAt ?? "", url: hubspotUrl(objectOfKey(key), rec.hubspotId) });
+
+// The ledger's Records section: one table per set (columns from SET_ROLES), then the hand-made records.
+export function buildRecordsModel(store, sets = SETS) {
+  const roles = SET_ROLES.filter((r) => !r.optional || sets.some((s) => store.records[roleKey(r, s.id)]?.hubspotId));
+  return {
+    columns: roles.map((r) => r.col),
+    sets: sets.map((s) => ({ key: setKey(s.id), round: s.round, cells: roles.map((r) => recordCell(roleKey(r, s.id), store.records[roleKey(r, s.id)])) })),
+    handmade: Object.entries(store.records).filter(([key]) => key.startsWith(HANDMADE_PREFIX)).map(([key, rec]) => {
+      const [, name, kind] = key.split("|");
+      return { ...recordCell(key, rec), name, objectName: kind === "guardian" ? "Contact (Guardian)" : OBJECT_NAMES[kind] ?? kind };
+    }),
+  };
+}
+
 // ---------------------------------------------------------------- model
 
 const isChecks = (table) => table.kind === "checks";
@@ -123,11 +251,13 @@ const blank = (v) => (v === undefined || v === null || v === "" ? "(blank by des
 export function buildTestValues() {
   const sets = TEST_SETS.map(([key, id]) => ({ key, v: createValues(id) }));
   const round = (v) => String(v.round);
-  const cols = ["State record", "Round", "First name", "Last name", "Email(s)", "Phone", "Display name"];
-  const g = ({ key, v }) => [key, round(v), v.guardianContact.firstname, v.guardianContact.lastname, blank(v.guardianContact.email), blank(v.guardianContact.phone), `Case: ${v.deal.dealname}`];
-  const b = ({ key, v }) => [key, round(v), v.bcba.first_name, v.bcba.last_name,
-    [v.bcba.email, v.bcba.personal_email].join("; "), `${v.bcba.phone_number} (${BCBA_CREATE_PHONE})`, v.bcba.bcba_name];
-  const t = (n) => ({ key, v }) => [`${key} BT/RBT ${n}`, round(v), v[`bt${n}`].first_name, v[`bt${n}`].last_name, v[`bt${n}`].email, "none at create (Contact phone is set later)", v[`bt${n}`].bt_name];
+  const cols = ["State record", "Round", "First name", "Last name", "Email(s)", "Phone", "State (home / work)", "Referral source", "Display name"];
+  const g = ({ key, v }) => [key, round(v), v.guardianContact.firstname, v.guardianContact.lastname, blank(v.guardianContact.email), blank(v.guardianContact.phone),
+    blank(v.guardianContact.state_dropdown), blank(v.guardianContact.how_did_you_hear_about_us_), `Case: ${v.deal.dealname}`];
+  const bOf = (rec, label) => ({ key, v }) => [`${key}${label}`, round(v), v[rec].first_name, v[rec].last_name,
+    [v[rec].email, v[rec].personal_email].filter(Boolean).join("; "), `${v[rec].phone_number} (${BCBA_CREATE_PHONE})`, `${v[rec].home_state} / ${v[rec].location}`, v[rec].referral_source, v[rec].bcba_name];
+  const t = (n) => ({ key, v }) => [`${key} BT/RBT ${n}`, round(v), v[`bt${n}`].first_name, v[`bt${n}`].last_name, v[`bt${n}`].email,
+    `${v[`bt${n}`].phone_number_entry_form} (phone_number_entry_form; the Contact phone is set later)`, `- / ${v[`bt${n}`].location}`, v[`bt${n}`].referral_source, v[`bt${n}`].bt_name];
   const mk = (rows) => ({ columns: cols, rows });
   return {
     rules: [
@@ -136,10 +266,12 @@ export function buildTestValues() {
       "No Workday ID at create.",
       "Names end in \"R<N>\" (round number), never \"#N\".",
       `B3: every BCBA create carries first name, last name and phone (${BCBA_CREATE_PHONE}; employee_phone is a read-only mirror).`,
+      "Zeke 12/16 (\"Yes, fill them\"): every production form-required field is filled at create: BCBA (BCBA 2 too) home_state = the set's state and referral_source = LinkedIn; BT/RBT phone_number_entry_form and referral_source = LinkedIn; BCBA 2 also email, Work State(s) and phone_number. Every hand-made Case gets a Guardian first (no referral answer).",
       `Run cutoff ${RUN_CUTOFF} and the _${RUN_TAG} email tag on every email: records made before the cutoff are ignored.`,
+      `BCBA and BT/RBT display names end in " ${RUN_TAG}": bcba_name and bt_name are unique in HubSpot, whatever the record's age (W1 stop 2, 12/16).`,
     ],
     source: "Values generated from scripts/sandbox/e2e-plan.mjs createValues(). Convention: SANDBOX-TEST-PLAN.md \"Record convention\"; Drive guide [G20] 11/20 Sandbox test record requirements.",
-    case: mk(sets.map(g)), bcba: mk(sets.map(b)), bt: mk(sets.flatMap((x) => [t(1)(x), t(2)(x)])),
+    case: mk(sets.map(g)), bcba: mk(sets.flatMap((x) => [bOf("bcba", "")(x), bOf("bcba2", " BCBA 2")(x)])), bt: mk(sets.flatMap((x) => [t(1)(x), t(2)(x)])),
   };
 }
 
@@ -191,7 +323,8 @@ function ledgerRecord(entity, round, rec, data, store) {
   const info = store.records[`${entity}|${rec.key}`] ?? {};
   const rows = data.tables.filter((t) => !isChecks(t)).flatMap((t) => t.rows.map((row) =>
     ledgerRow({ entity, round, recordKey: rec.key, row, expected: row[`round${round}`]?.[rec.state], store })));
-  return { ...rec, hubspotId: info.hubspotId ?? "", crId: info.crId ?? "", createdAt: info.createdAt ?? "", rows, counts: countVerdicts(rows) };
+  return { ...rec, hubspotId: info.hubspotId ?? "", hubspotUrl: hubspotUrl(entity === "case" ? "deal" : entity, info.hubspotId),
+    crId: info.crId ?? "", createdAt: info.createdAt ?? "", rows, counts: countVerdicts(rows) };
 }
 
 function ledgerChecks(entity, round, data, store) {
@@ -203,6 +336,7 @@ function ledgerChecks(entity, round, data, store) {
 export function buildLedgerModel({ entities, store, steps }) {
   return {
     appId: APP_INSIGHTS_APP_ID,
+    records: buildRecordsModel(store),
     entities: entities.map(({ key, name, data }) => ({
       key, name, defs: rowDefs(data),
       rounds: ROUNDS.map(({ round, title }) => {
@@ -286,6 +420,7 @@ button{cursor:pointer;font-weight:700}
 .tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 :focus-visible{outline:3px solid var(--amber);outline-offset:2px}
 ul.rules{margin:8px 0 0;padding-left:20px;max-width:75ch}
+a.hs{color:var(--blue);font-weight:700}
 @media(min-width:601px){table.wide{min-width:1080px}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tr.grp td{padding-inline-start:0}.stack tr.grp td::before{content:none}.bar{grid-template-columns:minmax(0,1fr) auto}.bar .track{grid-column:1/-1;grid-row:2}}
 `;
@@ -367,8 +502,14 @@ const LEDGER_BODY = `<header class="band"><div class="in">
 <li>One stage update at a time per record.</li>
 <li>Verdicts are PASS, FAIL, NOT PROVEN or NOT RUN. A unit-only row is NOT PROVEN end-to-end.</li>
 </ul>
+<p class="small">The test records, each linked in HubSpot: <a href="#records-sec">Test records</a>.</p>
 <div class="bars" id="figs"></div>
 </div></header>
+<section class="band" id="records-sec"><div class="in">
+<h2>Test records</h2>
+<p class="small">Every record the run created, by set, then the hand-made records. Each HubSpot ID opens the record in the sandbox (portal 52311591) in a new tab. Updated on every build from the set files (round-&lt;N&gt;.json), handmade-e2e.json and e2e-record-links.md.</p>
+<div id="records"></div>
+</div></section>
 <nav class="band"><div class="in"><div class="controls">
 <div class="tabs" id="tabs" role="group" aria-label="Entity"></div>
 <label for="f-round">Round<select id="f-round"><option value="">Both</option><option value="1">Round 1</option><option value="2">Round 2</option></select></label>
@@ -398,8 +539,9 @@ function thead(h){return '<thead><tr>'+h.map(function(x){return '<th>'+x+'</th>'
 function fieldRows(e,rows){var last='',out='';rows.forEach(function(row){var d=e.defs[row.rowId];if(!keep(d,row))return;if(d.table!==last){last=d.table;out+='<tr class="grp"><td colspan="9">'+esc(d.table)+'</td></tr>'}
  out+='<tr><td>'+esc(d.requirement)+'<div class="meta">'+ids(d)+'</div></td><td>'+hsCell(d.hubspot)+'</td><td>'+crCell(d.centralreach)+'</td><td>'+esc(row.expected)+'</td>'+cells(row)+'</tr>'});return out}
 function checkRows(e,rows){return rows.filter(function(row){return keep(e.defs[row.rowId],row)}).map(function(row){var d=e.defs[row.rowId];return '<tr><td>'+esc(d.requirement)+'<div class="meta">'+ids(d)+'</div></td><td>'+esc(d.howTested)+'</td><td>'+esc(row.expected)+'</td>'+cells(row)+'</tr>'}).join('')}
-function idCell(label,v){return '<span>'+label+': '+(v?'<code>'+esc(v)+'</code>':'<span class="small">not yet</span>')+'</span>'}
-function record(e,rec){var body=fieldRows(e,rec.rows);if(!body)return '';return '<div class="card"><h4>'+esc(rec.name)+'</h4><div class="ids">'+idCell('HubSpot ID',rec.hubspotId)+idCell('CentralReach ID',rec.crId)+(rec.createdAt?'<span class="small">Created '+esc(rec.createdAt)+'</span>':'')+'</div>'+chips(rec.counts)+'<div class="scroll"><table class="stack wide">'+thead(FHEAD)+'<tbody>'+body+'</tbody></table></div></div>'}
+function hsLink(id,url){return !id?'<span class="small">not yet</span>':url?'<a class="hs" href="'+esc(url)+'" target="_blank" rel="noopener">'+esc(id)+'</a>':'<code>'+esc(id)+'</code>'}
+function idCell(label,v,url){return '<span>'+label+': '+hsLink(v,url)+'</span>'}
+function record(e,rec){var body=fieldRows(e,rec.rows);if(!body)return '';return '<div class="card"><h4>'+esc(rec.name)+'</h4><div class="ids">'+idCell('HubSpot ID',rec.hubspotId,rec.hubspotUrl)+idCell('CentralReach ID',rec.crId)+(rec.createdAt?'<span class="small">Created '+esc(rec.createdAt)+'</span>':'')+'</div>'+chips(rec.counts)+'<div class="scroll"><table class="stack wide">'+thead(FHEAD)+'<tbody>'+body+'</tbody></table></div></div>'}
 function checks(e,r){var body=checkRows(e,r.checks.rows);if(!body)return '';return '<div class="card"><h4>'+esc(e.name)+' behaviour checks, Round '+esc(r.round)+'</h4>'+chips(r.checks.counts)+'<div class="scroll"><table class="stack wide">'+thead(CHEAD)+'<tbody>'+body+'</tbody></table></div></div>'}
 function round(e,r){var recs=r.records.filter(function(x){return !F.state||x.state===F.state}).map(function(x){return record(e,x)}).join('');var c=checks(e,r);if(!recs&&!c)return '';return '<h3>'+esc(e.name)+' · '+esc(r.title)+'</h3>'+chips(r.counts)+recs+c}
 function render(){var html=D.entities.filter(function(e){return F.entity==='all'||e.key===F.entity}).map(function(e){var rs=e.rounds.filter(function(r){return !F.round||r.round===F.round}).map(function(r){return round(e,r)}).join('');return rs?'<section id="ent-'+esc(e.key)+'"><h2>'+esc(e.name)+'</h2>'+rs+'</section>':''}).join('');
@@ -413,6 +555,12 @@ function step(s){var kql=s.kqlText?'<div class="controls" style="margin-top:8px"
 function steps(){var el=document.getElementById('steps');el.innerHTML=D.steps.length?D.steps.map(step).join(''):'<p>No step lines yet. Each stage update run through the settle script adds one here with its window and KQL.</p>';
  el.addEventListener('click',function(ev){var b=ev.target.closest('button[data-copy]');if(!b)return;var pre=b.parentNode.nextElementSibling;
   try{navigator.clipboard.writeText(pre.textContent).then(function(){b.textContent='Copied'},function(){b.textContent='Copy refused: select the text'})}catch(err){b.textContent='Copy refused: select the text'}})}
+function recordsSec(){var R=D.records,plain=function(v){return v?'<code>'+esc(v)+'</code>':''};
+ var sets=R.sets.map(function(s){var row=function(label,f){return '<tr><td><b>'+label+'</b></td>'+s.cells.map(function(c){return '<td>'+f(c)+'</td>'}).join('')+'</tr>'};
+  return '<h3>'+esc(s.key)+' <span class="small">(round '+esc(s.round)+')</span></h3><div class="scroll"><table class="stack"><thead><tr><th>Set '+esc(s.key)+'</th>'+R.columns.map(function(c){return '<th>'+esc(c)+'</th>'}).join('')+'</tr></thead><tbody>'
+  +row('HubSpot record',function(c){return hsLink(c.hubspotId,c.url)})+row('CentralReach ID',function(c){return plain(c.crId)})+row('Created (UTC)',function(c){return '<span class="small">'+esc(c.createdAt)+'</span>'})+'</tbody></table></div>'}).join('');
+ var hm=R.handmade.length?'<div class="scroll"><table class="stack"><thead><tr><th>Key</th><th>Object</th><th>HubSpot record</th><th>CentralReach ID</th><th>Created (UTC)</th></tr></thead><tbody>'+R.handmade.map(function(h){return '<tr><td>'+esc(h.name)+'</td><td>'+esc(h.objectName)+'</td><td>'+hsLink(h.hubspotId,h.url)+'</td><td>'+plain(h.crId)+'</td><td><span class="small">'+esc(h.createdAt)+'</span></td></tr>'}).join('')+'</tbody></table></div>':'<p>No hand-made records yet.</p>';
+ document.getElementById('records').innerHTML=sets+'<h3>Hand-made records <span class="small">('+R.handmade.length+')</span></h3>'+hm}
 function figs(){document.getElementById('figs').innerHTML=D.entities.map(function(e){return e.rounds.map(function(r){var c=r.counts;return '<div class="bar"><b>'+esc(e.name)+' · Round '+esc(r.round)+'</b>'+track(c)+'<span class="small">'+VERDICTS.map(function(v){return v+' '+c[v]}).join(' · ')+'</span></div>'}).join('')}).join('')}
 function fromHash(){var h=location.hash.slice(1);if(h==='all'||D.entities.some(function(e){return e.key===h}))F.entity=h}
 document.getElementById('tabs').innerHTML=[{key:'all',name:'All'}].concat(D.entities).map(function(e){return '<button type="button" data-k="'+esc(e.key)+'">'+esc(e.name)+'</button>'}).join('');
@@ -420,7 +568,7 @@ document.getElementById('tabs').addEventListener('click',function(ev){var b=ev.t
 ['round','state','verdict'].forEach(function(k){document.getElementById('f-'+k).addEventListener('change',function(ev){F[k]=ev.target.value;render()})});
 document.getElementById('f-q').addEventListener('input',function(ev){F.q=ev.target.value.trim().toLowerCase();render()});
 window.addEventListener('hashchange',function(){fromHash();render()});
-fromHash();figs();steps();render();
+fromHash();figs();recordsSec();steps();render();
 `;
 
 export function renderLedger(model) {
@@ -435,6 +583,9 @@ export function renderLedger(model) {
 
 function summary(matrix, ledger, orphans) {
   const lines = [];
+  const cells = [...ledger.records.sets.flatMap((s) => s.cells), ...ledger.records.handmade];
+  lines.push(`Records: ${ledger.records.sets.map((s) => `${s.key} ${s.cells.filter((c) => c.hubspotId).length}/${s.cells.length}`).join(", ")}; ` +
+    `hand-made ${ledger.records.handmade.length}; HubSpot links ${cells.filter((c) => c.url).length}`);
   for (const e of matrix.entities) lines.push(`${e.name}: ${e.tables.map((t) => `${t.id} ${t.rows.length}`).join(", ")}; not mapped ${e.notMapped.length}`);
   for (const e of ledger.entities) for (const r of e.rounds) {
     lines.push(`${e.name} round ${r.round}: ${r.records.map((x) => x.key).join(", ")} + ${r.checks.rows.length} checks; ` +
@@ -446,6 +597,9 @@ function summary(matrix, ledger, orphans) {
 }
 
 export function main() {
+  const sync = syncRecords();
+  console.log(`Records sync (${RESULTS_FILE}): added ${sync.added.length}, new HubSpot ID ${sync.replaced.length}` +
+    `${sync.replaced.length ? ` (${sync.replaced.join(", ")}; old IDs kept under previous)` : ""}, createdAt filled ${sync.filled.length}`);
   const inputs = loadInputs();
   const matrix = buildMatrixModel(inputs);
   const ledger = buildLedgerModel(inputs);

@@ -1,0 +1,1 @@
+{"run":"e2e-1216","step":"E5-POLLON2","hubspotIds":[],"startUtc":"2026-12-16T19:23:00Z","endUtc":"2026-12-16T19:24:32Z","note":"AzureWebJobs.intakePoller.Disabled read back false at 19:24:32Z (orchestrator az read); was true at 19:23Z. Schedule 0 */5 * * * *.","kqlFile":"docs/workstreams/architecture-update/sandbox-rounds/step-kql/E5-POLLON2-2026-12-16.kql"}

@@ -38,7 +38,8 @@
 //   --e2e-sets [--only NYW|COW|NJW|NJB[,...]] [--write] [--offline]    the four sets (spec 3.2); 12/16 no smoke: name any sets
 //       [--decoys]: also the decoy PATCHes (off by default; spec Revision 3 does not list them)
 //   --e2e-readback [--only <SETS>]                                     READ-ONLY re-run of the 60 s read-back (emails, workflow-made Contacts, owners)
-//   --e2e-contact-dob [--only <SET|HM key>[,...]] [--write] [--offline] the BT/RBT date of birth on its workflow-made Contact, then read back
+//   --e2e-contact-dob [--only <SET|HM key>[,...]] [--write] [--offline] the BT/RBT Contact-fed values on its workflow-made Contact (Round 1
+//       gender_employee on every pushed set BT/RBT, Zeke 12/16; the date of birth too when BTRBT_DOB_VIA_CONTACT), then read back
 //   --e2e-handmade [--only <key>] [--write] [--offline]                the hand-made records (spec 3.3)
 //   --e2e-archive --only <HM key>[,...] [--write] [--offline]         QQ: archive a negative test record right after its check
 //   --assoc-limit raise|restore [--fz5-zeke-yes] [--write] [--offline] FZ-5: Case -> BCBA Supervising 247 limit (raise needs Zeke's yes)
@@ -280,6 +281,8 @@ async function createTracked(object, props, setLabel, record, opts = {}) {
 // PHASE C (matrix MC-T): the workflow-made Contact of a BT/RBT (bt1Contact / bt2Contact), found at write time through the
 // BT/RBT's Contact association (resolveEmployeeContacts). Never made by the script; only its owner's ID is in the set file.
 const employeeContactIds = new Map();
+// Contact ID -> the emails of the S1-verified BT/RBT / BCBA whose association led to it (verifyTarget's ownerEmails).
+const employeeContactOwnerEmails = new Map();
 // Spec rule 5: the record IDs a push may write (this run's set files and hand-made file only).
 export function resolveTarget(target) {
   if (target.set && P.EMPLOYEE_CONTACT_OWNER[target.record]) {
@@ -314,54 +317,237 @@ export function allowedPushIds() {
 // Why a read record may not be written (pure; [] = it may): no "Azure Test" marker, created before this
 // run's start (fresh records only: anything older is never written, finding M3), or the record gate not
 // as the edit expects.
-export function targetRefusals(object, properties, { created, started, recordGate = "true" }) {
+// A workflow-made employee Contact (12/16 W1b: the "New BT/RBT -> Create a Contact Record" workflow leaves firstname and
+// lastname blank) carries no name marker: it counts as marked only when the caller found it through the Contact association
+// of a BT/RBT / BCBA that passed S1 itself (ownerEmails = that owner's read emails) and its email is the owner's, tagged
+// with this run's RUN_TAG. Every other object, and a Contact reached any other way, still needs the name marker.
+export function workflowContactOfOwner(email, ownerEmails = []) {
+  const e = String(email ?? "").trim().toLowerCase();
+  return Boolean(e) && e.includes(`_${P.RUN_TAG}@`) && ownerEmails.map((x) => String(x ?? "").trim().toLowerCase()).includes(e);
+}
+export function targetRefusals(object, properties, { created, started, recordGate = "true", ownerEmails = [] }) {
   const p = properties ?? {};
-  const marker = NAME_PROPS[object].some((n) => String(p[n] ?? "").includes(P.TEST_MARKER));
+  const marker = NAME_PROPS[object].some((n) => String(p[n] ?? "").includes(P.TEST_MARKER)) ||
+    (object === "contact" && workflowContactOfOwner(p.email, ownerEmails));
   const fresh = Boolean(created && started) && Date.parse(created) >= Date.parse(started) - 60000;
   const gate = String(p[RECORD_GATE] ?? "").trim();
   const gateOk = object === "contact" || recordGate === null || (recordGate === "true" ? gate === "true" : gate !== "true");
-  return [!marker && `no "${P.TEST_MARKER}" marker in ${NAME_PROPS[object].join(" / ")}`,
+  return [!marker && `no "${P.TEST_MARKER}" marker in ${NAME_PROPS[object].join(" / ")}` +
+    (object === "contact" ? " and not the workflow-made Contact of a run BT/RBT / BCBA (its run-tagged email)" : ""),
     !fresh && `created ${created ?? "?"}, before this run's start ${started ?? "(no run file)"}`,
     !gateOk && `${RECORD_GATE} is ${gate || "blank"}, expected ${recordGate === "true" ? "true" : "blank"}`].filter(Boolean);
 }
-async function verifyTarget(object, id, { extra = [], recordGate = "true" } = {}) {
+async function verifyTarget(object, id, { extra = [], recordGate = "true", ownerEmails } = {}) {
   const started = runStart();
   if (!started) throw new Error(`No ${RUN_FILE}: --e2e-sets --write starts the run; nothing else is written before it.`);
-  const names = [...new Set([...NAME_PROPS[object], RECORD_GATE, "createdate", "hs_createdate", ...extra])];
+  const owners = object === "contact" ? (ownerEmails ?? employeeContactOwnerEmails.get(String(id)) ?? []) : [];
+  const names = [...new Set([...NAME_PROPS[object], RECORD_GATE, "createdate", "hs_createdate", ...(owners.length ? ["email"] : []), ...extra])];
   const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[object]}/${id}?properties=${names.join(",")}`);
   if (!rec) throw new Error(`Record ${id} not found`);
   const p = rec.properties ?? {};
-  const refusals = targetRefusals(object, p, { created: p.hs_createdate ?? p.createdate ?? rec.createdAt, started, recordGate });
+  const refusals = targetRefusals(object, p, { created: p.hs_createdate ?? p.createdate ?? rec.createdAt, started, recordGate, ownerEmails: owners });
   if (refusals.length) throw new Error(`Record ${id} refused (S1): ${refusals.join("; ")}`);
   run.verified.add(String(id));
   return p;
 }
 
 // ---- Property checks (GET only; cached) ----
-const propertyCache = new Map();
-async function propertyDef(typeId, name) {
-  const key = `${typeId}/${name}`;
-  if (!propertyCache.has(key)) propertyCache.set(key, await hs("GET", `/crm/v3/properties/${typeId}/${name}`).catch(() => null));
-  return propertyCache.get(key);
+// 12/16 (Zeke: no repeated dry runs, few HubSpot calls): ONE definitions read per object type (all its properties), ONE
+// schema read per object type (requiredProperties), ONE pipelines read per object type, each cached for the process.
+const definitionsCache = new Map();
+async function definitionsOf(typeId) {
+  if (!definitionsCache.has(typeId)) {
+    const all = await hs("GET", `/crm/v3/properties/${typeId}`);
+    definitionsCache.set(typeId, new Map((all?.results ?? []).map((d) => [d.name, d])));
+  }
+  return definitionsCache.get(typeId);
 }
+async function propertyDef(typeId, name) {
+  return (await definitionsOf(typeId)).get(name) ?? null;
+}
+const schemaCache = new Map();
+async function requiredPropertiesOf(typeId) {
+  if (!schemaCache.has(typeId)) {
+    const schema = await hs("GET", `/crm/v3/schemas/${typeId}`);
+    if (!schema) throw new Error(`GET /crm/v3/schemas/${typeId} found nothing: the required properties cannot be checked. Nothing is written.`);
+    schemaCache.set(typeId, [...(schema.requiredProperties ?? [])]);
+  }
+  return schemaCache.get(typeId);
+}
+// 12/16 (schema requiredProperties: BCBA and BT/RBT first_name + last_name; Case and Contact none): every required
+// property must be in the body HubSpot gets (`checked.set`: blanks are never sent). Pure. Zeke 12/16 (required fields,
+// P.REQUIRED_BLANK_DROPPED): no create plans a required field blank, so a missing one is a STOP, with no exception.
+export function requiredPropertyProblems(required, checked, { label = "" } = {}) {
+  return (required ?? []).filter((n) => !String(checked?.set?.[n] ?? "").trim())
+    .map((n) => `${n}: required by the schema (requiredProperties) and missing or blank${label ? ` in ${label}` : ""}: HubSpot refuses the create (HTTP 400)`);
+}
+const pipelineCache = new Map();
+async function pipelinesOf(object) {
+  if (!pipelineCache.has(object)) {
+    const res = await hs("GET", `/crm/v3/pipelines/${object === "deal" ? "deals" : OBJECT_TYPE[object]}`);
+    pipelineCache.set(object, (res?.results ?? []).filter((x) => !x.archived));
+  }
+  return pipelineCache.get(object);
+}
+// Why a stage write would be refused (pure): the pipeline the write names (or the object's only one) must be the
+// object's only pipeline (P.OBJECT_PIPELINE) and hold the stage ID.
+export function stageProblem(object, props, pipelines) {
+  const stage = String(props?.[P.STAGE_PROPERTY[object]] ?? "").trim();
+  if (!stage) return null;
+  const want = String(props[P.PIPELINE_PROPERTY[object]] ?? P.OBJECT_PIPELINE[object]);
+  const ids = (pipelines ?? []).map((x) => String(x.id));
+  if (ids.length !== 1 || ids[0] !== String(P.OBJECT_PIPELINE[object])) return `${P.PIPELINE_PROPERTY[object]}: the ${object} pipelines are [${ids.join(", ")}], not only ${P.OBJECT_PIPELINE[object]} (P.OBJECT_PIPELINE)`;
+  const pipeline = pipelines.find((x) => String(x.id) === want);
+  if (!pipeline) return `${P.PIPELINE_PROPERTY[object]} ${want} is not a pipeline of the ${object}`;
+  return (pipeline.stages ?? []).some((st) => String(st.id) === stage) ? null : `${P.STAGE_PROPERTY[object]} ${stage} is not a stage of pipeline ${want}`;
+}
+// 12/16 (W1 stop 2, "no third surprise"): why HubSpot would refuse one non-blank value, read from the property
+// definition alone (pure; null = it should take it). A phonenumber property HubSpot defines itself (Contact phone,
+// mobilephone) takes free text: every Guardian create went through with "(973) 555-0604" style values; a custom one
+// (BCBA phone_number) needs P.HUBSPOT_PHONE_FORMAT (W1 stop 1, INVALID_PHONE_NUMBER).
+const ISO_DAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const realIsoDay = (v) => ISO_DAY.test(v) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v;
+export function definitionProblem(name, value, d) {
+  if (!d) return `${name}: not a property of this object`;
+  if (d.calculated || d.modificationMetadata?.readOnlyValue) return `${name}: ${d.calculated ? "calculated" : "read-only"} in HubSpot (cannot be written)`;
+  if (value === undefined) return null; // definition only (a clear, or a value HubSpot already held: $before, $readFrom)
+  const v = String(value).trim();
+  if (d.type === "enumeration" && Array.isArray(d.options) && d.options.length) {
+    const allowed = new Set(d.options.map((o) => o.value));
+    const bad = (d.fieldType === "checkbox" ? v.split(";") : [v]).filter((t) => !allowed.has(t));
+    if (bad.length) return `${name}: ${bad.map((t) => JSON.stringify(t)).join(", ")} is not an option`;
+  }
+  if (d.type === "bool" && !["true", "false"].includes(v.toLowerCase())) return `${name}: ${JSON.stringify(v)} is not true or false`;
+  if (d.type === "number" && (v === "" || !Number.isFinite(Number(v)))) return `${name}: ${JSON.stringify(v)} is not a number`;
+  if (d.type === "date" && !realIsoDay(v) && !/^\d+$/.test(v)) return `${name}: ${JSON.stringify(v)} is not a YYYY-MM-DD date`;
+  if (d.type === "datetime" && !/^\d+$/.test(v) && !(/^\d{4}-\d{2}-\d{2}/.test(v) && Number.isFinite(Date.parse(v)))) return `${name}: ${JSON.stringify(v)} is not a date-time`;
+  if (d.fieldType === "phonenumber" && !d.hubspotDefined && !P.HUBSPOT_PHONE_FORMAT.test(v)) return `${name}: not in HubSpot phone format (+<country><digits>[ ext N])`;
+  return null;
+}
+// 12/16 (H0 stop: HTTP 400 INVALID_FORMAT_CAPITALIZATION on a hand-made bcba_name): the property VALIDATION RULES are not
+// in the definition. ONE read per object type (GET /crm/v3/property-validations/{objectTypeId}), cached for the process.
+// Sandbox 12/16: BCBA bcba_name FORMAT CAPITALIZATION, ucaba_email_address EMAIL, phone_number PHONE_NUMBER_WITH_EXPLICIT_
+// COUNTRY_CODE us, year_of_certification 999..2300, URLs; BT/RBT URLs; Case EMAIL / URL; Contact phone_number__second_ phone.
+const validationsCache = new Map();
+async function validationRulesOf(typeId, name) {
+  if (!validationsCache.has(typeId)) {
+    const res = await hs("GET", `/crm/v3/property-validations/${typeId}`);
+    if (!res) throw new Error(`GET /crm/v3/property-validations/${typeId} found nothing: the validation rules cannot be checked. Nothing is written.`);
+    validationsCache.set(typeId, new Map((res.results ?? []).map((r) => [r.propertyName, r.propertyValidationRules ?? []])));
+  }
+  return validationsCache.get(typeId).get(name) ?? [];
+}
+// HubSpot's "Each word in the text must be capitalized": every word with a letter is one upper-case letter, then lower case
+// (sandbox 12/16: "Bcba" and "1216" pass, "PHNY" is refused).
+const capitalizedWord = (w) => !/[A-Za-z]/.test(w) || w === w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+const isUrl = (v) => { try { return /^https?:$/.test(new URL(v).protocol); } catch { return false; } };
+function validationRuleProblem(name, v, { ruleType, ruleArguments = [] }) {
+  const arg = ruleArguments?.[0];
+  const broken = (what) => `${name}: ${JSON.stringify(v)} breaks the HubSpot validation rule ${ruleType}${arg !== undefined ? ` ${arg}` : ""} (${what})`;
+  switch (ruleType) {
+    case "FORMAT":
+      if (arg === "CAPITALIZATION") return v.split(/\s+/).every(capitalizedWord) ? null : broken("each word capitalized: one upper-case letter, then lower case");
+      break;
+    case "EMAIL": return P.isValidEmail(v) ? null : broken("an email address");
+    case "URL": return isUrl(v) ? null : broken("an http(s) URL");
+    case "MIN_NUMBER": return Number(v) >= Number(arg) ? null : broken(`a number of at least ${arg}`);
+    case "MAX_NUMBER": return Number(v) <= Number(arg) ? null : broken(`a number of at most ${arg}`);
+    case "MIN_LENGTH": return v.length >= Number(arg) ? null : broken(`at least ${arg} characters`);
+    case "MAX_LENGTH": return v.length <= Number(arg) ? null : broken(`at most ${arg} characters`);
+    case "REGEX": return new RegExp(arg).test(v) ? null : broken("the pattern");
+    case "PHONE_NUMBER_WITH_EXPLICIT_COUNTRY_CODE":
+      return (String(arg).toLowerCase() === "us" ? /^\+1\d{10}( ext \d+)?$/ : P.HUBSPOT_PHONE_FORMAT).test(v) ? null : broken("+<country code><number>[ ext N]");
+    default: break;
+  }
+  return `${name}: HubSpot validation rule ${ruleType}${arg !== undefined ? ` ${arg}` : ""} is not known to this script, so ${JSON.stringify(v)} cannot be checked: STOP (add the rule first)`;
+}
+// Why HubSpot's validation rules would refuse one value (pure; [] = they let it through). A blank, a clear or a value
+// HubSpot already held (undefined) is not checked.
+export function validationRuleProblems(name, value, rules) {
+  if (value === undefined || value === null) return [];
+  const v = String(value).trim();
+  return v ? (rules ?? []).map((r) => validationRuleProblem(name, v, r)).filter(Boolean) : [];
+}
+// definitionProblem plus the validation rules (one value; [] = HubSpot should take it).
+async function valueProblems(typeId, name, value, d) {
+  const problem = definitionProblem(name, value, d);
+  if (problem) return [problem];
+  return validationRuleProblems(name, value, await validationRulesOf(typeId, name));
+}
+// A body checked against the definitions. readOnly / missing / badOptions as before (pushes use them); `problems`
+// is every refusal (definitionProblem), `unique` the hasUniqueValue properties it sends (the create pre-flight
+// searches them: uniqueProblems).
 async function settable(typeId, props) {
   const set = {};
   const readOnly = [];
   const missing = [];
   const badOptions = [];
+  const problems = [];
+  const unique = [];
   for (const [name, value] of Object.entries(props)) {
     if (value === "" || value === undefined) continue;
     const d = await propertyDef(typeId, name);
+    const found = await valueProblems(typeId, name, value, d);
+    const problem = found[0] ?? null;
+    problems.push(...found);
     if (!d) { missing.push(name); continue; }
     if (d.calculated || d.modificationMetadata?.readOnlyValue) { readOnly.push(name); continue; }
-    if (d.type === "enumeration" && Array.isArray(d.options) && d.options.length && typeof value === "string") {
-      const allowed = new Set(d.options.map((o) => o.value));
-      const tokens = d.fieldType === "checkbox" ? value.split(";") : [value];
-      if (tokens.some((t) => !allowed.has(t))) badOptions.push(name);
-    }
+    if (d.type === "enumeration" && problem) badOptions.push(name);
+    if (d.hasUniqueValue) unique.push(name);
     set[name] = value;
   }
-  return { set, readOnly, missing, badOptions };
+  return { set, readOnly, missing, badOptions, problems, unique };
+}
+// 12/16 (few calls): the records holding given values, found by ONE search per object type and property (an IN filter,
+// up to 100 values a call; HubSpot matches IN without regard to case, sandbox read 12/16), cached for the process.
+const heldCache = new Map();
+const heldKey = (typeId, prop, value) => `${typeId}|${prop}|${String(value ?? "").trim().toLowerCase()}`;
+// wanted: [{ typeId, prop, value }]; blank values are skipped.
+async function prefetchHeld(wanted) {
+  const groups = new Map();
+  for (const { typeId, prop, value } of wanted) {
+    if (!String(value ?? "").trim() || heldCache.has(heldKey(typeId, prop, value))) continue;
+    const g = groups.get(`${typeId}|${prop}`) ?? { typeId, prop, values: new Map() };
+    g.values.set(heldKey(typeId, prop, value), String(value).trim());
+    groups.set(`${typeId}|${prop}`, g);
+  }
+  for (const { typeId, prop, values } of groups.values()) {
+    for (const k of values.keys()) heldCache.set(k, []);
+    const list = [...values.values()];
+    for (let i = 0; i < list.length; i += 100) {
+      for (const r of await searchAll(typeId, [{ filters: [{ propertyName: prop, operator: "IN", values: list.slice(i, i + 100) }] }], [prop])) {
+        heldCache.get(heldKey(typeId, prop, r.properties?.[prop]))?.push(r);
+      }
+    }
+  }
+}
+async function heldBy(typeId, prop, value) {
+  if (!String(value ?? "").trim()) return [];
+  if (!heldCache.has(heldKey(typeId, prop, value))) await prefetchHeld([{ typeId, prop, value }]);
+  return heldCache.get(heldKey(typeId, prop, value));
+}
+const uniqueWanted = (typeId, checked) => checked.unique.map((prop) => ({ typeId, prop, value: checked.set[prop] }));
+// 12/16 (W1 stop 2): a unique-value property (bcba_name, bt_name, Contact email) already held by ANY record, of any
+// age: HubSpot refuses the create ("Cannot set PropertyValueCoordinates ..."), whatever the run cutoff says.
+async function uniqueProblems(typeId, checked) {
+  const out = [];
+  for (const name of checked.unique) {
+    for (const r of await heldBy(typeId, name, checked.set[name])) out.push(`${name}: unique in HubSpot and already held by ${r.id} (created ${createdAtOf(r) ?? "?"})`);
+  }
+  return out;
+}
+// The same unique value planned twice in one run (pure): [{ label, typeId, checked }] -> problems.
+export function duplicateUniqueValues(entries) {
+  const seen = new Map();
+  const out = [];
+  for (const { label, typeId, checked } of entries) {
+    for (const name of checked.unique ?? []) {
+      const key = `${typeId}|${name}|${String(checked.set[name]).trim().toLowerCase()}`;
+      if (seen.has(key)) out.push(`${label} ${name}: same unique value as ${seen.get(key)} in this run`);
+      else seen.set(key, label);
+    }
+  }
+  return out;
 }
 // Review 2a finding 4: a read-only property is dropped (and printed) only when the create does not need it;
 // a dropped required-for-create property stops the run, named.
@@ -372,7 +558,8 @@ export const requiredDropped = (object, p) => p.readOnly.filter((n) => (P.REQUIR
 const describe = (p) => `${Object.keys(p.set).length} to set` +
   (p.readOnly.length ? `; read-only, not sent: ${p.readOnly.join(", ")}` : "") +
   (p.missing.length ? `; NOT FOUND: ${p.missing.join(", ")}` : "") +
-  (p.badOptions.length ? `; BAD OPTION: ${p.badOptions.join(", ")}` : "");
+  (p.badOptions.length ? `; BAD OPTION: ${p.badOptions.join(", ")}` : "") +
+  (p.problems?.length ? `; REFUSED: ${p.problems.join("; ")}` : "");
 
 // ---- Associations ----
 async function labelSpecs(fromType, toType, labels) {
@@ -463,25 +650,30 @@ async function checkCreatesDateFilter(objects) {
 // --e2e-sets --write writes only what the spec lists. With --decoys, the plan, the dry run and the
 // pre-flight list every decoy PATCH before anything is written.
 export const DECOYS = Object.freeze({
-  deal: ["n2_what_type_of_insurance", "total_hours_bt_12_work_schedule", "ongoing_auth_period_start_date_f", "ongoing_auth_period_end_date_f", "care_coordinator_name"],
+  // 12/16: total_hours_bt_12_work_schedule left out: calculated in HubSpot (sandbox GET), it cannot be PATCHed. Every
+  // set Case holds its calculated value from the create body's hours anyway (CK-06 still compares total_hours_*).
+  deal: ["n2_what_type_of_insurance", "ongoing_auth_period_start_date_f", "ongoing_auth_period_end_date_f", "care_coordinator_name"],
   bcba: ["credentialed_insurances__ny", "external_system_id", "dob"],
   bt: ["bt_to_rbt_path", "external_system_id"]
 });
 export const DECOY_RECORDS = Object.freeze({ deal: "deal", bcba: "bcba", bt1: "bt" }); // set record -> object
 const decoyValues = (N) => ({ deal: { care_coordinator_name: `Azt Decoy Coordinator ${N}` }, bcba: { dob: "3/9/1975" }, bt: {} });
-// The decoy values of one record, from the property definitions (GETs only): { planned: [{ name, value }], skipped }.
+// The decoy values of one record, from the property definitions (GETs only): { planned: [{ name, value }], skipped,
+// problems }. 12/16: a decoy HubSpot would refuse (missing, calculated, read-only, bad value) is a pre-flight STOP.
 async function planDecoys(object, N) {
   const planned = [];
   const skipped = [];
+  const problems = [];
   for (const name of DECOYS[object]) {
     const d = await propertyDef(OBJECT_TYPE[object], name);
-    if (!d || d.calculated || d.modificationMetadata?.readOnlyValue) { skipped.push(`${name} (read-only or missing)`); continue; }
-    const value = decoyValues(N)[object][name] ?? (d.type === "enumeration" ? d.options?.[0]?.value : d.type === "date" || d.type === "datetime" ? "2030-01-01"
+    const value = !d ? null : decoyValues(N)[object][name] ?? (d.type === "enumeration" ? d.options?.[0]?.value : d.type === "date" || d.type === "datetime" ? "2030-01-01"
       : d.type === "number" ? "99" : d.type === "bool" ? "true" : `AzT decoy ${N}`);
-    if (value === undefined || value === null) { skipped.push(`${name} (no option)`); continue; }
+    if (d && (value === undefined || value === null)) { skipped.push(`${name} (no option)`); continue; }
+    const found = await valueProblems(OBJECT_TYPE[object], name, value ?? "", d);
+    if (found.length) { problems.push(...found); continue; }
     planned.push({ name, value });
   }
-  return { planned, skipped };
+  return { planned, skipped, problems };
 }
 async function setDecoys(object, id, { planned, skipped }) {
   const done = [];
@@ -533,12 +725,39 @@ const shown = (name, value) => (/email|phone/i.test(name) ? "<test value>" : JSO
 const showProps = (props) => Object.entries(props || {}).filter(([k]) => !k.startsWith("$")).map(([k, v]) => `${k}=${shown(k, v)}`).join(", ");
 // A workflow-set value's history source: PASS when it was not written by this script's app (learned from
 // a property the script itself wrote on the same record; spec 3.2 item 5).
-function sourceLine(row, label, history, ownSource) {
+// 12/16 (W1 BL6 diagnosis): a WORKFLOW_OWNED property (the payor labels) is written by a workflow through the SAME private
+// app, so for it `writes` (P.workflowWriteProblem's context) replaces the source comparison: the value equals the plan,
+// the write is later than the record's create and the property is not in the script's create / decoy body.
+function sourceLine(row, label, history, ownSource, writes = null, valueOk = true) {
   const latest = [...(history ?? [])].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0];
   if (!latest) return line("FAIL", `${row} ${label}: no value (the workflow did not set it)`);
   const src = `${latest.sourceType ?? "-"} ${latest.sourceId ?? ""}`.trim();
+  if (writes) {
+    const problem = bl6WriteProblem(history, writes, valueOk);
+    return line(problem ? "FAIL" : "PASS", `${row} ${label}: ${problem ?? `set by a workflow at ${latest.timestamp} (${src}; after the create, not in the script's create body, value as planned)`}`);
+  }
   const byScript = ownSource && src === ownSource;
   line(byScript ? "FAIL" : "PASS", `${row} ${label}: set by ${src}${byScript ? " = this script's own source (must be the workflow)" : ""}`);
+}
+// The timing judge for sourceLine (pure): the plan value first, then P.workflowWriteProblem on the property.
+export function bl6WriteProblem(history, writes, valueOk = true) {
+  if (!valueOk) return "the value differs from the plan (see the value line): not the planned workflow write";
+  const problem = P.workflowWriteProblem(writes.property, history, writes);
+  return problem ? `${problem} (same private app as the workflow: judged by timing)` : null;
+}
+// This record's own writes, for P.workflowWriteProblem (12/16): its create time (the earliest history entry of the
+// properties read: the create-body writes), the create / decoy body names, and its push-log edits.
+export function scriptWritesOf(t, history, property) {
+  const times = Object.values(history ?? {}).flat().map((h) => h?.timestamp).filter((x) => Number.isFinite(Date.parse(x ?? ""))).sort();
+  let body = [];
+  try {
+    body = t.record ? Object.keys(P.createValues(t.set)[t.record] ?? {}) : t.handmade ? Object.keys(P.handmadeProps(t.handmade) ?? {}) : [];
+  } catch { body = []; }
+  if (t.record && DECOY_RECORDS[t.record]) body.push(...(DECOYS[DECOY_RECORDS[t.record]] ?? []));
+  const scriptEdits = (pushLog()?.entries ?? []).flatMap((x) => (x.edits ?? [])
+    .filter((e) => String(e.hsId ?? "") === String(t.id) && e.status !== "refused")
+    .map((e) => ({ push: x.push, time: e.time ?? x.at, props: e.props ?? [] })));
+  return { property, createdAt: times[0] ?? null, createBody: body, scriptEdits };
 }
 const ownSourceOf = (history) => {
   const first = [...(history ?? [])].sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)))[0];
@@ -636,13 +855,23 @@ async function e2eSets({ offline, only, decoys = false }) {
     line("FAIL", "STOP (G0-5): a creates workflow would not enrol records created today. Nothing is written.");
     return summary("e2e-sets", "-");
   }
-  // Fresh records only: no saved set file and no existing record with a planned name or email.
-  let hits = 0;
-  let ignored = 0;
-  for (const [id, { v }] of Object.entries(plans)) {
-    const file = readJson(`round-${P.setById(id).round}.json`);
-    if (file) { hits += 1; line("FAIL", `STOP: round-${P.setById(id).round}.json already exists (${file.set ?? "legacy"} ${file.createdAt ?? ""})`); }
-    const checks = [
+  // 12/16 (one read per object type): the stage pipeline, then every create body against its definitions and its
+  // schema's required properties (no further call), before the fresh-record and unique-value searches.
+  const pipeline = await hs("GET", "/crm/v3/pipelines/deals/default");
+  const checked = {};
+  const refusedByHubSpot = [];
+  const uniqueEntries = [];
+  for (const [id, plan] of Object.entries(plans)) {
+    checked[id] = {};
+    for (const [record, props] of Object.entries(plan.records)) {
+      const typeId = OBJECT_TYPE[P.objectOfRecord(record)];
+      checked[id][record] = await settable(typeId, props);
+      checked[id][record].problems.push(...requiredPropertyProblems(await requiredPropertiesOf(typeId), checked[id][record], { label: `${id}/${record}` }));
+    }
+  }
+  // Fresh records only: no saved set file and no existing record with a planned name or email. 12/16: these searches and
+  // the unique-value ones below are batched, ONE search per object type and property for all sets.
+  const freshChecks = Object.fromEntries(Object.entries(plans).map(([id, { v }]) => [id, [
       [TYPES.deal, "dealname", v.deal.dealname, "Case"], [TYPES.bcba, "bcba_name", v.bcba.bcba_name, "BCBA"],
       [TYPES.bcba, "bcba_name", v.bcba2.bcba_name, "BCBA 2"], [TYPES.bt, "bt_name", v.bt1.bt_name, "BT/RBT 1"],
       [TYPES.bt, "bt_name", v.bt2.bt_name, "BT/RBT 2"],
@@ -651,9 +880,16 @@ async function e2eSets({ offline, only, decoys = false }) {
       [TYPES.contact, "email", v.bcba.email, "Contact with the BCBA email"], [TYPES.contact, "email", v.bt1.email, "Contact with the BT/RBT 1 email"],
       [TYPES.contact, "email", v.bt2.email, "Contact with the BT/RBT 2 email"],
       [TYPES.contact, v.guardianKey, v.guardianContact[v.guardianKey], "Guardian Contact"]
-    ];
+    ]]));
+  await prefetchHeld([...Object.values(freshChecks).flat().map(([typeId, prop, value]) => ({ typeId, prop, value })),
+    ...Object.values(checked).flatMap((c) => Object.entries(c).map(([record, p]) => uniqueWanted(OBJECT_TYPE[P.objectOfRecord(record)], p)).flat())]);
+  let hits = 0;
+  let ignored = 0;
+  for (const [id, checks] of Object.entries(freshChecks)) {
+    const file = readJson(`round-${P.setById(id).round}.json`);
+    if (file) { hits += 1; line("FAIL", `STOP: round-${P.setById(id).round}.json already exists (${file.set ?? "legacy"} ${file.createdAt ?? ""})`); }
     for (const [typeId, prop, value, label] of checks) {
-      for (const r of await searchEq(typeId, prop, value)) {
+      for (const r of await heldBy(typeId, prop, value)) {
         // Zeke 12/16: a record made before P.RUN_CUTOFF is outside this run (ignored, counted). An email match still
         // STOPs: the workflow would resolve the email to that old Contact (the run's emails carry P.RUN_TAG).
         if (prop !== "email" && P.beforeRunCutoff(createdAtOf(r))) { ignored += 1; continue; }
@@ -661,39 +897,35 @@ async function e2eSets({ offline, only, decoys = false }) {
       }
     }
   }
-  if (ignored) console.log(`Fresh-record check: ${ignored} same-name record(s) made before the run cutoff ${P.RUN_CUTOFF} ignored (Zeke 12/16: not part of this run).`);
-  if (hits) {
-    console.log("A set already created today is left out with --only (for example --e2e-sets --only COW,NJW,NJB --decoys --write).");
-    return summary("e2e-sets", "-");
-  }
+  if (ignored) console.log(`Fresh-record check: ${ignored} same-name record(s) made before the run cutoff ${P.RUN_CUTOFF} ignored (Zeke 12/16: not part of this run; ` +
+    "a unique-value name is still checked below).");
+  if (hits) console.log("A set already created today is left out with --only (for example --e2e-sets --only COW,NJW,NJB --decoys --write). The pre-flight below still runs; nothing is written.");
   // 12/04: every set Case is created in its planned stage (SETS[].stage), which must be in the default pipeline.
-  const pipeline = await hs("GET", "/crm/v3/pipelines/deals/default");
   const stageIds = new Set((pipeline?.stages || []).map((st) => String(st.id)));
   const badStage = Object.entries(plans).filter(([, plan]) => !stageIds.has(String(plan.records.deal.dealstage)) || P.EXCLUDED_CASE_STAGES.includes(plan.records.deal.dealstage));
   if (badStage.length) {
     line("FAIL", `C-5: planned stage not in the default pipeline or excluded: ${badStage.map(([id, plan]) => `${id} ${plan.records.deal.dealstage}`).join("; ")}. Nothing is written.`);
     return summary("e2e-sets", "-");
   }
-  const checked = {};
+  // 12/16 (W1 stop 2): every property of every create body against its definition and the schema's required
+  // properties (above), and every unique value against the records that hold it, for ALL sets before the first create
+  // of any (the Guardian included).
   for (const [id, plan] of Object.entries(plans)) {
-    checked[id] = {};
-    for (const [record, props] of Object.entries(plan.records)) {
-      checked[id][record] = await settable(OBJECT_TYPE[P.objectOfRecord(record)], props);
+    for (const record of Object.keys(plan.records)) {
+      const typeId = OBJECT_TYPE[P.objectOfRecord(record)];
+      for (const u of await uniqueProblems(typeId, checked[id][record])) checked[id][record].problems.push(u);
+      uniqueEntries.push({ label: `${id}/${record}`, typeId, checked: checked[id][record] });
       console.log(`${id}/${record}: ${describe(checked[id][record])}`);
+      for (const p of checked[id][record].problems) refusedByHubSpot.push(`${id}/${record} create ${p}`);
     }
   }
-  if (Object.values(checked).some((c) => Object.values(c).some((p) => p.badOptions.length || p.missing.length))) {
-    line("FAIL", "BAD OPTION or NOT FOUND above. Nothing was written.");
-    return summary("e2e-sets", "-");
-  }
-  // Review 2a finding 4: a required-for-create property HubSpot reports read-only stops the run, named.
-  let dropped = 0;
+  refusedByHubSpot.push(...duplicateUniqueValues(uniqueEntries));
+  // Review 2a finding 4: a required-for-create property HubSpot reports read-only is named.
   for (const [id, c] of Object.entries(checked)) {
     for (const [record, p] of Object.entries(c)) {
-      for (const name of requiredDropped(P.objectOfRecord(record), p)) { dropped += 1; line("FAIL", `STOP: ${id}/${record} ${name} is required for the create but HubSpot reports it read-only.`); }
+      for (const name of requiredDropped(P.objectOfRecord(record), p)) refusedByHubSpot.push(`${id}/${record} ${name} is required for the create but HubSpot reports it read-only`);
     }
   }
-  if (dropped) { console.log("Nothing was written."); return summary("e2e-sets", "-"); }
   // The decoy PATCHes (only with --decoys), planned now so that the pre-flight and the dry run list them.
   const decoyPlans = {};
   for (const id of decoys ? setIds : []) {
@@ -702,14 +934,17 @@ async function e2eSets({ offline, only, decoys = false }) {
       decoyPlans[id][record] = await planDecoys(object, plans[id].v.N);
       console.log(`${id}/${record} decoy PATCHes: ${decoyPlans[id][record].planned.map((d) => `${d.name}=${shown(d.name, d.value)}`).join(", ") || "none"}` +
         `${decoyPlans[id][record].skipped.length ? `; not written: ${decoyPlans[id][record].skipped.join(", ")}` : ""}`);
+      for (const p of decoyPlans[id][record].problems) refusedByHubSpot.push(`${id}/${record} decoy ${p}`);
     }
   }
+  for (const p of refusedByHubSpot) line("FAIL", `pre-flight: HubSpot would refuse ${p}`);
   // Pre-flight (review 2a must-fix 1): every planned write through the write door before the first create.
   const refused = setIds.flatMap((id) => setWritePreflight(id, Object.fromEntries(Object.entries(checked[id]).map(([r, p]) => [r, p.set])),
     { decoys: Object.fromEntries(Object.entries(decoyPlans[id] ?? {}).map(([r, d]) => [r, d.planned])) }));
   for (const p of refused) line("FAIL", `pre-flight: the write door would refuse ${p}`);
-  if (refused.length) { console.log("STOP before the first create. Nothing was written."); return summary("e2e-sets", "-"); }
-  line("PASS", `pre-flight: every planned write of ${setIds.join(", ")} passes the write door (${decoys ? "creates and decoys" : "creates; no decoys"}).`);
+  if (hits || refusedByHubSpot.length || refused.length) { console.log("STOP before the first create (no Guardian either). Nothing was written."); return summary("e2e-sets", "-"); }
+  line("PASS", `pre-flight: every planned write of ${setIds.join(", ")} (${decoys ? "creates and decoys" : "creates; no decoys"}) passes its HubSpot property definitions ` +
+    "(exists, writable, valid option / number / date / phone, schema-required present, unique value not held) and the write door.");
   const held = Object.entries(plans).filter(([, p]) => p.holds.length);
   if (held.length) {
     line(run.write ? "FAIL" : "SKIP", `HOLD: ${held.map(([id]) => id).join(", ")} cannot be written until the gate reads above are filled in the plan module GATE. ${run.write ? "Nothing was written." : ""}`);
@@ -807,7 +1042,10 @@ async function readBackSet(setId) {
     const same = [...credentialOptions[p]].sort().join(";") === [...plan[p]].sort().join(";");
     if (!same) stops.push(`BL6 ${p}`);
     line(same ? "PASS" : "FAIL", `BL6 ${setId}/bcba hs:${out.ids.bcba} ${p} ${same ? "holds the planned options (payor workflow)" : "differs from CREDENTIAL_PLAN (G0-12; the options read back are saved)"}`);
-    if (plan[p].length) sourceLine("BL6", `${setId}/bcba ${p} history`, bcba.propertiesWithHistory?.[p], own);
+    // 12/16 (W1 BL6 diagnosis): judged by timing, not by source (the payor workflow writes with the script's app).
+    const created = [...(bcba?.propertiesWithHistory?.first_name ?? [])].map((h) => h.timestamp).sort()[0] ?? null;
+    if (plan[p].length) sourceLine("BL6", `${setId}/bcba ${p} history`, bcba.propertiesWithHistory?.[p], own,
+      { property: p, createdAt: created, createBody: [...Object.keys(v.bcba), ...DECOYS.bcba], scriptEdits: [] }, same);
   }
   report.bcba = { ownerId: bp.hubspot_owner_id ?? "" };
   for (const record of ["bt1", "bt2"]) {
@@ -908,7 +1146,7 @@ async function e2eHandmade({ offline, only }) {
   // Final-pass review (should-fix 3): hand-made records are created by name, step by step (`--only <keys>`), never all at once.
   if (sameDayStop("e2e-handmade")) return undefined;
   if (!only) {
-    line("FAIL", `STOP (run order): give --only <keys>: the hand-made records are created by the step that uses them (E3-ENTER-HM: ${["CO-30", "X02-1", "X04-3a", "X04-3b", "X01-4", "NJ-5", "Q8-4b", "Q8-4b-T", "X03-1a", "X03-1b", "DOB-B", "DOB-T", "LV-32a", "PH-NY-B", "PH-CO-B", "EM-BAD-B", "DOB-U-B", "R20-T"].join(",")}; ` +
+    line("FAIL", `STOP (run order): give --only <keys>: the hand-made records are created by the step that uses them (E3-ENTER-HM: ${["CO-30", "X01-4", "X01-4b", "X01-4c", "X01-4d", "Q8-4b-T", "DOB-B", "DOB-T", "LV-32a", "PH-NY-B", "PH-CO-B", "EM-BAD-B", "DOB-U-B", "R20-T"].join(",")}; ` +
       "the others before their push). Nothing is written.");
     return summary("e2e-handmade", "-");
   }
@@ -922,10 +1160,21 @@ async function e2eHandmade({ offline, only }) {
   const firstStage = [...(pipeline?.stages || [])].sort((a, b) => a.displayOrder - b.displayOrder)[0];
   const saved = readJson(HANDMADE_FILE) ?? { ids: {} };
   const ready = [];
-  for (const plan of plans.filter((p) => !p.holds.length)) {
+  const uniqueEntries = [];
+  // 12/16 (few calls): every name and unique value of the step searched up front, ONE search per object type and
+  // property (prefetchHeld); the definitions and schemas are one read per object type.
+  const runnable = plans.filter((p) => !p.holds.length);
+  const nameWanted = runnable.map(({ h, props }) => ({ typeId: OBJECT_TYPE[h.object], prop: P.NAME_PROPERTY[h.object], value: props[P.NAME_PROPERTY[h.object]] }));
+  const uniqueAhead = [];
+  for (const { h, props } of runnable) {
+    if (!h.copiesFrom) uniqueAhead.push(...uniqueWanted(OBJECT_TYPE[h.object], await settable(OBJECT_TYPE[h.object], props)));
+    if (h.guardian) uniqueAhead.push(...uniqueWanted(TYPES.contact, await settable(TYPES.contact, h.guardian)));
+  }
+  await prefetchHeld([...nameWanted, ...uniqueAhead]);
+  for (const plan of runnable) {
     const { key, h, props } = plan;
     if (saved.ids[key]) { line("FAIL", `STOP: ${key} already exists as ${saved.ids[key]} (${HANDMADE_FILE})`); continue; }
-    for (const r of await searchEq(OBJECT_TYPE[h.object], P.NAME_PROPERTY[h.object], props[P.NAME_PROPERTY[h.object]])) line("FAIL", `STOP: ${key} name already held by ${r.id}`);
+    for (const r of await heldBy(OBJECT_TYPE[h.object], P.NAME_PROPERTY[h.object], props[P.NAME_PROPERTY[h.object]])) line("FAIL", `STOP: ${key} name already held by ${r.id}`);
     // 12/04: the planned stage (the row's own, else the set's); the pipeline's first stage only if none is planned.
     let full = h.object === "deal" ? { ...props, dealstage: props.dealstage || firstStage.id } : { ...props };
     if (h.copiesFrom) {
@@ -936,12 +1185,28 @@ async function e2eHandmade({ offline, only }) {
       const rec = (await verifyTarget("bt", src[h.copiesFrom.record], { extra: recNames })) ?? {};
       full = { ...full, ...Object.fromEntries(recNames.filter((n) => rec[n]).map((n) => [n, rec[n]])) };
     }
+    // 12/16 (W1 stop 2): every property against its definition and every unique value against HubSpot, the
+    // Guardian body too, before the first create of the step.
     const p = await settable(OBJECT_TYPE[h.object], full);
+    p.problems.push(...requiredPropertyProblems(await requiredPropertiesOf(OBJECT_TYPE[h.object]), p, { label: key }));
+    p.problems.push(...(await uniqueProblems(OBJECT_TYPE[h.object], p)));
+    uniqueEntries.push({ label: key, typeId: OBJECT_TYPE[h.object], checked: p });
     console.log(`${key}: ${describe(p)}`);
-    if (p.badOptions.length || p.missing.length) line("FAIL", `${key}: BAD OPTION / NOT FOUND`);
+    for (const x of p.problems) line("FAIL", `pre-flight: HubSpot would refuse ${key} create ${x}`);
     for (const name of requiredDropped(h.object, p)) line("FAIL", `STOP: ${key} ${name} is required for the create but HubSpot reports it read-only.`);
+    if (h.guardian) {
+      const g = await settable(TYPES.contact, h.guardian);
+      g.problems.push(...requiredPropertyProblems(await requiredPropertiesOf(TYPES.contact), g, { label: `${key}-guardian` }));
+      g.problems.push(...(await uniqueProblems(TYPES.contact, g)));
+      uniqueEntries.push({ label: `${key}-guardian`, typeId: TYPES.contact, checked: g });
+      for (const x of g.problems) line("FAIL", `pre-flight: HubSpot would refuse ${key}-guardian create ${x}`);
+    }
     ready.push({ key, h, p });
   }
+  for (const x of duplicateUniqueValues(uniqueEntries)) line("FAIL", `pre-flight: HubSpot would refuse ${x}`);
+  if (!run.fail) line("PASS", `pre-flight: every create property of ${ready.map((r) => r.key).join(", ")} passes its HubSpot definition ` +
+    "(exists, writable, valid option / number / date / phone, schema-required present, unique value not held).");
+  else console.log("STOP before the first create of the step (no Guardian either). Nothing was written.");
   if (run.fail) return summary("e2e-handmade", "-");
   if (!run.write) { console.log("\nDry run: nothing was written. Entered stays blank on every hand-made record (Send to Onboarding = true only where the row creates with it)."); return summary("e2e-handmade", "plan"); }
   for (const { key, h, p } of ready) {
@@ -1041,7 +1306,11 @@ async function e2eArchive({ only, offline }) {
   return summary("e2e-archive", only);
 }
 
-// ============================ --e2e-contact-dob (12/04 rule 4; P.BTRBT_DOB_VIA_CONTACT) ============================
+// ============================ --e2e-contact-dob (12/04 rule 4; P.BTRBT_DOB_VIA_CONTACT; 12/16 T2 gender) ============================
+// Zeke 12/16 (T2): the BT/RBT `gender` is a property sync from Contact `gender_employee` (male|female). The same step
+// writes the Round 1 gender_employee (createValues(set).employeeContactGender) on the workflow-made Contact of every
+// pushed set BT/RBT, then reads back that the BT/RBT `gender` holds it. Run after --e2e-sets --write, once the workflow
+// made the Contacts, and again (it writes nothing twice) until every BT/RBT shows it. Hand-made BT/RBTs get no gender.
 // The BT/RBT date_of_birth is calculated / read-only on the record (sandbox read 12/04): HubSpot fills it from the Contact
 // the "New BT/RBT to Contact" workflow makes. The script writes the planned date on that Contact (found through the
 // record's association and holding the record's planned email; checked like every target: the "Azure Test" marker,
@@ -1049,25 +1318,25 @@ async function e2eArchive({ only, offline }) {
 // --e2e-sets / --e2e-handmade and again (it writes nothing twice) until every BT/RBT shows the date; only then
 // E3-ENTER-W / the hand-made Entered push, whose required-field read refuses a BT/RBT without the date.
 export function contactDobTargets(only = null) {
-  if (!P.BTRBT_DOB_VIA_CONTACT) return [];
   const targets = [];
   for (const set of P.SETS) {
     const v = P.createValues(set.id);
     for (const record of ["bt1", "bt2"].filter((x) => P.pushedRecords(set.id).includes(x))) {
-      targets.push({ key: set.id, label: `${set.id}/${record}`, target: { set: set.id, record }, dob: v.employeeContactDob[record], email: v[record].email });
+      targets.push({ key: set.id, label: `${set.id}/${record}`, target: { set: set.id, record }, email: v[record].email,
+        values: { ...(P.BTRBT_DOB_VIA_CONTACT ? { [CONTACT_DOB_PROPERTY]: v.employeeContactDob[record] } : {}), [P.BT_GENDER_SOURCE]: v.employeeContactGender[record] } });
     }
   }
   for (const key of Object.keys(P.HANDMADE)) {
     const dob = P.handmadeContactDob(key);
-    if (dob) targets.push({ key, label: `HM ${key}`, target: { handmade: key }, dob, email: P.handmadeProps(key).email });
+    if (dob) targets.push({ key, label: `HM ${key}`, target: { handmade: key }, values: { [CONTACT_DOB_PROPERTY]: dob }, email: P.handmadeProps(key).email });
   }
   const keys = only ? only.split(",").map((x) => x.trim()) : null;
   return keys ? targets.filter((t) => keys.includes(t.key)) : targets;
 }
 async function e2eContactDob({ offline, only }) {
   const targets = contactDobTargets(only);
-  console.log(`BT/RBT date of birth on the workflow-made Contact (${CONTACT_DOB_PROPERTY}; workflow ${P.BTRBT_CONTACT_WORKFLOW}), 12/04 rule 4: ${targets.length} record(s).`);
-  for (const t of targets) console.log(`  ${t.label}: planned ${t.dob}`);
+  console.log(`BT/RBT Contact-fed values on the workflow-made Contact (workflow ${P.BTRBT_CONTACT_WORKFLOW}; 12/04 rule 4 date of birth, 12/16 T2 ${P.BT_GENDER_SOURCE}): ${targets.length} record(s).`);
+  for (const t of targets) console.log(`  ${t.label}: planned ${showProps(t.values)}`);
   if (offline) return summary("e2e-contact-dob", "offline");
   if (sameDayStop("e2e-contact-dob")) return undefined;
   await confirmSandbox();
@@ -1081,27 +1350,36 @@ async function e2eContactDob({ offline, only }) {
   }
   return summary("e2e-contact-dob", only ?? "all");
 }
+// The BT/RBT property each Contact value syncs to, and whether the BT/RBT already holds it (pure).
+const CONTACT_TO_BT = Object.freeze({ [CONTACT_DOB_PROPERTY]: "date_of_birth", [P.BT_GENDER_SOURCE]: "gender" });
+export function contactFedHolds(name, planned, held) {
+  if (name === CONTACT_DOB_PROPERTY) return P.textDateToIso(held) !== null && P.textDateToIso(held) === P.textDateToIso(planned);
+  return String(held ?? "").trim().toLowerCase() === String(planned).toLowerCase();
+}
 async function contactDobOne(t) {
   const target = resolveTarget(t.target);
   if (!target.id) { line("SKIP", `${t.label}: not created in this run`); return; }
-  const rec = await verifyTarget("bt", target.id, { extra: ["email", "date_of_birth"], recordGate: null });
-  if (P.textDateToIso(rec.date_of_birth) === P.textDateToIso(t.dob)) { line("PASS", `T2 ${t.label} hs:${target.id}: date_of_birth holds the planned date: Send to Onboarding may be written`); return; }
+  const names = Object.keys(t.values);
+  const rec = await verifyTarget("bt", target.id, { extra: ["email", ...names.map((n) => CONTACT_TO_BT[n])], recordGate: null });
+  const btMissing = names.filter((n) => !contactFedHolds(n, t.values[n], rec[CONTACT_TO_BT[n]]));
+  if (!btMissing.length) { line("PASS", `T2/T3 ${t.label} hs:${target.id}: the BT/RBT holds ${names.map((n) => `${CONTACT_TO_BT[n]} ${t.values[n]}`).join(", ")} (from its Contact)`); return; }
   const assoc = await hs("GET", `/crm/v4/objects/${TYPES.bt}/${target.id}/associations/${TYPES.contact}`);
   let contactId = null;
   for (const a of assoc?.results ?? []) {
     const c = await hs("GET", `/crm/v3/objects/${TYPES.contact}/${a.toObjectId}?properties=email`);
     if (String(c?.properties?.email ?? "").trim().toLowerCase() === t.email.toLowerCase()) { contactId = String(a.toObjectId); break; }
   }
-  if (!contactId) { line("FAIL", `T2 ${t.label} hs:${target.id}: no associated Contact holds the record's email (workflow ${P.BTRBT_CONTACT_WORKFLOW} has not made it): nothing written; Send to Onboarding stays blank`); return; }
-  const contact = await verifyTarget("contact", contactId, { extra: [CONTACT_DOB_PROPERTY], recordGate: null });
-  if (P.textDateToIso(contact[CONTACT_DOB_PROPERTY]) === P.textDateToIso(t.dob)) {
-    line("FAIL", `T2 ${t.label} hs:${target.id}: Contact ${contactId} holds the date, the BT/RBT does not yet (property sync): run again before E3`);
+  if (!contactId) { line("FAIL", `T2/T3 ${t.label} hs:${target.id}: no associated Contact holds the record's email (workflow ${P.BTRBT_CONTACT_WORKFLOW} has not made it): nothing written; run again once it has`); return; }
+  const contact = await verifyTarget("contact", contactId, { extra: btMissing, recordGate: null, ownerEmails: employeeContactEmails(rec, ["email"]) });
+  const toWrite = Object.fromEntries(btMissing.filter((n) => !contactFedHolds(n, t.values[n], contact[n])).map((n) => [n, t.values[n]]));
+  if (!Object.keys(toWrite).length) {
+    line("FAIL", `T2/T3 ${t.label} hs:${target.id}: Contact ${contactId} holds ${btMissing.join(", ")}, the BT/RBT does not yet (property sync): run again`);
     return;
   }
-  if (!run.write) { console.log(`DRY RUN ${t.label} hs:${target.id}: would set ${CONTACT_DOB_PROPERTY} on Contact ${contactId}`); return; }
-  await hs("PATCH", `/crm/v3/objects/${TYPES.contact}/${contactId}`, { properties: { [CONTACT_DOB_PROPERTY]: t.dob } });
+  if (!run.write) { console.log(`DRY RUN ${t.label} hs:${target.id}: would set ${showProps(toWrite)} on Contact ${contactId}`); return; }
+  await hs("PATCH", `/crm/v3/objects/${TYPES.contact}/${contactId}`, { properties: toWrite });
   run.records.add(contactId);
-  line("PASS", `T2 ${t.label} hs:${target.id}: Contact ${contactId} ${CONTACT_DOB_PROPERTY} written; run again to read the BT/RBT after the property sync`);
+  line("PASS", `T2/T3 ${t.label} hs:${target.id}: Contact ${contactId} ${showProps(toWrite)} written; run again to read the BT/RBT after the property sync`);
 }
 
 // PHASE C (12/14, ledger R44 / R45 / R46 / R48; matrix MC-T pre-check): the BT/RBT's associated Contact holding the
@@ -1139,6 +1417,7 @@ async function resolveEmployeeContacts(edits) {
         continue;
       }
       employeeContactIds.set(key, found);
+      employeeContactOwnerEmails.set(found, emails);
       console.log(`${key}: workflow-made Contact hs:${found} (associated with the ${kind} hs:${owner.id}, same email)`);
     }
   }
@@ -1220,7 +1499,7 @@ export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), on
       const t = resolveTarget({ ...m, set: m.set ?? e.set });
       const a = assocOf(m);
       check(t, m);
-      let what = showProps(m.props);
+      let what = showProps(P.withPipeline(t.object, m.props));
       if (a) {
         const to = resolveTarget(assocTarget(m, a[1]));
         check(to, assocTarget(m, a[1]));
@@ -1237,6 +1516,7 @@ export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), on
         `${path === "poller" ? " [no workflow trigger on these properties: reaches Azure by the poller only (P.UPDATE_TRIGGER)]"
           : path === "createFlow" ? " [no update-workflow trigger: its webhook comes from the CREATE flow (P.CREATE_FLOW_TRIGGERS)]"
             : path === "none" ? " [unlinked, entry set to a non-Yes value: no webhook and nothing sent]" : ""}` +
+        `${m.refusalUnitOnly ? ` [HTTP 400 = ${m.refusalUnitOnly}: UNIT-ONLY, logged refused, the part goes on]` : ""}` +
         `${m.note ? ` (expected: ${m.note})` : ""}${P.isStageUpdateEdit(m) ? ` [stage update: then a ${SETTLE_FIRST_WAIT_MS / 60000}-min pause (run rule 1, 12/15)]` : ""}`);
     }
   });
@@ -1244,7 +1524,10 @@ export function pushPartPlan(pushId, partIndex, { allowed = allowedPushIds(), on
 }
 
 // Values resolved at push time, from the target's verified read and the push log.
-async function resolveProps(e, read, typeId, logCtx, pushId) {
+// 12/16 precheck (the definition check before a part's first write): a $before or $readFrom value is a value HubSpot
+// already held, so it is HELD_VALUE (definition-only check), never read or required yet.
+const HELD_VALUE = Symbol("held by HubSpot");
+async function resolveProps(e, read, typeId, logCtx, pushId, { precheck = false } = {}) {
   const props = {};
   const resolved = {};
   const notes = [];
@@ -1262,7 +1545,8 @@ async function resolveProps(e, read, typeId, logCtx, pushId) {
       if (id === "none" && raw.optional) { notes.push(`${name}: the pipeline has no ${raw.$stage} stage (skipped; the row rides a later stage move)`); continue; }
       if (!id || id === "none") throw new Error(`${name}: STAGES.${raw.$stage} not read (G0-15)`);
       value = id;
-    } else if ("$before" in raw) {
+    } else if (precheck && ("$before" in raw || "$readFrom" in raw)) value = HELD_VALUE;
+    else if ("$before" in raw) {
       value = logCtx.before[`${raw.$before}|${P.targetKey(e)}.${name}`];
       if (value === undefined) {
         if (e.optionalBefore) { notes.push(`${name}: not changed by ${raw.$before} (conditional leg not run): nothing to restore`); continue; }
@@ -1286,6 +1570,27 @@ async function resolveProps(e, read, typeId, logCtx, pushId) {
     resolved[name] = value;
   }
   return { props, resolved, notes };
+}
+
+// 12/16 (push legs): why HubSpot would refuse one push write, from the definitions (one read per object type, cached)
+// and the object's pipelines (one read per object type with a stage edit): exists, writable (not calculated or
+// read-only), enum option, number / date / datetime / bool shape, custom phone format, stage in the only pipeline. A
+// clear ("") or a value HubSpot already held is checked for exists and writable only. The owner property lists no
+// options (externalOptions), so E7-OWNER's deactivated owner is not judged here (FZ-1: refusalUnitOnly). No push clears a
+// required field (Zeke 12/16, P.REQUIRED_BLANK_DROPPED).
+async function pushWriteProblems(object, props) {
+  const typeId = OBJECT_TYPE[object];
+  const out = [];
+  for (const [name, value] of Object.entries(props)) {
+    const asIs = value === HELD_VALUE || value === "" || value === null ? undefined : value;
+    out.push(...await valueProblems(typeId, name, asIs, await propertyDef(typeId, name)));
+  }
+  const stage = props[P.STAGE_PROPERTY[object]];
+  if (P.STAGE_PROPERTY[object] && typeof stage === "string" && stage.trim()) {
+    const problem = stageProblem(object, props, await pipelinesOf(object));
+    if (problem) out.push(problem);
+  }
+  return out;
 }
 
 // The required-field reads before a write (spec "Required fields check").
@@ -1321,13 +1626,28 @@ export function createIntentLog(entry, save) {
     done(rec, extra = {}) {
       Object.assign(rec, extra, { status: "done", doneAt: new Date().toISOString() });
       save(entry);
+    },
+    // 12/16: HubSpot answered HTTP 400, so nothing landed (not pending; P.pushLogContext keeps no value of it).
+    refused(rec, reason, extra = {}) {
+      Object.assign(rec, extra, { status: "refused", reason, refusedAt: new Date().toISOString() });
+      save(entry);
     }
   };
 }
 // The intent is on disk before `send` runs; if `send` throws (or its answer is lost), it stays "intent".
-export async function writeWithIntent(log, details, send) {
+// refusalUnitOnly (12/16, FZ-1 = a): an HTTP 400 on that one edit is logged "refused" and returned ({ refused: message })
+// instead of thrown; any other error still throws and leaves the intent.
+export const isHttp400 = (err) => / -> HTTP 400\b/.test(String(err?.message ?? ""));
+export async function writeWithIntent(log, details, send, { refusalUnitOnly = null } = {}) {
   const rec = log.begin(details);
-  const answer = await send();
+  let answer;
+  try {
+    answer = await send();
+  } catch (err) {
+    if (!refusalUnitOnly || !isHttp400(err)) throw err;
+    log.refused(rec, String(err.message).slice(0, 300), { unitOnly: refusalUnitOnly });
+    return { rec, answer: null, refused: String(err.message) };
+  }
   log.done(rec);
   return { rec, answer };
 }
@@ -1397,16 +1717,21 @@ async function e2ePush(pushId, { part, offline, at, only }) {
       // 12/15 (Zeke: Sandbox Test = True on every record): every Case, BCBA and BT/RBT target must read sandbox_test_field
       // true before a write (the U-45a "blank" branch is removed with its records).
       const recordGate = object === "contact" ? null : "true";
-      const extra = [...(REQUIRED_READ[object] ?? []), ...Object.keys(member.props ?? {}).filter((k) => !k.startsWith("$")), ...(member.activePreRead ? ["inactive"] : [])];
+      const extra = [...(REQUIRED_READ[object] ?? []), ...Object.keys(P.withPipeline(object, member.props ?? {})).filter((k) => !k.startsWith("$")), ...(member.activePreRead ? ["inactive"] : [])];
       if (!reads.has(t.id)) reads.set(t.id, await verifyTarget(object, t.id, { extra, recordGate }));
       if (a) {
         const to = resolveTarget(assocTarget(member, a[1]));
         if (to.id && !reads.has(to.id) && !(a[1].to.created && edits.some((x) => x.create === a[1].to.created))) reads.set(to.id, await verifyTarget(to.object, to.id, { recordGate: null }));
         continue;
       }
-      const lit = Object.fromEntries(Object.entries(member.props ?? {}).filter(([k, v]) => !k.startsWith("$") && typeof v === "string" && v !== ""));
-      const s = await settable(OBJECT_TYPE[object], lit);
-      if (s.badOptions.length || s.missing.length || s.readOnly.length) line("FAIL", `${t.label}: ${describe(s)}`);
+      // 12/16 (field-format check): every value this leg writes, resolved as far as it can be before the part, against the
+      // property definitions and the pipeline, so a value HubSpot would refuse STOPs the part before its first write.
+      try {
+        const pre = await resolveProps(member, reads.get(t.id) ?? {}, OBJECT_TYPE[object], { ...logCtx, before: { ...logCtx.before } }, pushId, { precheck: true });
+        for (const x of await pushWriteProblems(object, P.withPipeline(object, pre.props))) line("FAIL", `pre-flight: HubSpot would refuse ${member.row} ${t.label} hs:${t.id} ${x}`);
+      } catch (err) {
+        line("FAIL", `pre-flight: ${member.row} ${t.label} hs:${t.id}: ${err.message}`);
+      }
       const req = requirementProblems(member, object, reads.get(t.id));
       if (req.length) line("FAIL", `required fields ${member.row} ${t.label} hs:${t.id}: ${req.join("; ")}`);
       // M5: the workflow must have produced the value (blank or set) before the push; read back with its source.
@@ -1461,7 +1786,7 @@ async function e2ePush(pushId, { part, offline, at, only }) {
       const inputs = [];
       for (const m of batch) {
         const t = resolveTarget(m);
-        const properties = (await resolveProps(m, reads.get(t.id) ?? {}, typeId, logCtx, pushId)).props;
+        const properties = P.withPipeline(t.object, (await resolveProps(m, reads.get(t.id) ?? {}, typeId, logCtx, pushId)).props);
         if (t.object === "bcba" || t.object === "bt") sameDayAtWrite(e.row, t, properties, reads.get(t.id) ?? await verifyTarget(t.object, t.id, { recordGate: null }));
         inputs.push({ id: t.id, properties });
       }
@@ -1507,7 +1832,9 @@ async function e2ePush(pushId, { part, offline, at, only }) {
     }
     if (e.activePreRead) console.log(`PRE-READ ${e.row} ${t.label} hs:${t.id}: HubSpot \`inactive\` ${read.inactive ? JSON.stringify(read.inactive) : "blank"} ` +
       `(${e.activePreRead.crOnly ? "recorded; the CentralReach pre-read decides" : "not Inactive"}: the leg runs)`);
-    const { props, resolved, notes } = await resolveProps(e, read, typeId, { ...logCtx, before: { ...logCtx.before } }, pushId);
+    const r = await resolveProps(e, read, typeId, { ...logCtx, before: { ...logCtx.before } }, pushId);
+    const { resolved, notes } = r;
+    const props = P.withPipeline(t.object, r.props); // 12/16: a BCBA / BT/RBT stage edit carries its only pipeline
     for (const n of notes) console.log(`NOTE ${e.row} ${t.label}: ${n}`);
     if (!Object.keys(props).length) return { wrote: false };
     sameDayAtWrite(e.row, t, props, read);
@@ -1515,9 +1842,16 @@ async function e2ePush(pushId, { part, offline, at, only }) {
     const before = Object.fromEntries(Object.keys(props).map((k) => [k, String(read[k] ?? "")]));
     // M5: only the allowance entries for properties this write still holds (a $caseStatus leg may be skipped).
     const workflowValue = e.workflowValue ? Object.fromEntries(Object.entries(e.workflowValue).filter(([k]) => k in props)) : undefined;
-    const { rec } = await writeWithIntent(log, { idx: e.idx, row: e.row, target: P.targetKey(e), hsId: t.id, props: Object.keys(props),
+    const { rec, refused } = await writeWithIntent(log, { idx: e.idx, row: e.row, target: P.targetKey(e), hsId: t.id, props: Object.keys(props),
       ...(Object.keys(resolved).length ? { resolved } : {}), before, entry: Boolean(e.entry) },
-    () => hs("PATCH", `/crm/v3/objects/${typeId}/${t.id}`, { properties: props }, { forcedRecordGateUntick: e.forcedRecordGateUntick, workflowValue }));
+    () => hs("PATCH", `/crm/v3/objects/${typeId}/${t.id}`, { properties: props }, { forcedRecordGateUntick: e.forcedRecordGateUntick, workflowValue }),
+    { refusalUnitOnly: e.refusalUnitOnly });
+    if (refused) {
+      // 12/16 (FZ-1 = a, Case review R30): the refusal IS a planned outcome: UNIT-ONLY, no retry; the part goes on.
+      line("UNIT-ONLY", `${e.row} ${t.label} hs:${t.id}: HubSpot refused ${showProps(props)} (${refused.slice(0, 160)}): ${e.refusalUnitOnly} is UNIT-ONLY (exception), ` +
+        `no retry. Logged "refused" in ${PUSH_LOG} (not a pending intent; no value saved to restore). The part goes on.`);
+      return { wrote: false };
+    }
     for (const [k, v] of Object.entries(before)) logCtx.before[`${pushId}|${P.targetKey(e)}.${k}`] ??= v;
     for (const [k, v] of Object.entries(props)) read[k] = v;
     run.records.add(t.id);
@@ -1631,7 +1965,9 @@ async function checkPrecondition(member, t) {
   const prop = member.precondition.property;
   const own = t.object === "deal" ? "dealname" : t.object === "contact" ? "lastname" : "first_name";
   const rec = await hs("GET", `/crm/v3/objects/${OBJECT_TYPE[t.object]}/${t.id}?properties=${prop}&propertiesWithHistory=${prop},${own}`);
-  const problems = P.preconditionProblems(member.precondition, rec?.properties?.[prop], rec?.propertiesWithHistory?.[prop], ownSourceOf(rec?.propertiesWithHistory?.[own]));
+  // 12/16 (W1 BL6 diagnosis): a WORKFLOW_OWNED property is judged by timing (a workflow may write with the script's app).
+  const writes = (P.WORKFLOW_OWNED[t.object] ?? []).includes(prop) ? scriptWritesOf({ ...member, set: member.set, id: t.id }, rec?.propertiesWithHistory, prop) : null;
+  const problems = P.preconditionProblems(member.precondition, rec?.properties?.[prop], rec?.propertiesWithHistory?.[prop], ownSourceOf(rec?.propertiesWithHistory?.[own]), P.GATE, writes);
   line(problems.length ? "FAIL" : "PASS", `read-back ${member.row} ${t.label} hs:${t.id}: ${problems.length ? problems.join("; ") : `${prop} ${member.precondition.want} by a workflow (not this script)`}`);
 }
 // S1: after the Entered write, an integration run on the record (last_sync_at at or after the Entered write), up to 3 minutes.
@@ -1709,7 +2045,8 @@ async function e2eStatus(checkId) {
     const names = [entryProp, RECORD_GATE, ...GATE_BOXES, crId, P.LINK_PROPERTY[t.object], "last_sync_status", "last_sync_error", "last_sync_at", "test_record", "first_name", "dealname", "staffing_status", "case_status", "active_cases_count", P.EMPLOYEE_BACKUP_CLOCK_PROPERTY,
       ...(t.object === "deal" ? ["referral_source", "referral_other"] : [])]; // F-31: C36 on a blank Guardian referral
     // FIX PASS (M2 / M5, SHOULD-FIX 7): `inactive` and hs_lastmodifieddate are read too; a historyRecord check adds its properties.
-    names.push("inactive", "hs_lastmodifieddate", ...(t.object === "bcba" ? [P.BCBA_CREATE_PHONE, "employee_phone"] : []));
+    names.push("inactive", "hs_lastmodifieddate", ...(t.object === "bcba" ? [P.BCBA_CREATE_PHONE, "employee_phone"] : []),
+      ...(t.object === "bt" ? ["gender"] : [])); // 12/16 (T2): the BT/RBT gender, synced from its Contact gender_employee
     const forTarget = (h) => !Array.isArray(h.only) || h.only.includes(t.handmade) || h.only.includes(t.record);
     const extraHistory = check.hubspot.filter((h) => h.kind === "historyRecord" && forTarget(h)).flatMap((h) => h.properties);
     // REBIND SHOULD-FIX 7: an employee's `inactive` history is always read and printed (which flow set or cleared it).
@@ -1727,6 +2064,7 @@ async function e2eStatus(checkId) {
     // B3 (Zeke 12/16): the create's phone_number and the employee_phone the workflow-made Contact mirrors back (read only;
     // the reader compares them for BF-17; CentralReach PhoneCell is judged by B7).
     if (t.object === "bcba") console.log(`  B3 phone_number ${P.phoneDigits(p[P.BCBA_CREATE_PHONE]) || "blank"}; employee_phone ${P.phoneDigits(p.employee_phone) || "blank"}`);
+    if (t.object === "bt") console.log(`  T3 gender ${p.gender ? JSON.stringify(p.gender) : "blank"} (sync from the Contact ${P.BT_GENDER_SOURCE})`);
     for (const name of historyNames) {
       for (const h of history[name] ?? []) console.log(`  history ${name}: ${/email/i.test(name) ? "<test value>" : JSON.stringify(h.value ?? "")} at ${h.timestamp} source ${h.sourceType ?? "-"} ${h.sourceId ?? ""}`);
     }
@@ -1812,7 +2150,11 @@ async function historyLogCheck() {
     if (sources.has(own)) byApp += 1;
     console.log(`  History Log ${r.id}: changed by [${[...sources].join("; ")}]`);
   }
-  line(byApp ? "FAIL" : "PASS", `LV-38 History Log ${P.HISTORY_LOG_TYPE}: ${found.length} record(s) changed since ${started}; ${byApp} by the integration's app (${own})`);
+  // 12/16 (W1 BL6 diagnosis): the script, and workflows' custom code, write with the same private app (INTEGRATION 61797839),
+  // and neither the script (write door) nor src writes a History Log record. A change from that app therefore cannot be
+  // told apart by source: NOT PROVEN (App Insights decides), never a FAIL on the source alone.
+  line(byApp ? "NOT PROVEN" : "PASS", `LV-38 History Log ${P.HISTORY_LOG_TYPE}: ${found.length} record(s) changed since ${started}; ${byApp} by app ${own}` +
+    (byApp ? " (the private app the script and workflow custom code share: not attributable by source; check the run's App Insights for an integration History Log write)" : ""));
 }
 // The record's row label in check lines (NYW-C, COW-B, NJW-T, NYW-T2, or the hand-made key).
 const rowOf = (t) => (t.record ? `${t.set}-${{ deal: "C", bcba: "B", bcba2: "B2", bt1: "T", bt2: "T2" }[t.record]}` : t.handmade);
@@ -1836,8 +2178,13 @@ function judge(exp, t, p, history, checkId, own) {
     if (!latest) return line("SKIP", `${checkId} ${row} hs:${t.id}: ${exp.property} has no history`);
     const src = `${latest.sourceType ?? "-"} ${latest.sourceId ?? ""}`.trim();
     const named = WORKFLOW_KIND[exp.workflow];
-    const ok = src !== own && (!named || named.includes(String(latest.sourceId ?? "")));
-    line(ok ? "PASS" : "FAIL", `${checkId} ${row} hs:${t.id}: ${exp.property} last set by ${src}${named ? ` (expected workflow ${named.join(" / ")})` : " (expected a workflow, not this script)"}`);
+    // 12/16 (W1 BL6 diagnosis): a WORKFLOW_OWNED property is judged by timing against this record's script writes (push
+    // log), not by `src !== own` (the payor workflow writes with the script's app). Other properties keep the source test.
+    const timing = (P.WORKFLOW_OWNED[object] ?? []).includes(exp.property)
+      ? P.workflowWriteProblem(exp.property, history[exp.property], scriptWritesOf(t, history, exp.property)) : undefined;
+    const ok = (timing === undefined ? src !== own : timing === null) && (!named || named.includes(String(latest.sourceId ?? "")));
+    line(ok ? "PASS" : "FAIL", `${checkId} ${row} hs:${t.id}: ${exp.property} last set by ${src} at ${latest.timestamp}` +
+      `${timing ? `: ${timing}` : ""}${named ? ` (expected workflow ${named.join(" / ")})` : timing === undefined ? " (expected a workflow, not this script)" : " (expected a workflow write after the script's writes; judged by timing, same private app)"}`);
   } else if (exp.kind === "statusReason") {
     const problems = P.statusReasonProblems(p, exp, P.CR_ID_PROPERTY[object]);
     line(problems.length ? "FAIL" : "PASS", `${checkId} ${row} hs:${t.id}: last_sync_status ${p.last_sync_status || "blank"}` +

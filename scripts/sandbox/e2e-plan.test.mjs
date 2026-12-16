@@ -120,6 +120,18 @@ test("[Zeke 2026-11-25] Contact-fed fields are never written on the object (exce
   assert.ok(P.REQUIRED_CREATE_PROPERTIES.bcba.includes("phone_number"), "read-only at create = STOP, named");
   assert.deepEqual(P.writeViolations({ phone_number: "1" }, { atCreate: false, object: "bcba" }).filter((x) => /create only/.test(x)).length, 1, "an update refuses it");
   assert.deepEqual(P.writeViolations({ phone_number: "1", sandbox_test_field: "true" }, { atCreate: true, object: "bcba" }).filter((x) => /create only/.test(x)), []);
+  // W1 12/16 (HTTP 400 INVALID_PHONE_NUMBER): HubSpot's format '+18884827768' or '+18884827768 ext 123'; same 10 digits as MAN-B7.
+  assert.deepEqual(Object.fromEntries(P.W_SETS.concat("NJB").map((s) => [s, P.createValues(s).bcba.phone_number])),
+    { NYW: "+12125551304", COW: "+13035551104 ext 7", NJW: "+19735550604", NJB: "+19735550304" });
+  for (const s of P.SET_IDS) {
+    const v = P.createValues(s).bcba.phone_number;
+    assert.match(v, P.HUBSPOT_PHONE_FORMAT, `${s}/bcba phone_number in HubSpot's format`);
+    assert.equal(P.phoneDigits(v), P.phoneDigits(P.bcbaContactB7(s).phone), `${s}/bcba: the B7 Contact digits (BF-17 PhoneCell)`);
+  }
+  for (const bad of ["+1 212.555.1304", "303-555-1104 ext 7", "(973) 555-0604", "+12125551304 x7"]) {
+    assert.equal(P.writeViolations({ phone_number: bad, sandbox_test_field: "true" }, { atCreate: true, object: "bcba" }).filter((x) => /HubSpot's phone format/.test(x)).length, 1, bad);
+  }
+  assert.deepEqual(P.writeViolations({ phone_number: "+13035551104 ext 7", sandbox_test_field: "true" }, { atCreate: true, object: "bcba" }).filter((x) => /phone format/.test(x)), []);
 });
 
 test("[E2E rule 4][G-1] no planned write holds a gate box; the guard refuses one", () => {
@@ -236,7 +248,7 @@ test("[Zeke 12/15] Case entry guard: a Case meant to sync carries enter_in_centr
   assert.doesNotMatch(writeDoorProblems("PATCH", `/crm/v3/objects/${P.TYPES.deal}/1`, { properties: { [P.ENTRY.deal]: "" } }).join(), /meant to sync/, "an update leg is judged by the plan guard, not the door");
   // The OPEN list (Zeke decides; nothing removed): records never Entered and legs that write blank or no Yes.
   assert.deepEqual(Object.keys(P.CASE_ENTRY_OPEN.records), ["HM.G-5", "HM.LV-31-C"]);
-  assert.deepEqual(Object.keys(P.CASE_ENTRY_OPEN.legs), ["U-18", "U-20", "R2-30 (stop rule 2)", "X02-1 (stop rule 2)", "X01-4 (stop rule 2)"]);
+  assert.deepEqual(Object.keys(P.CASE_ENTRY_OPEN.legs), ["U-18", "U-20", "R2-30 (stop rule 2)", "X01-4 (stop rule 2)"]);
   // Where Yes is set: the set Cases by their Entered edit (E3-ENTER-W; NJ-B at E5.3 a), WALK-C and the SDI Cases in the create body.
   const enteredBy = (key) => P.RUN_ORDER.find((id) => P.flatEdits(id).some((e) => e.entry && P.targetKey(e) === key && P.caseEntryIsYes(e.props?.[P.ENTRY.deal])));
   assert.deepEqual(P.SET_IDS.map((sId) => [sId, enteredBy(`${sId}.deal`)]), [["NYW", "E3-ENTER-W"], ["COW", "E3-ENTER-W"], ["NJW", "E3-ENTER-W"], ["NJB", "E5-BACKUP"]]);
@@ -263,7 +275,7 @@ test("[Zeke 12/15] employee trigger guard: every BCBA / BT/RBT meant to sync car
   }
   // Records never Entered and the stop-rule-2 clears: listed for Zeke, not removed; every key names a record or row the plan holds.
   assert.deepEqual(Object.keys(P.EMPLOYEE_ENTRY_OPEN.records), ["NYW.bcba2", "COW.bcba2", "NJW.bcba2", "NJB.bcba2", "NJB.bt2", "HM.G-4", "HM.U-44"]);
-  assert.equal(Object.keys(P.EMPLOYEE_ENTRY_OPEN.legs).length, 11);
+  assert.equal(Object.keys(P.EMPLOYEE_ENTRY_OPEN.legs).length, 8); // 12/16: X04-3, NJ-5, X03-1 removed (required fields)
   const rows = new Set(P.RUN_ORDER.flatMap((id) => P.flatEdits(id).map((e) => e.row)));
   for (const row of Object.keys(P.EMPLOYEE_ENTRY_OPEN.legs)) assert.ok(rows.has(row), row);
   // The plan-level guards reach every create path before a write.
@@ -317,11 +329,14 @@ test("[E2E spec 3.5, 9.3] every push edit names a row; one failure cause per rec
   }
   for (const id of ["E3-ENTER-W", "E3-ENTER-HM", "E3-CR400", "E3-Q8OPT", "E4-META", "E4-U1W", "E4-WD", "E4-DUPWD", "E5-BACKUP",
     "E6-G4", "E6-G5", "E7-RULES-a", "E7-RULES-b",
-    "E7-RULES-c", "E7-RULES-d", "E7-STAGE", "E7-RELABEL", "E7-OWNER", "E8-SETUP", "E9-RESTORE",
+    "E7-RULES-c", "E7-RULES-d", "E7-STAGE", "E7-RELABEL", "E7-OWNER", "E8-SETUP",
     "E4-FZ2", "E4-ACT", "E4-PH", "E7-SDI", "E8-FZ2", "E10-NJ20", "E11-R89", "E13-SIG",
     "E11-ERR-A", "E11-RESTORE-A", "E11-TERM", "E11-FORCED-LV18-MAL", "E13-BLANK-SRC", "E11-ERR-B", "E11-RESTORE-B", "E11-FORCED-LV18",
     "E11-FORCED-LV19", "E11-FORCED-LV25", "E12-RESTORE", "E12-LINKED", "E12-UNLINK", "E13-BLANK-a",
-    "E13-BLANK-b", "E13-BLANK-c", "E13-BLANK-d", "E13-BLANK-e"]) assert.ok(P.PUSHES[id], `push ${id} is missing`);
+    "E13-BLANK-b", "E13-BLANK-d", "E13-BLANK-e"]) assert.ok(P.PUSHES[id], `push ${id} is missing`);
+  // Zeke 12/16 (required fields): E9-RESTORE (only the LV-42 restore) and E13-BLANK-c (X02-2) are removed with their legs.
+  for (const id of ["E9-RESTORE", "E13-BLANK-c"]) assert.ok(!P.PUSHES[id], `${id} removed (required fields, 12/16)`);
+  assert.ok(!P.CHECKS["E9-RESTORE"] && !P.CHECKS["E11-NAMEB"]);
   for (const id of ["E7-RELABEL", "E11-FORCED-LV19", "E11-FORCED-LV25", "HELD-RECORD-FIRST", "HELD-WORKDAY-ESID"]) assert.ok(P.pushHolds(id).length, `${id} is held`);
   for (const id of ["E5-BACKUP-WD", "E11-ERR-A-U32", "E4-WD-ESID", "E4-WD-U24", "E7-B11", "E3-REENROL"]) assert.ok(!P.PUSHES[id], `${id} dropped (ruling d; 12/04; E3-REENROL: coverage fix 12/11)`);
   // PHASE B: E6-LV26 / E8-AT (LV-26 / LV-04 removed, BT/RBT review) and E10-FAIL (E10.1 removed, ruling 3) are gone.
@@ -330,7 +345,8 @@ test("[E2E spec 3.5, 9.3] every push edit names a row; one failure cause per rec
   // 12/11 pruning (Zeke BB4 / BB5): no tick / untick tests, no stop-a-create test.
   for (const id of ["E6-G3", "E6-X042", "E6-U45U", "E6-G7", "E6-LV28", "E6-ENY"]) assert.ok(!P.PUSHES[id], `${id} dropped (12/11 pruning; E6-ENY: pruning review)`);
   // GATE-driven holds on fixtures: with every GATE entry unread, these pushes are held; with all filled, not.
-  for (const id of ["E4-U1W", "E5-BACKUP", "E11-FORCED-LV18"]) {
+  // 12/16: E11-FORCED-LV18 left this list: every G0-18 leg is false (dropped) and BT-088 is a real gender_employee change.
+  for (const id of ["E4-U1W", "E5-BACKUP"]) {
     assert.ok(P.pushHolds(id, NULL_GATE).length, `${id} held while its GATE entries are unread`);
     assert.deepEqual(P.pushHolds(id, FILLED_GATE), [], `${id} not held once its GATE entries are filled`);
   }
@@ -420,7 +436,9 @@ test("[E2E spec 2] create values and expected(set, record, 'create') agree for e
       assert.equal(want(t, "T2", 4), P.textDateToIso(v.employeeContactDob[r]), `${s.id} ${r} date of birth from its Contact (BTRBT_DOB_VIA_CONTACT)`);
       assert.ok(want(t, "T2", 4), `${s.id} ${r} date of birth planned`);
       assert.equal(want(t, "T2 (Workday ID 148668)"), "");
-      for (const id of ["T3", "T4"]) assert.match(want(t, id), /^SKIP: record first/, `${s.id} ${r} ${id}: Contact-synced`);
+      // Zeke 12/16 (T2): T3 is judged from Round 1 (gender_employee written on the workflow-made Contact); T4 stays Contact-synced.
+      assert.equal(want(t, "T3"), v.employeeContactGender[r] === "male" ? "Male" : "Female", `${s.id} ${r} T3 from the Round 1 gender_employee`);
+      assert.match(want(t, "T4"), /^SKIP: record first/, `${s.id} ${r} T4: Contact-synced`);
       assert.equal(want(t, "T5"), v[r].home_apt);
     }
   }
@@ -716,6 +734,17 @@ test("[Rule 5][M3] a record not in this run's files, or created before the run, 
   assert.match(targetRefusals("deal", ok, { created: "2026-11-25T15:05:00.000Z", started: null }).join(), /no run file/);
   assert.match(targetRefusals("deal", { ...ok, dealname: "Real Client" }, { created: "2026-11-25T15:05:00.000Z", started }).join(), /no "Azure Test" marker/);
   assert.match(targetRefusals("bcba", { last_name: "Swanson BCBA Azure Test R10", [P.RECORD_GATE]: "" }, { created: "2026-11-25T15:05:00.000Z", started }).join(), /sandbox_test_field is blank/);
+  // 12/16 W1b: the workflow-made employee Contact has blank firstname / lastname; it passes only through its S1-verified
+  // owner's run-tagged email (found via the owner's association); still refused when stale, untagged or not the owner's.
+  const wfEmail = `zeke+bt1_azure_test_1_${P.RUN_TAG}@optidge.com`;
+  const wf = { firstname: "", lastname: "", email: wfEmail };
+  const at = { created: "2026-11-25T15:05:00.000Z", started, recordGate: null };
+  assert.deepEqual(targetRefusals("contact", wf, { ...at, ownerEmails: [wfEmail.toUpperCase()] }), []);
+  assert.match(targetRefusals("contact", wf, at).join(), /no "Azure Test" marker in firstname \/ lastname and not the workflow-made Contact/);
+  assert.match(targetRefusals("contact", wf, { ...at, ownerEmails: ["someone_else_1216@optidge.com"] }).join(), /no "Azure Test" marker/);
+  assert.match(targetRefusals("contact", { ...wf, email: "zeke+bt1@optidge.com" }, { ...at, ownerEmails: ["zeke+bt1@optidge.com"] }).join(), /no "Azure Test" marker/);
+  assert.match(targetRefusals("contact", wf, { ...at, created: "2026-11-24T10:00:00.000Z", ownerEmails: [wfEmail] }).join(), /before this run's start/);
+  assert.match(targetRefusals("bt", { first_name: "Zeke", email: wfEmail, [P.RECORD_GATE]: "true" }, { ...at, recordGate: "true", ownerEmails: [wfEmail] }).join(), /no "Azure Test" marker/, "owner emails help a Contact only");
   // Without saved run files every push target is refused before any write.
   const plan = pushPartPlan("E4-META", 1, { allowed: new Set(), log: { entries: [] } });
   assert.ok(plan.problems.filter((p) => /no saved HubSpot ID|rule 5/.test(p)).length >= 3);
@@ -772,7 +801,7 @@ test("[Task 5] each null GATE entry is a hard hold that names the read and the o
   const holds = P.pushHolds("E5-BACKUP", NULL_GATE).map((h) => h.hold).join("\n");
   assert.match(holds, /GATE\.open\["E5-BACKUP\.d\.phone"\]/);
   assert.match(holds, /GATE\.stages\.serviceReady/);
-  assert.match(P.pushHolds("E11-FORCED-LV18", NULL_GATE).map((h) => h.hold).join("\n"), /GATE\.g018\.contactGender/); // 12/16: the false legs are dropped
+  assert.deepEqual(P.pushHolds("E11-FORCED-LV18", NULL_GATE), []); // 12/16: every G0-18 leg is false (dropped); BT-088 is a real change
   assert.match(P.pushHolds("E4-U1W", NULL_GATE).map((h) => h.hold).join("\n"), /GATE\.payorStatusPlan\.NYW\.u1[\s\S]*GATE\.caseStatusSetByWorkflow|GATE\.caseStatusSetByWorkflow[\s\S]*GATE\.payorStatusPlan\.NYW\.u1/);
   const { setPlan } = await import("./create-test-records.mjs");
   for (const s of P.SET_IDS) {
@@ -839,7 +868,7 @@ test("[Review 2a must-fix 1] pre-flight: a planned write the door would refuse s
   const sets = src.slice(src.indexOf("async function e2eSets"), src.indexOf("// Creates one set"));
   const preflight = sets.indexOf("setWritePreflight(id");
   assert.ok(preflight > 0 && preflight < sets.indexOf("runStart({ create: true })") && preflight < sets.indexOf("await createSet("), "pre-flight runs before the run starts and before the first create");
-  assert.match(sets, /if \(refused\.length\) \{ console\.log\("STOP before the first create\. Nothing was written\."\); return summary/);
+  assert.match(sets, /if \(hits \|\| refusedByHubSpot\.length \|\| refused\.length\) \{ console\.log\("STOP before the first create \(no Guardian either\)\. Nothing was written\."\); return summary/);
   assert.match(src, /const problems = writeDoorProblems\(method, path, body, opts\);/, "hs() applies the same door rules");
 });
 
@@ -856,13 +885,54 @@ test("[Review 2a finding 3][12/04] E3-W / E3-NYW: Case success; employees succes
   assert.match(src, /exp\.kind === "status" && exp\.byObject\) \{[\s\S]{0,200}P\.createOutcomeProblems\(object, p\)/);
 });
 
-test("[Review 2a finding 4] a read-only required-for-create property stops the run; others are dropped and printed", async () => {
+test("[Review 2a finding 4][12/16] a read-only required-for-create property stops the run, named", async () => {
   const { requiredDropped } = await import("./create-test-records.mjs");
   assert.deepEqual(requiredDropped("deal", { readOnly: ["phi_last_name", "n2_what_type_of_insurance"] }), ["phi_last_name"]);
   assert.deepEqual(requiredDropped("bt", { readOnly: [P.RECORD_GATE] }), [P.RECORD_GATE]);
   assert.deepEqual(requiredDropped("bcba", { readOnly: ["dob"] }), []);
   const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
   assert.match(src, /is required for the create but HubSpot reports it read-only/);
+});
+
+test("[12/16 W1 stop 2] pre-flight: every create / decoy property against its definition; unique values searched; all before the Guardian", async () => {
+  const { definitionProblem, duplicateUniqueValues } = await import("./create-test-records.mjs");
+  const ro = { readOnlyValue: false };
+  const def = (extra) => ({ type: "string", fieldType: "text", modificationMetadata: ro, ...extra });
+  assert.match(definitionProblem("x", "1", null), /not a property/);
+  assert.match(definitionProblem("total_hours_btrbt_12", "16", def({ type: "number", calculated: true })), /calculated/);
+  assert.match(definitionProblem("y", "1", def({ modificationMetadata: { readOnlyValue: true } })), /read-only/);
+  const opts = { type: "enumeration", options: [{ value: "Aetna" }, { value: "Cigna" }] };
+  assert.equal(definitionProblem("e", "Aetna", def({ ...opts, fieldType: "select" })), null);
+  assert.match(definitionProblem("e", "Aetna;Cigna", def({ ...opts, fieldType: "select" })), /not an option/, "a select takes one option");
+  assert.equal(definitionProblem("e", "Aetna;Cigna", def({ ...opts, fieldType: "checkbox" })), null);
+  assert.match(definitionProblem("e", "Aetna;Other", def({ ...opts, fieldType: "checkbox" })), /"Other" is not an option/);
+  assert.equal(definitionProblem("n", "14", def({ type: "number" })), null);
+  assert.match(definitionProblem("n", "14 hrs", def({ type: "number" })), /not a number/);
+  assert.equal(definitionProblem("d", "2025-03-10", def({ type: "date" })), null);
+  assert.match(definitionProblem("d", "Feb 16, 1991", def({ type: "date" })), /not a YYYY-MM-DD date/);
+  assert.match(definitionProblem("d", "2025-02-30", def({ type: "date" })), /not a YYYY-MM-DD date/);
+  assert.match(definitionProblem("b", "Yes", def({ type: "bool" })), /not true or false/);
+  assert.equal(definitionProblem("phone_number", "+12125551304", def({ fieldType: "phonenumber" })), null);
+  assert.equal(definitionProblem("phone_number", "+13035551104 ext 7", def({ fieldType: "phonenumber" })), null);
+  assert.match(definitionProblem("phone_number", "(212) 555-1304", def({ fieldType: "phonenumber" })), /HubSpot phone format/, "W1 stop 1");
+  assert.equal(definitionProblem("phone", "(973) 555-0604", def({ fieldType: "phonenumber", hubspotDefined: true })), null, "Contact phone takes free text");
+  const c = (name, value) => ({ unique: [name], set: { [name]: value } });
+  assert.deepEqual(duplicateUniqueValues([{ label: "A", typeId: "2-1", checked: c("bcba_name", "N 1216") }, { label: "B", typeId: "2-1", checked: c("bcba_name", "M 1216") }]), []);
+  assert.match(duplicateUniqueValues([{ label: "A", typeId: "2-1", checked: c("bcba_name", "N 1216") }, { label: "B", typeId: "2-1", checked: c("bcba_name", "n 1216 ") }]).join(), /B bcba_name: same unique value as A/);
+  // W1 stop 2: bcba_name / bt_name are unique in HubSpot: the run's names carry RUN_TAG, never the 11-25 names.
+  for (const id of P.SET_IDS) {
+    const v = P.createValues(id);
+    for (const n of [v.bcba.bcba_name, v.bcba2.bcba_name, v.bt1.bt_name, v.bt2.bt_name]) assert.ok(n.endsWith(` ${P.RUN_TAG}`), `${id}: ${n}`);
+    assert.equal("total_hours_btrbt_12" in v.deal, false, `${id}: the calculated Case total is not sent`);
+  }
+  assert.ok(P.handmadeProps("CR-400-B").bcba_name.endsWith(` ${P.RUN_TAG}`) && P.handmadeProps("CR-400-T").bt_name.endsWith(` ${P.RUN_TAG}`));
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  const sets = src.slice(src.indexOf("async function e2eSets"), src.indexOf("// Creates one set"));
+  const uniq = sets.indexOf("await uniqueProblems(typeId");
+  assert.ok(uniq > 0 && uniq < sets.indexOf("await createSet("), "the unique-value search runs before the first create");
+  assert.ok(sets.indexOf("const refused = setIds.flatMap") > sets.indexOf("if (hits) console.log"), "a fresh-record hit no longer skips the definition pre-flight");
+  const hm = src.slice(src.indexOf("async function e2eHandmade"), src.indexOf("// ============================ --assoc-limit"));
+  assert.ok(hm.indexOf("await uniqueProblems(TYPES.contact") > 0 && hm.indexOf("await uniqueProblems(TYPES.contact") < hm.indexOf("createTracked("), "hand-made Guardian bodies are checked before any create");
 });
 
 test("[Review 2a decoys] decoy PATCHes are opt-in (--decoys) and listed by the offline plan", async () => {
@@ -986,15 +1056,15 @@ test("[M5] workflowValue is per property: any other workflow-owned or gate prope
   const { writeDoorProblems } = await import("./create-test-records.mjs");
   const patch = (props, workflowValue) => writeDoorProblems("PATCH", `/crm/v3/objects/${P.TYPES.bt}/1`, { properties: props }, { workflowValue });
   assert.match(patch({ active_cases_count: "" }, { email: "x" }).join(), /active_cases_count is set by a workflow/, "the door: an allowance for one property does not cover another");
-  // LV-31 is produced through the source (no edit writes active_cases_count). U2-3 / U2-3b (record first, Zeke
-  // 2026-11-25): the email is the script's own record value, blanked and restored on the hand-made record only.
+  // LV-31 is produced through the source (no edit writes active_cases_count). U2-3b (the BT/RBT email blank) is
+  // removed 12/16: email is required in HubSpot (REQUIRED_BLANK_DROPPED).
   const src = P.flatEdits("E13-BLANK-SRC");
   for (const e of src.filter((x) => x.props)) assert.ok(!("active_cases_count" in e.props), e.row);
   // 12/02 Zeke (Q-058): U2-3 (BCBA) blanks and restores `ucaba_email_address`; U2-3b (BT/RBT) `email`.
   // FIX PASS M2 (matrix: U2-3-B NOT made): U2-3 runs on the NY-W BCBA (E13-U23B), with the `email` leg; U2-3b stays here.
   const srcProp = () => "email";
   assert.deepEqual(src.filter((e) => e.props && srcProp(e) in e.props).map((e) => `${e.handmade}:${typeof e.props[srcProp(e)] === "string" ? JSON.stringify(e.props[srcProp(e)]) : "before"}`),
-    ["U2-3b-T:\"\"", "U2-3b-T:before"]);
+    []);
   assert.equal(P.HANDMADE["U2-3-B"], undefined);
   assert.deepEqual(P.flatEdits("E13-U23B").filter((e) => !e.manual).map((e) => [`${e.set}.${e.record}`, Object.keys(e.props).join("+"), e.row]),
     [["NYW.bcba", "ucaba_email_address+medicaid_id__nj", "U2-3"], ["NYW.bcba", "email", "U2-3 (email leg)"], ["NYW.bcba", "ucaba_email_address+email", "restore U2-3"]]);
@@ -1231,7 +1301,7 @@ test("[S7] integration-written properties are written only by their spec-approve
       assert.ok(P.APPROVED_SCRIPT_WRITES[prop]?.pushes.includes(id), `${id} ${e.row} writes ${prop} (not spec-approved)`);
     }
   }
-  assert.deepEqual([...P.STAGE_PROPERTIES_SCRIPT_WRITES], ["dealstage", "hs_pipeline_stage"]);
+  assert.deepEqual([...P.STAGE_PROPERTIES_SCRIPT_WRITES], ["dealstage", "hs_pipeline_stage", "hs_pipeline"]);
 });
 
 // ---- Record first and NJ labels (Zeke 2026-11-25, build chat 4) ----
@@ -1303,7 +1373,7 @@ test("[Zeke 2026-11-25] fresh re-run: new rounds for the sets made Contact-first
   for (const s of P.SETS) assert.equal(P.STATES[P.slotOfRound(s.round)].name, s.state, `${s.id}: same state slot`);
   assert.ok(!P.E2E_ROUNDS.includes(10) && !P.E2E_ROUNDS.includes(8), "rounds 10 and 8 (Contact-first, never entered) are not this run's");
   assert.equal(P.createValues("NYW").deal.dealname, "CR Azure Test R13");
-  assert.equal(P.createValues("COW").bcba.bcba_name, "Zeke Swanson Bcba Azure Test Round Eleven");
+  assert.equal(P.createValues("COW").bcba.bcba_name, `Zeke Swanson Bcba Azure Test Round Eleven ${P.RUN_TAG}`);
   assert.equal(P.handmadeProps("CR-400-B").last_name, "Swanson BCBA Azure Test R13 HM #400");
   const script = await import("./create-test-records.mjs");
   clearRounds();
@@ -1338,9 +1408,8 @@ test("[12/02 Zeke] B4 reads ucaba_email_address (Q-058); blank BCBA personal_ema
   assert.equal(P.LABELS.employee.btRbt, EL.BT_RBT);
   assert.match(P.createRequirementProblems("bcba", { ...P.createValues("NYW").bcba, ucaba_email_address: "" }).join(), /ucaba_email_address missing/);
   assert.match(P.entryRequirementProblems("bcba", { [P.RECORD_GATE]: "true", first_name: "a", last_name: "b", email: "a@b.co", ucaba_email_address: "" }).join(), /ucaba_email_address missing/);
-  // Zeke 12/14 (option b): no valid ucaba_email_address falls back to `email`, so the negatives blank `email` too.
-  assert.deepEqual([P.handmadeProps("NJ-5").ucaba_email_address, P.handmadeProps("NJ-5").email], ["", ""], "NJ-5: both blank (error, 0 CR calls)");
-  assert.deepEqual([P.handmadeProps("Q8-4b").ucaba_email_address, P.handmadeProps("Q8-4b").email], ["azure-test-not-an-email", ""], "Q8-4b: malformed UCA, email blank");
+  // Zeke 12/16 (required fields): the BCBA negatives that blanked `email` (NJ-5, Q8-4b) are removed: email is required in HubSpot.
+  for (const k of ["NJ-5", "Q8-4b"]) assert.equal(P.HANDMADE[k], undefined, k);
   // The fallback scope: only a row marked bcbaEmailFallback may leave ucaba_email_address blank or malformed with a valid email.
   const fb = { ...P.createValues("NYW").bcba, ucaba_email_address: "" };
   assert.match(P.createRequirementProblems("bcba", fb).join(), /ucaba_email_address missing/, "W-set rule unchanged");
@@ -1484,7 +1553,7 @@ test("[12/04 rule 4, Zeke 12/04] date of birth in the create body of every test 
     .filter((k) => !P.textDateToIso(P.HANDMADE[k].object === "deal" ? P.handmadeProps(k).phi_date_of_birth : P.handmadeProps(k).date_of_birth));
   // PHASE B: DOB-U-B (BCBA "02/30/1990") and R20-T (BT/RBT) hold an unreadable date on purpose (error before any call).
   assert.deepEqual(blank.sort(), ["CO-30", "DOB-B", "DOB-T", "DOB-U-B", "R20-T"]);
-  assert.deepEqual(P.HANDMADE["X04-3a"].expectsMissing.fields, ["email"]);
+  assert.equal(P.HANDMADE["X04-3a"], undefined, "12/16: email required in HubSpot (REQUIRED_BLANK_DROPPED)");
   for (const o of ["bcba", "bt"]) assert.ok(P.REQUIRED_CREATE_PROPERTIES[o].includes("date_of_birth"), `${o}: a read-only date_of_birth stops the create run`);
   assert.match(P.createRequirementProblems("bt", { ...P.createValues("NYW").bt1, date_of_birth: "" }).join(), /date_of_birth missing or wrong \(T2/);
   const read = { [P.RECORD_GATE]: "true", first_name: "a", last_name: "b", email: "a@b.co", ucaba_email_address: "a@b.co" };
@@ -1493,9 +1562,17 @@ test("[12/04 rule 4, Zeke 12/04] date of birth in the create body of every test 
     assert.ok(P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === k && e.entry && e.error), `${k} Entered as an error row`);
     assert.ok(P.CHECKS["E3-HM"].records.some((r) => r.handmade === k && r.cr === "absent"), `${k} checked, no CR record`);
   }
-  // The Contact workflow is only observed: --e2e-contact-dob has no target, no BT/RBT push waits for it.
+  // The Contact workflow is only observed for the date: --e2e-contact-dob writes no date; no BT/RBT push waits for it.
+  // Zeke 12/16 (T2): it writes the Round 1 gender_employee on each pushed set BT/RBT's Contact (the BT/RBT gender source).
   const script = await import("./create-test-records.mjs");
-  assert.deepEqual(script.contactDobTargets(), []);
+  const cTargets = script.contactDobTargets();
+  assert.deepEqual(cTargets.map((x) => x.label), ["NYW/bt1", "NYW/bt2", "COW/bt1", "COW/bt2", "NJW/bt1", "NJW/bt2", "NJB/bt1"]);
+  for (const x of cTargets) {
+    assert.deepEqual(Object.keys(x.values), ["gender_employee"], x.label);
+    assert.ok(P.BT_GENDER_OPTIONS.includes(x.values.gender_employee), x.label);
+  }
+  assert.equal(script.contactFedHolds("gender_employee", "male", "Male"), true);
+  assert.equal(script.contactFedHolds("gender_employee", "male", ""), false);
   assert.deepEqual(script.writeDoorProblems("PATCH", `/crm/v3/objects/${P.TYPES.bt}/1`, { properties: { date_of_birth: "2/20/1992" } }), []);
   assert.ok(P.flatEdits("E11-FORCED-LV18").some((e) => e.row === "BT-084" && e.props?.date_of_birth === "01/05/90" && e.skip));
 });
@@ -1516,7 +1593,7 @@ test("[switch] BTRBT_DOB_VIA_CONTACT=true (a portal where the BT/RBT date is sti
       enterW: P.flatEdits("E3-ENTER-W").filter((e) => !e.manual).map((e) => e.set + "." + e.record),
       hmEntered: ["LV-32a"].every((k) => P.flatEdits("E3-ENTER-HM").some((e) => e.handmade === k && e.entry)),
       u23b: P.flatEdits("E13-BLANK-SRC").some((e) => e.handmade === "U2-3b-T" && e.entry),
-      x043: P.HANDMADE["X04-3a"].expectsMissing.fields, dobt: P.handmadeContactDob("DOB-T"), targets: S.contactDobTargets().length,
+      x043: P.HANDMADE["X04-3a"] ?? null, dobt: P.handmadeContactDob("DOB-T"), targets: S.contactDobTargets().length,
       stop: P.entryRequirementProblems("bt", read).join(), heldBt084: P.flatEdits("HELD-RECORD-FIRST").some((e) => /BT-084/.test(e.row)), calls
     }));`;
   const out = spawnSync(process.execPath, ["--input-type=module", "-e", probe], { env: { ...process.env, E2E_BTRBT_DOB_VIA_CONTACT: "true", E2E_ROUNDS_DIR: ROUNDS }, encoding: "utf8" });
@@ -1527,7 +1604,7 @@ test("[switch] BTRBT_DOB_VIA_CONTACT=true (a portal where the BT/RBT date is sti
   assert.ok(P.textDateToIso(r.contactDob));
   assert.deepEqual(r.enterW, ["NYW.bt1", "NYW.deal", "NYW.bt2", "COW.bt1", "COW.bt2", "COW.deal", "NJW.bt1", "NJW.bt2", "NJW.deal"]);
   assert.ok(r.hmEntered && r.u23b, "the BT/RBT Entered pushes come back");
-  assert.deepEqual(r.x043, ["email", "date_of_birth"]);
+  assert.equal(r.x043, null, "X04-3a removed 12/16 (required fields)");
   assert.equal(r.dobt, "");
   assert.ok(r.targets > 0);
   assert.match(r.stop, /the Contact workflow 1925735491 did not make the Contact, or --e2e-contact-dob/);
@@ -1604,12 +1681,12 @@ test("[12/04 rule 6] Case stage labels: the 15 IDs are one group equal to src; e
   }
   // The main label (CL3 follows the stage too since src Change 4): held from before LV-34.
   const atAll = rowsOf("NJW", "deal", "E13-BLANK-d", { resolved: stageResolved, ...blankRead });
-  // The step before LV-34 is judged on its own read: the modelled value there (the earlier steps use the model).
-  const readC = { hubspotState: { deal: { case_status: P.stateAt("NJW", "E13-BLANK-c", { resolved: stageResolved }).state.deal.case_status } } };
-  assert.deepEqual(want(atAll, "CL3"), want(rowsOf("NJW", "deal", "E13-BLANK-c", { resolved: stageResolved, ...readC }), "CL3"), "the main label held before LV-34 stays");
+  // The step before LV-34 (E13-U23B since E13-BLANK-c left, 12/16) is judged on its own read: the modelled value there (the earlier steps use the model).
+  const readC = { hubspotState: { deal: { case_status: P.stateAt("NJW", "E13-U23B", { resolved: stageResolved }).state.deal.case_status } } };
+  assert.deepEqual(want(atAll, "CL3"), want(rowsOf("NJW", "deal", "E13-U23B", { resolved: stageResolved, ...readC }), "CL3"), "the main label held before LV-34 stays");
   assert.ok(want(atAll, "CL3").length === 1, "a main label was held (Cold after LV-40)");
   const held = rowsOf("NJW", "deal", "E13-BLANK-d", { resolved: stageResolved, ...blankRead })[key][0];
-  const lastManaged = rowsOf("NJW", "deal", "E13-BLANK-c", { resolved: stageResolved, ...readC })[key][0];
+  const lastManaged = rowsOf("NJW", "deal", "E13-U23B", { resolved: stageResolved, ...readC })[key][0];
   assert.equal(lastManaged.type, "labels");
   assert.deepEqual(held.want, lastManaged.want, "the held stage labels equal the labels managed before LV-34");
   assert.deepEqual(held.want, [...P.CASE_STAGE_LABELS[current]], `NJ-W was in ${current} before LV-34`);
@@ -1872,7 +1949,7 @@ test("[12/04 sandbox read] update-trigger gaps: one switch per property; an edit
   assert.equal(P.updatePath("bcba", { bcba_in_cr_checklist: "External System ID" }), "poller");
   const labelled = (path) => P.RUN_ORDER.flatMap((id) => P.flatEdits(id).filter((e) => e.props && !e.entry && (e.set || e.handmade)
     && P.updatePath(e.set ? P.objectOfRecord(e.record) : P.HANDMADE[e.handmade]?.object, e.props, { linked: Boolean(e.set) }) === path).map((e) => e.row));
-  assert.equal(labelled("none").length, 22); // 22: phase B adds the Entered clears of EM-BAD-B, DOB-U-B and R20-T; 19: 12/11 pruning review removed E6-ENY (the two X02-3 edits); 22: Q8-4b (the malformed-email create leg) added; 23: Q8-OPT-B's gender_new before Entered (coverage fix 12/11); 21: 12/11 pruning removed E6-G3 (G-3, G-8, X02-3 edits) and E6-X042
+  assert.equal(labelled("none").length, 15); // 15 (12/16): the Entered clears of X02-1, X04-3a, X04-3b, NJ-5, Q8-4b, X03-1a and X03-1b left with their records (required fields); 22: phase B adds the Entered clears of EM-BAD-B, DOB-U-B and R20-T; 19: 12/11 pruning review removed E6-ENY (the two X02-3 edits); 22: Q8-4b (the malformed-email create leg) added; 23: Q8-OPT-B's gender_new before Entered (coverage fix 12/11); 21: 12/11 pruning removed E6-G3 (G-3, G-8, X02-3 edits) and E6-X042
   assert.equal(labelled("createFlow").length, 0);
   for (const row of ["U-20", "U-18", "U-38"]) assert.ok(labelled("poller").includes(row), row);
   assert.match(readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8"), /its webhook comes from the CREATE flow/);
@@ -2055,13 +2132,15 @@ test("[Q8] skip rows: automatic skip-note check, no error accepted, paired good 
   }
 });
 
-test("[coverage fix 12/11] Cleanup 1332962645 update leg, TL3 U1c / U1d, Q8 create legs (BT/RBT email, optional value), B13 three fields", () => {
+test("[coverage fix 12/11] Cleanup 1332962645 update leg, TL3 U1d, Q8 create legs (BT/RBT email, optional value), B13 three fields", () => {
   // Must-fix 3 (Start-here Requirement 2): E12-LINKED moves a linked Case into each of the four Cleanup stages.
   const moved = P.flatEdits("E12-LINKED").filter((e) => e.props?.dealstage?.$stage).map((e) => P.STAGES[e.props.dealstage.$stage]);
   assert.deepEqual([...moved].sort(), [...P.EXCLUDED_CASE_STAGES].sort());
-  // Must-fix 5: blank, then "BT to RBT", then the restore, on the NJ-W BT/RBT 1; the check reads that record.
+  // Must-fix 5: "BT to RBT", then the restore, on the NJ-W BT/RBT 1; the check reads that record. The blank (U1c) is
+  // removed 12/16: bt_rbt_type is required in HubSpot (REQUIRED_BLANK_DROPPED), printed NOT RUN by the check.
   const tl3 = P.flatEdits("E12-LINKED").filter((e) => e.props && "bt_rbt_type" in e.props);
-  assert.deepEqual(tl3.map((e) => [e.set, e.record, e.props.bt_rbt_type]), [["NJW", "bt1", ""], ["NJW", "bt1", "BT to RBT"], ["NJW", "bt1", { $before: "E12-LINKED" }]]);
+  assert.deepEqual(tl3.map((e) => [e.set, e.record, e.props.bt_rbt_type]), [["NJW", "bt1", "BT to RBT"], ["NJW", "bt1", { $before: "E12-LINKED" }]]);
+  assert.deepEqual(P.CHECKS["E12-LINKED"].notRun.map((n) => n.row), ["X06-2", "TL3 (U1c)"]);
   assert.ok(P.CHECKS["E12-LINKED"].records.some((r) => r.set === "NJW" && r.record === "bt1"));
   // Must-fix 6 a: the BT/RBT create with a malformed email fails before any CentralReach call.
   assert.equal(P.handmadeProps("Q8-4b-T").email, "azure-test-not-an-email");
@@ -2086,17 +2165,17 @@ test("[Zeke QQ; ledger QQ-1, R85] one archive call on the write allow-list: only
   const { writeDoorProblems, archiveRefusals, parseArgs } = await import("./create-test-records.mjs");
   // PHASE B: + EM-BAD-B, DOB-U-B, R20-T (errors). 12/15: U-45a-T removed with the U-45a records (Sandbox Test = True on every record).
   assert.deepEqual([...P.NEGATIVE_TEST_RECORDS].sort(), ["CO-30", "CR-400-B", "CR-400-B2", "CR-400-T", "CR-400-T2", "DOB-B", "DOB-T", "DOB-U-B", "EM-BAD-B", "HM-DUPWD-B", "HM-DUPWD-T",
-    "NJ-5", "Q8-4b", "Q8-4b-T", "R20-T", "X02-1", "X03-1a", "X03-1b", "X04-3a", "X04-3b"].sort());
+    "Q8-4b-T", "R20-T"].sort()); // 12/16: NJ-5, Q8-4b, X02-1, X03-1a, X03-1b, X04-3a, X04-3b removed (required fields)
   assert.match(writeDoorProblems("DELETE", "/crm/v3/objects/0-3/123", undefined).join(), /archive refused/, "no archive without the mode");
   assert.match(writeDoorProblems("DELETE", "/crm/v3/objects/2-1/123", undefined, { archiveNegative: "U2-3-B" }).join(), /archive refused/, "a positive record is never archived");
-  assert.deepEqual(writeDoorProblems("DELETE", "/crm/v3/objects/2-1/123", undefined, { archiveNegative: "NJ-5" }), []);
+  assert.deepEqual(writeDoorProblems("DELETE", "/crm/v3/objects/2-1/123", undefined, { archiveNegative: "DOB-B" }), []);
   assert.deepEqual(writeDoorProblems("DELETE", "/crm/v4/objects/0-3/1/associations/2-1/2"), [], "the association DELETE is unchanged");
-  assert.match(writeDoorProblems("DELETE", "/crm/v3/objects/0-3/123/extra", undefined, { archiveNegative: "NJ-5" }).join(), /not on the write allow-list/);
+  assert.match(writeDoorProblems("DELETE", "/crm/v3/objects/0-3/123/extra", undefined, { archiveNegative: "DOB-B" }).join(), /not on the write allow-list/);
   assert.deepEqual(archiveRefusals("DOB-T", "77", ""), []);
   assert.match(archiveRefusals("DOB-T", "77", "6100001").join(), /holds a CentralReach ID/, "created in CentralReach: kept");
   assert.match(archiveRefusals("DOB-T", null, "").join(), /not created in this run/);
   assert.match(archiveRefusals("LV-32a", "77", "").join(), /not a negative test record/);
-  assert.equal(parseArgs(["--e2e-archive", "--only", "NJ-5", "--write"]).mode, "e2e-archive");
+  assert.equal(parseArgs(["--e2e-archive", "--only", "DOB-B", "--write"]).mode, "e2e-archive");
 });
 
 test("[ledger F-31] C36 compares the blank Guardian referral: blank on the create; later on the Case value read back, else SKIP", () => {
@@ -2433,11 +2512,11 @@ test("[PHASE C] scripted BT/RBT rows: MC-T legs 1-4 edit the workflow-made Conta
   assert.deepEqual(Object.keys(leg1), ["NYW", "COW", "NJW"]);
   for (const e of Object.values(leg1)) assert.equal(e.record, "bt1Contact");
   assert.deepEqual(Object.keys(leg1.NYW.props), [...P.MCT_LEG1_PROPERTIES]);
-  assert.deepEqual([leg1.NYW.props.city, leg1.NYW.props.zip, leg1.NYW.props.gender], ["New York", "10004", "female"]);
+  assert.deepEqual([leg1.NYW.props.city, leg1.NYW.props.zip, leg1.NYW.props.gender_employee], ["New York", "10004", "female"]);
   assert.match(leg1.NYW.props.phone, /^212-555-\d{4} x12$/);
-  assert.deepEqual([leg1.COW.props.city, leg1.COW.props.zip, leg1.COW.props.gender], ["Denver", "80204", "male"]);
+  assert.deepEqual([leg1.COW.props.city, leg1.COW.props.zip, leg1.COW.props.gender_employee], ["Denver", "80204", "male"]);
   assert.match(leg1.COW.props.phone, /^\(303\) 555-\d{4}$/);
-  assert.deepEqual([leg1.NJW.props.city, leg1.NJW.props.state_dropdown, leg1.NJW.props.zip, leg1.NJW.props.gender], ["Newark", "New Jersey", "07104", "female"]);
+  assert.deepEqual([leg1.NJW.props.city, leg1.NJW.props.state_dropdown, leg1.NJW.props.zip, leg1.NJW.props.gender_employee], ["Newark", "New Jersey", "07104", "female"]);
   assert.match(leg1.NJW.props.phone, /^001 973 555 \d{4}$/);
   assert.equal(P.objectOfRecord("bt1Contact"), "contact");
   // T3 / T4 SKIP before leg 1, judged after it (no CONTACT_SYNCED_SKIP).
@@ -2454,18 +2533,34 @@ test("[PHASE C] scripted BT/RBT rows: MC-T legs 1-4 edit the workflow-made Conta
   assert.deepEqual([u39.set, u39.record, u39.props.phone, u39.skip], ["NJW", "bt1Contact", "12345", true]);
   assert.equal(rowsOf("NJW", "bt1", "E11-ERR-A").T4[4].want, "9735550603");
   assert.ok(P.flatEdits("E11-RESTORE-A").some((e) => e.record === "bt1Contact" && e.row === "restore U-39 (MC-T leg 3)"));
-  // Leg 4 (E11.3, BT-088): held by G0-18 until GATE.g018.contactGender; restored at E12.1.
-  // G0-18 (12/16): Contact gender is free text, so the leg runs with GATE.g018.contactGender; the four false legs are
-  // dropped (no edit, no paired edit, no check record) and printed NOT RUN.
-  assert.ok(!P.pushHolds("E11-FORCED-LV18").some((h) => h.row === "BT-088 (MC-T leg 4)"));
-  assert.equal(P.GATE.g018.contactGender, "unspecified-x");
+  // Leg 4 (E11.3, BT-088), Zeke 12/16 (T2, "test the real sync"): the BT/RBT gender syncs from Contact gender_employee
+  // (male|female), so BT-088 is a real change of gender_employee in part 2 (after the W-CHAIN-T pre-read), no paired edit;
+  // its unreadable-value half is NOT RUN with Zeke's reason. Restored at E12.1 (gender_employee). The four G0-18 false
+  // legs are dropped (no edit, no paired edit, no check record) and printed NOT RUN.
+  assert.equal(P.GATE.g018.contactGender, false);
+  const bt088 = P.flatEdits("E11-FORCED-LV18").find((e) => e.row === "BT-088 (MC-T leg 4, real sync)");
+  assert.deepEqual([bt088.set, bt088.record, bt088.skip, Object.keys(bt088.props)], ["COW", "bt2Contact", undefined, ["gender_employee"]]);
+  assert.equal(bt088.props.gender_employee, P.otherBtGender(P.createValues("COW").employeeContactGender.bt2));
+  assert.ok(P.BT_GENDER_OPTIONS.includes(bt088.props.gender_employee));
+  assert.ok(P.pushParts("E11-FORCED-LV18")[1].some((e) => e.row === bt088.row), "BT-088 is in part 2, after the pre-read line");
   const lv18 = P.flatEdits("E11-FORCED-LV18").filter((e) => !e.manual).map((e) => e.row);
-  assert.ok(lv18.includes("BT-088 (MC-T leg 4)") && lv18.includes("BT-088 paired good edit (MC-T leg 4)"));
+  assert.ok(!lv18.some((x) => /BT-088 paired/.test(x)));
   for (const r of ["CASE-045", "BCBA-098", "CASE-050", "CASE-112"]) assert.ok(!lv18.some((x) => x.startsWith(r)), `${r} dropped`);
-  assert.deepEqual(P.CHECKS["E11-FORCED-LV18"].notRun.map((n) => n.row).sort(), ["BCBA-098", "CASE-045", "CASE-050", "CASE-112"]);
+  assert.deepEqual(P.CHECKS["E11-FORCED-LV18"].notRun.map((n) => n.row).sort(), ["BCBA-098", "BT-088 (unreadable-value half)", "CASE-045", "CASE-050", "CASE-112"]);
+  assert.match(P.CHECKS["E11-FORCED-LV18"].notRun.find((n) => n.row.startsWith("BT-088")).text, /gender_employee is a male\/female select; no unreadable value can be stored \(Zeke 12\/16: test the real sync\)/);
+  assert.equal(rowsOf("COW", "bt2", "E11-FORCED-LV18").T3[0].want, bt088.props.gender_employee === "male" ? "Male" : "Female");
+  assert.ok(!P.CHECKS["E11-FORCED-LV18"].hubspot.some((h) => h.set === "COW" && h.record === "bt2" && h.kind === "skipNote"));
   assert.ok(P.CHECKS["E11-FORCED-LV18"].notRun.every((n) => /NOT RUN/.test(n.text)));
   assert.ok(!P.CHECKS["E11-FORCED-LV18"].records.some((r) => r.set === "NYW" && r.record === "deal"));
-  assert.ok(P.flatEdits("E12-RESTORE").some((e) => e.set === "COW" && e.record === "bt2Contact" && e.row === "restore BT-088 (MC-T leg 4)"));
+  const r088 = P.flatEdits("E12-RESTORE").find((e) => e.set === "COW" && e.record === "bt2Contact" && e.row === "restore BT-088 (MC-T leg 4)");
+  assert.deepEqual([Object.keys(r088.props), r088.props.gender_employee, r088.optionalBefore], [["gender_employee"], { $before: "E11-FORCED-LV18" }, true]);
+  // Round 1 (Zeke 12/16, T2): every pushed BT/RBT's Contact gender_employee is in the create model, so W3 judges T3.
+  for (const s of ["NYW", "COW", "NJW"]) for (const r of ["bt1", "bt2"]) {
+    const g = P.createValues(s).employeeContactGender[r];
+    assert.ok(P.BT_GENDER_OPTIONS.includes(g), `${s}.${r}`);
+    assert.equal(rowsOf(s, r, "create").T3[0].want, g === "male" ? "Male" : "Female", `${s}.${r} W3 T3`);
+  }
+  for (const s of ["NYW", "COW", "NJW"]) assert.notEqual(P.createValues(s).employeeContactGender.bt1, leg1[s].props.gender_employee, `${s} MC-T leg 1 is a real change`);
   // LOOP-T (E5.6), NJ-WD (E12.4), T6-BLANK (E13.2): pushes in the run order, each with its own check.
   const order = (id) => P.RUN_ORDER.indexOf(id);
   assert.ok(order("E4-WD") < order("E4-MCT1") && order("E4-MCT1") < order("E4-ACT"));
@@ -2527,7 +2622,7 @@ test("[FIX PASS M2 / M3 / M4 / M6] the 12/14 scripted legs are pushes with their
   for (let i = 1; i < chain.length; i += 1) assert.ok(order(chain[i - 1]) >= 0 && order(chain[i - 1]) < order(chain[i]), `${chain[i - 1]} before ${chain[i]}`);
   for (const id of chain.filter((x) => !["E4-META", "E4-U1W", "E4-WD", "E4-MCT1", "E4-ACT", "E4-PH", "E5-B7C", "E5-BACKUP", "E5-LOOP-RESTORE", "E7-RULES-d", "E7-MCT2",
     "E7-STAGE-NOLABEL", "E7-SDI", "E11-ERR-A", "E13-BLANK-b", "E13-BLANK-SRC"].includes(x))) assert.ok(P.CHECKS[id], `${id} has a check`);
-  for (const id of ["E4-B4DIFF", "E11-NAMEB", "E3-SIGCB", "E3-SIGCB-PRE"]) assert.ok(P.CHECKS[id], `${id} check`);
+  for (const id of ["E4-B4DIFF", "E3-SIGCB", "E3-SIGCB-PRE"]) assert.ok(P.CHECKS[id], `${id} check`);
   // M2: MAN-B7 on the workflow-made BCBA Contact; B7 judged once the six fields are written.
   assert.equal(P.objectOfRecord("bcbaContact"), "contact");
   assert.equal(P.EMPLOYEE_CONTACT_OWNER.bcbaContact, "bcba");
@@ -2541,9 +2636,9 @@ test("[FIX PASS M2 / M3 / M4 / M6] the 12/14 scripted legs are pushes with their
   assert.deepEqual(P.stateAt("NYW", "E4-CREDADD").state.credentials.ny_insurance_labels, ["Aetna-NY"]);
   assert.deepEqual(P.stateAt("COW", "E4-CREDRM").state.credentials, { ny_insurance_labels: [], co_insurance_labels: ["Aetna-CO", "Cigna-CO", "Carelon-CO"], nj_insurance_labels: ["MCD-NJ"] });
   assert.deepEqual(P.stateAt("NJW", "E4-BL6U2-RESTORE").state.credentials.nj_insurance_labels, ["MCD-NJ", "Horizon-NJ"]);
-  // M2: NAME-B is its own part (one failure cause), restored in the same push.
-  const nameB = P.pushParts("E11-ERR-A").map((part) => part.filter((e) => !e.manual && e.set === "NJW" && e.record === "bcba").map((e) => e.row));
-  assert.ok(nameB.some((rows) => rows.length === 1 && rows[0] === "NAME-B") && nameB.some((rows) => rows.includes("restore NAME-B")));
+  // M2: NAME-B removed 12/16 (first_name is required in HubSpot): no leg clears it; the check prints it NOT RUN.
+  assert.ok(!P.flatEdits("E11-ERR-A").some((e) => /NAME-B/.test(e.row ?? "")));
+  assert.deepEqual(P.CHECKS["E11-ERR-A"].notRun.map((n) => n.row), ["NAME-B"]);
   assert.equal(P.statusReasonProblems({ last_sync_status: "error", last_sync_error: "Missing required field: first_name", employee_id: "9" }, { value: "error", reason: "Missing required field: first_name", linked: true }, "employee_id").length, 0);
   // M2 / M3: the loop reads.
   const at = (min) => new Date(Date.UTC(2026, 11, 14, 15, 0) + min * 60000).toISOString();
@@ -2722,7 +2817,8 @@ test("[FINAL M9] W-CHAIN-T: set BT/RBTs linked to a Case written Cold are record
     assert.ok(legPart > 0, `${pushId}: the flagged leg is not in part 1`);
     const flagged = parts[legPart].filter((e) => e.activePreRead?.recordOnly);
     assert.equal(flagged.length, 1, pushId);
-    assert.equal(P.targetKey(flagged[0]), `${x.set}.${x.record}`);
+    // 12/16 (T2): E11-FORCED-LV18's flagged leg is BT-088 on the chain BT/RBT's own workflow-made Contact (CentralReach read decides).
+    assert.ok([`${x.set}.${x.record}`, `${x.set}.${x.record}Contact`].includes(P.targetKey(flagged[0])), pushId);
     assert.equal(flagged[0].activePreRead.pre, P.wChainTRow(pushId));
     assert.match(parts[legPart - 1].filter((e) => e.manual).map((e) => e.manual).join(" "), new RegExp(`e2e-check\\.sh ${x.check}`), pushId);
     const c = P.CHECKS[x.check];
@@ -2768,4 +2864,191 @@ test("[Zeke 2026-12-16] run cutoff 18:32Z: older records are outside the run; ev
     const e = P.handmadeProps(k).email;
     if (e && /@/.test(e)) assert.match(e, /_1216@optidge\.com$/, `${k}: ${e}`);
   }
+});
+
+// ---- 12/16 field-format fixes (format only) ----
+
+test("[12/16 format] PH-NY-B UCA legs 5 and 6 carry the run tag, still mixed case with spaces", () => {
+  for (const v of [P.PH_UCA_LEG5, P.PH_UCA_LEG6]) assert.match(v.trim().toLowerCase(), /_1216@optidge\.com$/);
+  assert.notEqual(P.PH_UCA_LEG5, P.PH_UCA_LEG5.trim(), "spaces kept");
+});
+
+test("[12/16 format] every BCBA / BT/RBT stage edit is sent with the object's only pipeline; a Case stage edit is not", () => {
+  assert.deepEqual({ ...P.OBJECT_PIPELINE }, { deal: "default", bcba: "855656544", bt: "822050166" });
+  assert.deepEqual(P.withPipeline("bcba", { hs_pipeline_stage: "1275697162", x: "1" }), { hs_pipeline_stage: "1275697162", x: "1", hs_pipeline: "855656544" });
+  assert.deepEqual(P.withPipeline("bt", { hs_pipeline_stage: { $stage: "btPaused" } }).hs_pipeline, "822050166");
+  assert.deepEqual(P.withPipeline("bt", { hs_pipeline_stage: "" }), { hs_pipeline_stage: "" }, "a cleared stage sends no pipeline");
+  assert.deepEqual(P.withPipeline("deal", { dealstage: "1342613895" }), { dealstage: "1342613895" });
+  assert.deepEqual(P.withPipeline("bcba", { medicaid_id__ny: "x" }), { medicaid_id__ny: "x" });
+  let stageEdits = 0;
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) {
+    const object = P.objectOfEdit(e);
+    if (!["bcba", "bt"].includes(object) || !(P.STAGE_PROPERTY[object] in (e.props ?? {}))) continue;
+    stageEdits += 1;
+    assert.equal(P.withPipeline(object, e.props).hs_pipeline, P.OBJECT_PIPELINE[object], `${id} ${e.row}`);
+  }
+  assert.ok(stageEdits >= 10, `employee stage edits found: ${stageEdits}`);
+});
+
+test("[12/16 format] required-property guard: a blank schema-required name STOPs the create, with no exception", async () => {
+  const { requiredPropertyProblems, stageProblem } = await import("./create-test-records.mjs");
+  const required = ["last_name", "first_name"];
+  const body = (props) => ({ set: Object.fromEntries(Object.entries(props).filter(([, v]) => String(v ?? "").trim())) });
+  assert.deepEqual(requiredPropertyProblems(required, body({ first_name: "Zeke", last_name: "S" })), []);
+  assert.match(requiredPropertyProblems(required, body({ first_name: "Zeke" }))[0], /^last_name: required by the schema/);
+  assert.match(requiredPropertyProblems(required, body({ last_name: "S" }), { label: "DOB-B" })[0], /^first_name: required by the schema .* in DOB-B/);
+  // Every BCBA / BT/RBT create body (sets and hand-made) carries both names.
+  for (const key of Object.keys(P.HANDMADE).filter((k) => ["bcba", "bt"].includes(P.HANDMADE[k].object) && !P.HANDMADE[k].copiesFrom)) {
+    assert.deepEqual(requiredPropertyProblems(required, body(P.handmadeProps(key))), [], key);
+  }
+  for (const s of P.SET_IDS) for (const r of ["bcba", "bcba2", "bt1", "bt2"]) assert.deepEqual(requiredPropertyProblems(required, body(P.createValues(s)[r])), [], `${s} ${r}`);
+  const pipes = [{ id: "855656544", stages: [{ id: "1275697162" }] }];
+  assert.equal(stageProblem("bcba", { hs_pipeline_stage: "1275697162", hs_pipeline: "855656544" }, pipes), null);
+  assert.match(stageProblem("bcba", { hs_pipeline_stage: "999" }, pipes), /not a stage of pipeline 855656544/);
+  assert.match(stageProblem("bcba", { hs_pipeline_stage: "1275697162" }, [...pipes, { id: "2", stages: [] }]), /not only 855656544/);
+});
+
+test("[Zeke 12/16 required fields] no leg creates a record with a required field blank or clears one; each dropped leg is printed NOT RUN", () => {
+  const REQ = P.HUBSPOT_FORM_REQUIRED;
+  assert.deepEqual(REQ.bcba, ["first_name", "last_name", "email", "home_state", "location", "phone_number", "referral_source"]);
+  assert.deepEqual(REQ.bt, ["first_name", "last_name", "email", "phone_number_entry_form", "bt_rbt_type", "referral_source", "location"]);
+  // No push writes a blank to a required field (sets, hand-made records, every push and restore).
+  const cleared = [];
+  for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id)) {
+    if (!e.props) continue;
+    const object = e.set ? P.objectOfRecord(e.record) : P.HANDMADE[e.handmade]?.object;
+    for (const [k, v] of Object.entries(e.props)) if ((REQ[object] ?? []).includes(k) && v === "") cleared.push(`${id} ${e.row} ${k}`);
+  }
+  assert.deepEqual(cleared, []);
+  // No hand-made create plans a blank name, email, Case first / last name, Case name or stage.
+  for (const [k, h] of Object.entries(P.HANDMADE)) {
+    if (h.copiesFrom) continue;
+    const props = P.handmadeProps(k);
+    const named = h.object === "deal" ? ["dealname", "phi_first_name__cloned_", "phi_last_name"] : ["first_name", "last_name", "email"];
+    for (const n of named) assert.ok(String(props[n] ?? "").trim(), `${k} ${n}`);
+    assert.equal(h.clearByUpdate, undefined, k);
+  }
+  for (const s of P.SET_IDS) {
+    const v = P.createValues(s);
+    for (const n of ["dealname", "phi_first_name__cloned_", "phi_last_name"]) assert.ok(String(v.deal[n] ?? "").trim(), `${s} deal ${n}`);
+  }
+  for (const k of ["X02-1", "X04-3a", "X04-3b", "NJ-5", "Q8-4b", "X03-1a", "X03-1b"]) assert.equal(P.HANDMADE[k], undefined, k);
+  // Zeke 12/16 ("Yes, fill them"): every form-required field is filled at create (sets, BCBA 2, hand-made), each
+  // hand-made Case has a Guardian, and the referral value is a real option with no "Other" text.
+  const filled = (v) => String(v ?? "").trim() !== "";
+  for (const s of P.SET_IDS) {
+    const v = P.createValues(s);
+    for (const [rec, object] of [["bcba", "bcba"], ["bcba2", "bcba"], ["bt1", "bt"], ["bt2", "bt"]]) {
+      for (const n of REQ[object]) assert.ok(filled(v[rec][n]), `${s} ${rec} ${n}`);
+      assert.equal(v[rec].referral_source, "LinkedIn", `${s} ${rec}`);
+    }
+    assert.equal(v.bcba.home_state, P.setById(s).state);
+    assert.match(v.bcba2.phone_number, P.HUBSPOT_PHONE_FORMAT);
+    assert.match(v.bcba2.email, /_1216@optidge\.com$/);
+  }
+  for (const [k, h] of Object.entries(P.HANDMADE)) {
+    if (h.object === "deal") assert.ok(h.guardian?.firstname && h.guardian?.lastname, `${k}: a Guardian first`);
+    else for (const n of REQ[h.object]) assert.ok(filled(P.handmadeProps(k)[n]), `${k} ${n}`);
+    if (h.guardian) assert.ok(!("other___hear_about_us_" in h.guardian) && !("how_did_you_hear_about_us_" in h.guardian), `${k}: workflow 1954352225 copies nothing`);
+  }
+  // Each dropped leg is NOT RUN with Zeke's note, on the check that read it.
+  assert.equal(P.REQUIRED_NOT_RUN_REASON, "Required in HubSpot; CentralReach never receives a blank (Zeke 12/16)");
+  const printed = Object.values(P.CHECKS).flatMap((c) => (c.notRun ?? []).filter((n) => n.text.startsWith(P.REQUIRED_NOT_RUN_REASON)).map((n) => n.row));
+  assert.deepEqual(printed.sort(), P.REQUIRED_BLANK_DROPPED.map((d) => d.leg).sort());
+  for (const d of P.REQUIRED_BLANK_DROPPED) assert.ok(P.CHECKS[d.check], `${d.leg}: check ${d.check}`);
+  // The other legs of each touched push stay.
+  assert.ok(P.flatEdits("E11-ERR-A").some((e) => e.row === "B9 paired good edit"));
+  assert.ok(P.flatEdits("E11-ERR-B").some((e) => e.row === "U-25") && P.flatEdits("E11-RESTORE-B").some((e) => e.row === "restore U-25"));
+  assert.ok(P.flatEdits("E12-LINKED").some((e) => e.row === "X06-1") && P.flatEdits("E12-LINKED").some((e) => e.row === "TL3 (U1d)"));
+  assert.ok(P.flatEdits("E13-BLANK-SRC").some((e) => e.row === "restore LV-31"));
+  assert.ok(P.flatEdits("E8-SETUP").some((e) => e.row === "U-15"));
+  assert.ok(!P.CHECKS["E13-SRC-BLANK"].records.some((r) => r.handmade === "U2-3b-T"));
+});
+
+test("[12/16 FZ-1 = a] E7-OWNER: an HTTP 400 on a deactivated-owner leg is logged refused (not pending, no value to restore); other errors still throw", async () => {
+  const { createIntentLog, writeWithIntent, isHttp400 } = await import("./create-test-records.mjs");
+  const legs = P.flatEdits("E7-OWNER").filter((e) => e.refusalUnitOnly);
+  assert.deepEqual(legs.map((e) => `${e.record} ${e.refusalUnitOnly}`), ["bcba BF-21 R2 NY (FZ-1 = a)", "deal CF-12 R2 NY (FZ-1 = a)"]);
+  assert.equal(P.flatEdits("E7-OWNER").find((e) => e.row === "B11 deactivated owner (test owner back)").optionalBefore, true);
+  const entry = { push: "E7-OWNER", part: 2, edits: [] };
+  const saved = [];
+  const log = createIntentLog(entry, (x) => saved.push(JSON.parse(JSON.stringify(x))));
+  const r = await writeWithIntent(log, { idx: "0", row: "B11", target: "NYW.bcba", before: { hubspot_owner_id: "167266469" } },
+    async () => { throw new Error("PATCH /crm/v3/objects/2-72890322/1 -> HTTP 400: owner"); }, { refusalUnitOnly: "BF-21 R2 NY" });
+  assert.ok(r.refused);
+  assert.equal(entry.edits[0].status, "refused");
+  const onDisk = { entries: [saved.at(-1)] };
+  assert.deepEqual(P.pendingIntents("E7-OWNER", onDisk), []);
+  assert.equal(P.pushLogContext(onDisk).before["E7-OWNER|NYW.bcba.hubspot_owner_id"], undefined);
+  await assert.rejects(writeWithIntent(log, { idx: "1" }, async () => { throw new Error("PATCH x -> HTTP 500: down"); }, { refusalUnitOnly: "CF-12" }));
+  await assert.rejects(writeWithIntent(log, { idx: "2" }, async () => { throw new Error("PATCH x -> HTTP 400: bad"); }));
+  assert.equal(isHttp400(new Error("GET y -> HTTP 4000")), false);
+});
+
+test("[12/16 H0 stop] HubSpot property validation rules: each rule type, and the hand-made BCBA names pass CAPITALIZATION", async () => {
+  const { validationRuleProblems } = await import("./create-test-records.mjs");
+  const cap = [{ ruleType: "FORMAT", ruleArguments: ["CAPITALIZATION"] }];
+  assert.deepEqual(validationRuleProblems("bcba_name", "Zeke Swanson Bcba Azure Test Round One 1216", cap), []);
+  assert.match(validationRuleProblems("bcba_name", "Zeke Swanson Bcba Azure Test Round One Hand Made PHNY 1216", cap).join(), /FORMAT CAPITALIZATION/);
+  assert.match(validationRuleProblems("bcba_name", "zeke Swanson", cap).join(), /CAPITALIZATION/);
+  const email = [{ ruleType: "EMAIL", ruleArguments: [] }];
+  assert.deepEqual(validationRuleProblems("ucaba_email_address", "zeke+x_1216@optidge.com", email), []);
+  assert.match(validationRuleProblems("ucaba_email_address", "azure-test-not-an-email", email).join(), /rule EMAIL/);
+  assert.deepEqual(validationRuleProblems("ucaba_email_address", "", email), [], "a clear is not checked");
+  assert.deepEqual(validationRuleProblems("ucaba_email_address", undefined, email), [], "a held value is not checked");
+  const phone = [{ ruleType: "PHONE_NUMBER_WITH_EXPLICIT_COUNTRY_CODE", ruleArguments: ["us"] }];
+  assert.deepEqual(validationRuleProblems("phone_number", "+12125550101 ext 12", phone), []);
+  assert.match(validationRuleProblems("phone_number", "(212) 555-0101", phone).join(), /PHONE_NUMBER/);
+  const range = [{ ruleType: "MIN_NUMBER", ruleArguments: ["999"] }, { ruleType: "MAX_NUMBER", ruleArguments: ["2300"] }];
+  assert.deepEqual(validationRuleProblems("year_of_certification", "2015", range), []);
+  assert.equal(validationRuleProblems("year_of_certification", "99", range).length, 1);
+  assert.match(validationRuleProblems("link_sam", "not a url", [{ ruleType: "URL", ruleArguments: [] }]).join(), /rule URL/);
+  assert.match(validationRuleProblems("x", "abc", [{ ruleType: "MAX_LENGTH", ruleArguments: ["2"] }]).join(), /at most 2/);
+  assert.match(validationRuleProblems("x", "abc", [{ ruleType: "SOMETHING_NEW", ruleArguments: [] }]).join(), /not known to this script/);
+  // Every hand-made BCBA display name passes the rule, and they stay unique (case-insensitive).
+  const names = Object.keys(P.HANDMADE).filter((k) => P.HANDMADE[k].object === "bcba").map((k) => P.handmadeProps(k).bcba_name);
+  for (const n of names) assert.deepEqual(validationRuleProblems("bcba_name", n, cap), [], n);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, names.length);
+});
+
+test("[12/16 W1 BL6 diagnosis] a WORKFLOW_OWNED property is judged by timing, not by the shared private app source", async () => {
+  const { bl6WriteProblem } = await import("./create-test-records.mjs");
+  const app = { sourceType: "INTEGRATION", sourceId: "61797839" };
+  const created = "2026-12-16T20:56:15.730Z";
+  const wf = [{ value: "Carelon-NY;Cigna-NY;MCD FFS-NY", timestamp: "2026-12-16T20:56:20.288Z", ...app }];
+  const body = { property: "ny_insurance_labels", createdAt: created, createBody: ["first_name", "credentialed_insurances__ny"], scriptEdits: [] };
+  // W1: the payor workflow write 4.6 s after the create, same app as the script: PASS (was a false FAIL).
+  assert.equal(bl6WriteProblem(wf, body, true), null);
+  assert.match(bl6WriteProblem(wf, body, false), /differs from the plan/);
+  assert.match(bl6WriteProblem([{ ...wf[0], timestamp: created }], body, true), /not after the record's create/);
+  assert.match(bl6WriteProblem(wf, { ...body, createBody: ["ny_insurance_labels"] }, true), /create \/ decoy body/);
+  assert.match(P.workflowWriteProblem("ny_insurance_labels", [{ ...wf[0], sourceType: "CRM_UI" }], body), /hand edit/);
+  // W7 E4-U1W: COW labels unchanged since W1, the script never wrote them: PASS; NYW re-set after the U1 push: PASS.
+  const u1 = [{ push: "E4-U1W", time: "2026-12-16T23:00:00.000Z", props: ["enrollment_status__ny_cigna"] }];
+  assert.equal(P.workflowWriteProblem("ny_insurance_labels", wf, { ...body, scriptEdits: u1 }), null);
+  // W8 E4-CREDADD: the script wrote the labels (E4-CREDRM); the payor flow must write after the CREDADD push.
+  const w8 = [{ push: "E4-CREDRM", time: "2026-12-17T00:00:00.000Z", props: ["ny_insurance_labels"] },
+    { push: "E4-CREDADD", time: "2026-12-17T00:10:00.000Z", props: ["enrollment_status__ny_aetna"] }];
+  const after = [{ value: "Aetna-NY", timestamp: "2026-12-17T00:10:04.000Z", ...app }];
+  const scriptOnly = [{ value: "", timestamp: "2026-12-17T00:00:01.000Z", ...app }];
+  assert.equal(P.workflowWriteProblem("ny_insurance_labels", after, { ...body, scriptEdits: w8 }), null);
+  assert.match(P.workflowWriteProblem("ny_insurance_labels", scriptOnly, { ...body, scriptEdits: w8 }), /before the script's last push/);
+  assert.match(P.workflowWriteProblem("ny_insurance_labels", after, { ...body, scriptEdits: [{ ...w8[1], props: ["ny_insurance_labels"] }] }), /in the script's last push/);
+  // preconditionProblems: with `writes` the own-source test is replaced (LV-31-T active_cases_count by a same-app workflow).
+  const pre = { property: "active_cases_count", want: "set" };
+  const hist = [{ value: "1", timestamp: "2026-12-16T21:00:00.000Z", ...app }];
+  assert.match(P.preconditionProblems(pre, "1", hist, "INTEGRATION 61797839").join(), /this script's own source/);
+  assert.deepEqual(P.preconditionProblems(pre, "1", hist, "INTEGRATION 61797839", P.GATE, { createdAt: created, createBody: [], scriptEdits: [] }), []);
+  assert.match(P.preconditionProblems(pre, "1", hist, "INTEGRATION 61797839", P.GATE, { createdAt: "2026-12-16T22:00:00.000Z" }).join(), /not after the record's create/);
+});
+
+test("[12/16 W1 BL6 diagnosis] scriptWritesOf: create time, create / decoy body and this record's push-log edits", async () => {
+  const { scriptWritesOf } = await import("./create-test-records.mjs");
+  const history = { first_name: [{ timestamp: "2026-12-16T20:56:15.730Z" }], ny_insurance_labels: [{ timestamp: "2026-12-16T20:56:20.288Z" }] };
+  const w = scriptWritesOf({ set: "NYW", record: "bcba", id: "no-such-id" }, history, "ny_insurance_labels");
+  assert.equal(w.createdAt, "2026-12-16T20:56:15.730Z");
+  assert.ok(w.createBody.includes("first_name") && w.createBody.includes("credentialed_insurances__ny"));
+  assert.ok(!w.createBody.includes("ny_insurance_labels"));
+  assert.deepEqual(w.scriptEdits, []);
+  assert.equal(P.workflowWriteProblem("ny_insurance_labels", history.ny_insurance_labels, w), null);
 });

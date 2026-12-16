@@ -1,5 +1,191 @@
 {
-  "records": {},
+  "records": {
+    "guardian|NY-W": {
+      "crId": "",
+      "hubspotId": "270870561363",
+      "createdAt": "2026-12-16T20:56:15.252Z"
+    },
+    "case|NY-W": {
+      "crId": "",
+      "hubspotId": "69996994949",
+      "createdAt": "2026-12-16T20:56:18.507Z"
+    },
+    "bcba|NY-W": {
+      "crId": "",
+      "hubspotId": "69142448385",
+      "createdAt": "2026-12-16T20:56:16.005Z"
+    },
+    "bcba2|NY-W": {
+      "crId": "",
+      "hubspotId": "69140816047",
+      "createdAt": "2026-12-16T20:56:16.716Z"
+    },
+    "bt|NY-W-1": {
+      "crId": "",
+      "hubspotId": "69162020141",
+      "createdAt": "2026-12-16T20:56:17.381Z"
+    },
+    "bt|NY-W-2": {
+      "crId": "",
+      "hubspotId": "69150092123",
+      "createdAt": "2026-12-16T20:56:17.976Z"
+    },
+    "guardian|CO-W": {
+      "crId": "",
+      "hubspotId": "270850476186",
+      "createdAt": "2026-12-16T20:56:28.346Z"
+    },
+    "case|CO-W": {
+      "crId": "",
+      "hubspotId": "70014014118",
+      "createdAt": "2026-12-16T20:56:31.003Z"
+    },
+    "bcba|CO-W": {
+      "crId": "",
+      "hubspotId": "69147402156",
+      "createdAt": "2026-12-16T20:56:28.876Z"
+    },
+    "bcba2|CO-W": {
+      "crId": "",
+      "hubspotId": "69173749115",
+      "createdAt": "2026-12-16T20:56:29.387Z"
+    },
+    "bt|CO-W-1": {
+      "crId": "",
+      "hubspotId": "69173279105",
+      "createdAt": "2026-12-16T20:56:29.921Z"
+    },
+    "bt|CO-W-2": {
+      "crId": "",
+      "hubspotId": "69152281494",
+      "createdAt": "2026-12-16T20:56:30.461Z"
+    },
+    "guardian|NJ-W": {
+      "crId": "",
+      "hubspotId": "270855625786",
+      "createdAt": "2026-12-16T20:56:40.847Z"
+    },
+    "case|NJ-W": {
+      "crId": "",
+      "hubspotId": "70015477580",
+      "createdAt": "2026-12-16T20:56:43.687Z"
+    },
+    "bcba|NJ-W": {
+      "crId": "",
+      "hubspotId": "69150686502",
+      "createdAt": "2026-12-16T20:56:41.374Z"
+    },
+    "bcba2|NJ-W": {
+      "crId": "",
+      "hubspotId": "69172659874",
+      "createdAt": "2026-12-16T20:56:42.103Z"
+    },
+    "bt|NJ-W-1": {
+      "crId": "",
+      "hubspotId": "69145505121",
+      "createdAt": "2026-12-16T20:56:42.613Z"
+    },
+    "bt|NJ-W-2": {
+      "crId": "",
+      "hubspotId": "69162793858",
+      "createdAt": "2026-12-16T20:56:43.116Z"
+    },
+    "guardian|NJ-B": {
+      "crId": "",
+      "hubspotId": "270869011240",
+      "createdAt": "2026-12-16T20:56:53.427Z"
+    },
+    "case|NJ-B": {
+      "crId": "",
+      "hubspotId": "70006892054",
+      "createdAt": "2026-12-16T20:56:56.115Z"
+    },
+    "bcba|NJ-B": {
+      "crId": "",
+      "hubspotId": "69152901470",
+      "createdAt": "2026-12-16T20:56:53.982Z"
+    },
+    "bcba2|NJ-B": {
+      "crId": "",
+      "hubspotId": "69165277308",
+      "createdAt": "2026-12-16T20:56:54.529Z"
+    },
+    "bt|NJ-B-1": {
+      "crId": "",
+      "hubspotId": "69143068965",
+      "createdAt": "2026-12-16T20:56:55.065Z"
+    },
+    "bt|NJ-B-2": {
+      "crId": "",
+      "hubspotId": "69143725908",
+      "createdAt": "2026-12-16T20:56:55.554Z"
+    },
+    "handmade|CO-30|guardian": {
+      "crId": "",
+      "hubspotId": "270868395381",
+      "createdAt": "2026-12-16T20:59:50.356Z"
+    },
+    "handmade|CO-30|deal": {
+      "crId": "",
+      "hubspotId": "70006117696",
+      "createdAt": "2026-12-16T20:59:50.934Z"
+    },
+    "handmade|X01-4|guardian": {
+      "crId": "",
+      "hubspotId": "270872469583",
+      "createdAt": "2026-12-16T20:59:52.432Z"
+    },
+    "handmade|X01-4|deal": {
+      "crId": "",
+      "hubspotId": "70018264922",
+      "createdAt": "2026-12-16T20:59:52.988Z"
+    },
+    "handmade|X01-4b|guardian": {
+      "crId": "",
+      "hubspotId": "270864631464",
+      "createdAt": "2026-12-16T20:59:54.412Z"
+    },
+    "handmade|X01-4b|deal": {
+      "crId": "",
+      "hubspotId": "69992194733",
+      "createdAt": "2026-12-16T20:59:54.940Z"
+    },
+    "handmade|X01-4c|guardian": {
+      "crId": "",
+      "hubspotId": "270869943989",
+      "createdAt": "2026-12-16T20:59:56.424Z"
+    },
+    "handmade|X01-4c|deal": {
+      "crId": "",
+      "hubspotId": "70008904483",
+      "createdAt": "2026-12-16T20:59:56.987Z"
+    },
+    "handmade|X01-4d|guardian": {
+      "crId": "",
+      "hubspotId": "270861345817",
+      "createdAt": "2026-12-16T20:59:58.492Z"
+    },
+    "handmade|X01-4d|deal": {
+      "crId": "",
+      "hubspotId": "70000183955",
+      "createdAt": "2026-12-16T20:59:59.035Z"
+    },
+    "handmade|Q8-4b-T|bt": {
+      "crId": "",
+      "hubspotId": "69142139487",
+      "createdAt": "2026-12-16T21:00:00.362Z"
+    },
+    "handmade|DOB-B|bcba": {
+      "crId": "",
+      "hubspotId": "69169854484",
+      "createdAt": "2026-12-16T21:00:01.076Z"
+    },
+    "handmade|DOB-T|bt": {
+      "crId": "",
+      "hubspotId": "69163413283",
+      "createdAt": "2026-12-16T21:00:01.601Z"
+    }
+  },
   "results": {
     "bt|2|NJ-W-1|TF-05": {
       "verdict": "NOT RUN",

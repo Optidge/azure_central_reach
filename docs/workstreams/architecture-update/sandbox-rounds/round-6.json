@@ -1,0 +1,98 @@
+{
+  "round": 6,
+  "set": "NJW",
+  "state": "New Jersey",
+  "createdBy": "webhook",
+  "pattern": "C-full",
+  "btType": "BT",
+  "bt2Pushed": true,
+  "createdAt": "2026-12-16T20:56:40.266Z",
+  "workdayLater": {},
+  "ids": {
+    "guardianContact": "270855625786",
+    "bcba": "69150686502",
+    "bcba2": "69172659874",
+    "bt1": "69145505121",
+    "bt2": "69162793858",
+    "deal": "70015477580"
+  },
+  "decoys": {
+    "deal": {
+      "done": [
+        "n2_what_type_of_insurance",
+        "ongoing_auth_period_start_date_f",
+        "ongoing_auth_period_end_date_f",
+        "care_coordinator_name"
+      ],
+      "skipped": []
+    },
+    "bcba": {
+      "done": [
+        "credentialed_insurances__ny",
+        "external_system_id",
+        "dob"
+      ],
+      "skipped": []
+    },
+    "bt1": {
+      "done": [
+        "bt_to_rbt_path",
+        "external_system_id"
+      ],
+      "skipped": []
+    }
+  },
+  "credentialOptions": {
+    "ny_insurance_labels": [],
+    "co_insurance_labels": [],
+    "nj_insurance_labels": [
+      "Horizon-NJ",
+      "MCD-NJ"
+    ]
+  },
+  "report": {
+    "bcba": {
+      "ownerId": "161391908"
+    },
+    "bt1": {
+      "activeCasesCount": null
+    },
+    "bt2": {
+      "activeCasesCount": null
+    },
+    "deal": {
+      "ownerId": "161391908"
+    }
+  },
+  "owners": {
+    "28317035": {
+      "status": "owner",
+      "archived": false,
+      "testNames": false,
+      "emailHash": null,
+      "valueHash": "5e6a8afd6b372ce59b0077418f8c0821d800d6dd4f09842a39116f4a855089ef"
+    },
+    "53599323": {
+      "status": "owner",
+      "archived": true,
+      "testNames": false,
+      "emailHash": null,
+      "valueHash": "24a08fced7192c05dc916874306a7bc58c65dcb7d4d5b5b2163ee4ad5a844728"
+    },
+    "161391908": {
+      "status": "owner",
+      "archived": false,
+      "testNames": false,
+      "emailHash": null,
+      "valueHash": "42b903174e7f80dc3d438d9c7b804c55b12c5c38d46274ac35a94d475239cff8"
+    },
+    "167266469": {
+      "status": "owner",
+      "archived": false,
+      "testNames": false,
+      "emailHash": null,
+      "valueHash": "a97c53bc4591b17b053745a08f3452404eb43197b89020ad56a04ad8b3c9433b"
+    }
+  },
+  "readBackAt": "2026-12-16T20:58:22.937Z"
+}

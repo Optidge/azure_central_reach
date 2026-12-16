@@ -18,7 +18,7 @@ Repo: /Users/zeke/Desktop/projects/client_projects/Optidge/azure_central_reach, 
 - **Deploy: PASS.** Commit 8f44fc0 deployed to `centralreachserverless` as deployment `fdd1fd08-6352-474b-99f8-093360b0a0cb` (17:49-17:50 UTC, status 4, complete, active). The stored package's `src/` matches `git archive 8f44fc0` file for file (140 files), compared from blob `fdd1fd08-...zip` in storage `centralreachintegrab751`, container `app-package-centralreachserverless-97cf55c`. `scripts/sandbox/su1-hash.sh` cannot work on this Flex Consumption app (no wwwroot; old scm host name): do not use it.
 - **App:** Running. Dead-letter action group `uca-sync-deadletter-owners` has 1 email receiver (Zeke added it; never print the address).
 - **Settings (read back):** `SYNC_RECORD_GATE_PROPERTY` = sandbox_test_field, `SYNC_UPDATE_GATE_PROPERTY` = centralreach_updates_only, `SYNC_CREATE_GATE_PROPERTY` absent (Zeke deleted it 12/16; plan step Z0 is done: BK-16 / TK-21 read-back), `INTAKE_POLLER_SCHEDULE` = "0 */5 * * * *", `ALLOW_EMPLOYEE_CREATE` true, `PUT_ONLY_MODE` false, `INCLUDE_TEST_RECORDS` absent.
-- **Poller: OFF** (`AzureWebJobs.intakePoller.Disabled` = true). It ran 17:55-18:22 UTC, then Zeke paused it to save calls while idle. **Zeke turns it back on himself** when the run starts:
+- **Poller: ON.** Zeke switched it back on at about 19:24 UTC; read back `AzureWebJobs.intakePoller.Disabled` = false at 19:24 UTC (earlier window 17:55-18:22 UTC). Before W1, read it back once more; if it ever reads true, ask Zeke to run:
   `az functionapp config appsettings set -g centralreachintegration -n centralreachserverless --settings AzureWebJobs.intakePoller.Disabled=false -o none`
   Read it back and record the UTC time in the step ledger. KQL for the first poll line: `D/sandbox-rounds/step-kql/E5-POLLON-2026-12-16.kql`.
 - **Pre-run checks:** E0.0 census PASS; P1 (SU-9 Workday holders) PASS, 0 in production HubSpot and CentralReach; P2 dry run PASS: 24 creates planned (NY-W, CO-W, NJ-W, NJ-B x 6 records), 0 STOPs. Script tests 167/167.
@@ -45,13 +45,16 @@ Repo: /Users/zeke/Desktop/projects/client_projects/Optidge/azure_central_reach, 
 - **Pause rule:** 5 minutes after every stage update or trigger edit, recheck every 5 to 20; record settle minutes; not settled at 20 = FAIL with the time. One stage update at a time per record; records run in parallel lanes as the plan orders them.
 - **App Insights:** Zeke reads it. Each step writes its UTC window, IDs and KQL to `D/sandbox-rounds/e2e-step-ledger.jsonl` and `D/sandbox-rounds/step-kql/`. Do not pull traces unless he asks.
 - **Results:** `D/matrix-v2/ledger-results.json` (records `<entity>|<recordKey>`, results `<entity>|<round>|<recordKey>|<rowId>`). After each part of the run: `node scripts/sandbox/build-matrix-v2-pages.mjs`, then republish the "UCA Run Ledger" artifact (slug 9db552c5-935a-4f61-855a-14bea5a4d341) and the matrix (d6c893f0-44a0-411d-87ea-01056733ef0f).
-- **Side panel:** Zeke watches UCA Run Ledger (claude.ai/artifact/LUXCBhzKCcbbfuxKP7L6wz), UCA Sandbox Matrix (claude.ai/artifact/TXJJDwqrcBNdUjtCe4qm8z) and UCA Follow-up Questions 12/15 (claude.ai/artifact/4s6V9SfQABp1CXWUWsmexi). In the Browser pane they need a claude.ai sign-in.
+- **Side panel, first thing:** open these in the Browser pane (`preview_start` with the url for the first, `tabs_create` + `navigate` for the second, then `show_pane` "preview") so Zeke can watch them; they need a claude.ai sign-in in the pane:
+  - UCA Run Ledger: https://claude.ai/artifact/LUXCBhzKCcbbfuxKP7L6wz
+  - UCA Sandbox Matrix: https://claude.ai/artifact/TXJJDwqrcBNdUjtCe4qm8z
+- **Where the run happens (Zeke, 12/16):** "We're just going to work via threads here for now." Run in this Claude Code desktop chat on this Mac (no Remote Control, no project). All lanes run in this one chat through background workers; stagger commands that write the same local JSON logs. Hand steps: send Zeke one at a time with the record ID and the exact change; he replies "done". Commits: ask Zeke at the end of each part (Round 1, Round 2, checks), local on architecture-update, never push.
 
 ## First steps
 
-1. Confirm `git status` is clean on architecture-update at the "One-day run prep (12/16)" commit or later.
-2. Tell Zeke to switch the poller on (command above); read it back; record the time.
-3. Start the plan at W1 and its parallel lanes, in the plan's order. Report PASS / FAIL / NOT PROVEN only.
+1. Open the two artifact links in the Browser pane (above). Confirm `git status` shows only this prompt file changed (or clean) on architecture-update at the "One-day run prep (12/16)" commit.
+2. Read back the poller switch (above): it was on (false) at 19:24 UTC. Log that time in the step ledger.
+3. Zeke said "let's begin testing": start the plan at W1 and its parallel lanes, in the plan's order, as soon as the poller reads on. Report PASS / FAIL / NOT PROVEN only.
 
 ## Standing rules (memory has the full text)
 

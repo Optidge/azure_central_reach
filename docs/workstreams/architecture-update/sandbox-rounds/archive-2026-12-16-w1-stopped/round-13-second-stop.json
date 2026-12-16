@@ -1,0 +1,17 @@
+{
+  "round": 13,
+  "set": "NYW",
+  "state": "New York",
+  "createdBy": "webhook",
+  "pattern": "A",
+  "btType": "BT",
+  "bt2Pushed": true,
+  "createdAt": "2026-12-16T19:36:38.455Z",
+  "workdayLater": {
+    "bt1": "2602941",
+    "bcba": "1774195"
+  },
+  "ids": {
+    "guardianContact": "270731649111"
+  }
+}

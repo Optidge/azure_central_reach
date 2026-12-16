@@ -188,7 +188,7 @@
             "field": "FirstName",
             "where": "employee core field"
           },
-          "rule": "Read from the BCBA record (same value as the contact card). Required: a blank first name is never sent; a create or update with it blank ends error 'Missing required field: first_name' with no CentralReach call.",
+          "rule": "Read from the BCBA record (same value as the contact card). Required: a blank first name is never sent; a create or update with it blank ends error 'Missing required field: first_name' with no CentralReach call. The blank half is NOT RUN live (NAME-B and X03-1a removed): Required in HubSpot; CentralReach never receives a blank (Zeke 12/16); the required-field check is unit-only (src/tests/smoke employee payload tests).",
           "source": "BCBA tab · Legal Name and Gender 12/02: 'keep reading the BCBA record'; t.0 Employee · FirstName",
           "round1": {
             "NY": "FirstName = the set's test first name",
@@ -198,7 +198,7 @@
           "round2": {
             "NY": "U1 (E4.4): first_name + ' U1' -> FirstName updated",
             "CO": "U1 (E4.4): first_name + ' U1' -> FirstName updated",
-            "NJ": "U1 (E4.4): first_name + ' U1' -> FirstName updated; NAME-B (E11.1): first_name blank -> error 'Missing required field: first_name', no CentralReach call, then restored"
+            "NJ": "U1 (E4.4): first_name + ' U1' -> FirstName updated"
           },
           "unitOnly": false
         },
@@ -535,9 +535,9 @@
           "rule": "Sent as the 10 digits whatever the input form (extensions and +1 / 001 dropped). An unconvertible value is skipped with a note.",
           "source": "BCBA tab · Mailing Address and Phone (read 12/02): 'employee_phone is sent as 10 digits'",
           "round1": {
-            "NY": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+1 212.555.1304' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 2125551304; after settle the workflow has copied it to the Contact, so employee_phone reads back 2125551304 and CentralReach PhoneCell = 2125551304 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
-            "CO": "B3 (Zeke 12/16): the BCBA create body carries phone_number '303-555-1104 ext 7' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 3035551104; after settle the workflow has copied it to the Contact, so employee_phone reads back 3035551104 and CentralReach PhoneCell = 3035551104 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
-            "NJ": "B3 (Zeke 12/16): the BCBA create body carries phone_number '(973) 555-0604' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 9735550604; after settle the workflow has copied it to the Contact, so employee_phone reads back 9735550604 and CentralReach PhoneCell = 9735550604 (the address parts stay unsent; NJ-B B7-C still proves address on create)"
+            "NY": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+12125551304' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 2125551304; after settle the workflow has copied it to the Contact, so employee_phone reads back 2125551304 and CentralReach PhoneCell = 2125551304 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
+            "CO": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+13035551104 ext 7' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 3035551104; after settle the workflow has copied it to the Contact, so employee_phone reads back 3035551104 and CentralReach PhoneCell = 3035551104 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
+            "NJ": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+19735550604' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 9735550604; after settle the workflow has copied it to the Contact, so employee_phone reads back 9735550604 and CentralReach PhoneCell = 9735550604 (the address parts stay unsent; NJ-B B7-C still proves address on create)"
           },
           "round2": {
             "NY": "MAN-B7 leg 1: '+1 212.555.1304' -> 2125551304; leg 3 (X07b-2): '(212) 555-0144' -> 2125550144",
@@ -1368,7 +1368,7 @@
             "CR-400"
           ],
           "requirement": "Required fields on create: blank or unreadable date_of_birth, blank first or last name, no usable primary email -> error before the create; CentralReach refusing a create -> error.",
-          "howTested": "Hand-made brand-new BCBAs at E3.3 (DOB-B, DOB-U-B, X03-1a/b, R3-5, EM-BAD-B), each archived after its check; CR-400-B.",
+          "howTested": "Hand-made brand-new BCBAs at E3.3 (DOB-B, DOB-U-B, R3-5, EM-BAD-B), each archived after its check; CR-400-B. The blank-name and blank-email creates (X03-1a, X03-1b, NJ-5, Q8-4b) are NOT RUN: Required in HubSpot; CentralReach never receives a blank (Zeke 12/16). Those halves (blank first or last name, no primary email) are unit-only.",
           "expected": "HS error naming the property ('Missing required field: ...' / 'Unreadable date: date_of_birth' / 'Unreadable value: email'); no POST; no CentralReach employee; no value in any log line.",
           "round": "1"
         },
@@ -1834,6 +1834,18 @@
         "what": "Question 2 (switch the create flows off send_to_credentialing) marked COMPLETE per Zeke; no check added",
         "why/source": "Zeke 12/15 Message 7; matrix CUT-CREATEFLOW",
         "by": "12/15 alignment"
+      },
+      {
+        "rowId": "BK-07",
+        "what": "X03-1a, X03-1b, NJ-5 and Q8-4b removed (each created a BCBA with a required name or email blank); recorded NOT RUN; the B1 / T1 create-then-clear plan is withdrawn.",
+        "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+        "by": "12/16 required fields"
+      },
+      {
+        "rowId": "BF-06",
+        "what": "NAME-B (NJ-W BCBA first_name blank, E11.1) and its restore removed; recorded NOT RUN; blank half unit-only.",
+        "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
+        "by": "12/16 required fields"
       }
     ],
     "confirmedRows": 30

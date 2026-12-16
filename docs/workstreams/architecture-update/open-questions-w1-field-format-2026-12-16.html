@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>W1 field format questions</title>
+<meta name="claude:search" content="A short decision sheet of the open questions blocking the next steps of a sandbox test run, grouped by entity. Each question has a recommended option and radio choices; a Copy button turns the picks into a reply. A sky-blue report band over question cards.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0b1726);--ink:light-dark(#10223a,#e8eef5);--sky:#4fb3e8;--acc:#ff7a1a;--line:light-dark(#d9e3ec,#22344a);--card:light-dark(#f6f9fc,#102033);--mut:light-dark(#4a5d73,#9fb2c6)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(5vw,16px)}
+header{background:var(--sky);color:#10223a}
+h1{font:700 clamp(32px,5vw,48px)/1.05 Outfit,Inter,sans-serif;margin:0 0 12px;max-width:22ch}
+header p{max-width:68ch;margin:0 0 8px}
+main{max-width:1240px;margin:0 auto}
+h2{font:700 26px/1.1 Outfit,sans-serif;margin:32px 0 12px}
+section.q{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin:0 0 14px}
+.q h3{font:600 18px/1.3 Inter,sans-serif;margin:0 0 6px}
+.id{color:var(--acc);font-weight:700;margin-right:6px}
+.why{color:var(--mut);font-size:15px;margin:0 0 10px;max-width:75ch}
+label{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:8px;margin:6px 0;cursor:pointer;min-height:44px;background:var(--bg)}
+label:has(input:checked){border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
+input[type=radio]{width:18px;height:18px;margin-top:3px;accent-color:var(--acc);flex:none}
+textarea{width:100%;font:16px/1.4 Inter,sans-serif;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);min-height:44px}
+.rec{font-weight:600}
+.rec::after{content:" — recommended";color:var(--acc);font-weight:600}
+.out{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:12px max(5vw,16px);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+button{font:600 16px Inter,sans-serif;background:var(--acc);color:#10223a;border:0;border-radius:8px;padding:0 20px;min-height:44px;cursor:pointer}
+button:focus-visible,label:focus-within{outline:2px solid var(--acc);outline-offset:2px}
+#msg{color:var(--mut);font-size:14px}
+</style>
+</head>
+<body>
+<header class="band">
+<h1>Two answers before W2 and the H0 resume</h1>
+<p>The run is paused after W1 and W1b (both done). These are the only open questions. Pick an option on each, then tap Copy and paste the result into the chat. Answered questions are removed from this page.</p>
+</header>
+
+<main class="band">
+<h2>BCBA</h2>
+<div id="bcba"></div>
+</main>
+
+<div class="out"><button id="copy" type="button">Copy my answers</button><span id="msg">Nothing picked yet.</span></div>
+
+<script>
+{
+const Q={
+bcba:[
+{id:"B3",t:"Malformed UCA email legs: a HubSpot validation rule blocks them",p:"Sandbox BCBA ucaba_email_address has an EMAIL validation rule, so HubSpot refuses the planned value 'azure-test-not-an-email' (HTTP 400). Affects the PH-CO-B create (INA-B1m), E4-PH leg 4 (INA-B3c, PH-NY-B) and E11-FORCED-LV18-MAL (BCBA-102, NY-W BCBA). The H0 resume leaves PH-CO-B out until you decide. If production has the same rule, a malformed UCA email can never reach the integration.",o:["Mark these rows UNIT-ONLY","Lift the EMAIL rule on ucaba_email_address in the sandbox for the run","Create PH-CO-B with a valid UCA email (changes what INA-B1m proves)"],r:0},
+{id:"B4",t:"LV-38 History Log: verdict changed to NOT PROVEN",p:"The payor workflow and the scripts write through the same HubSpot app, so a History Log change from that app can't be attributed. The check now says NOT PROVEN (check App Insights) instead of FAIL.",o:["OK, NOT PROVEN","Keep it as FAIL"],r:0}
+]};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+for(const k in Q){document.getElementById(k).innerHTML=Q[k].map(q=>`<section class="q"><h3><span class="id">${q.id}</span>${esc(q.t)}</h3><p class="why">${esc(q.p)}</p>${q.o.map((o,i)=>`<label><input type="radio" name="${q.id}" id="${q.id}-${i}" value="${esc(o)}"><span class="${i===q.r?"rec":""}">${esc(o)}</span></label>`).join("")}<textarea id="${q.id}-note" rows="1" placeholder="Note (optional)"></textarea></section>`).join("")}
+const all=Object.values(Q).flat();
+const text=()=>all.map(q=>{const c=document.querySelector(`input[name="${q.id}"]:checked`),n=document.getElementById(q.id+"-note").value.trim();return c||n?`${q.id}: ${c?c.value:"(no pick)"}${n?" — "+n:""}`:null}).filter(Boolean).join("\n");
+const msg=document.getElementById("msg");
+const upd=()=>{const n=all.filter(q=>document.querySelector(`input[name="${q.id}"]:checked`)).length;msg.textContent=`${n} of ${all.length} picked.`};
+document.addEventListener("input",upd);document.addEventListener("change",upd);
+document.getElementById("copy").addEventListener("click",async()=>{const t=text();if(!t){msg.textContent="Pick at least one answer first.";return}try{await navigator.clipboard.writeText(t);msg.textContent="Copied. Paste it into the chat."}catch(e){msg.textContent="Copy was blocked. Your answers: "+t}});
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
