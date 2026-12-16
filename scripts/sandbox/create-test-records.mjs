@@ -35,7 +35,7 @@
 // Modes (repo root; NODE_USE_ENV_PROXY=1 when the sandbox needs the proxy). A HOLD line names the one GATE
 // entry of e2e-plan.mjs to fill (e2e-plan.mjs GATE_READS says what to read); any HOLD refuses --write.
 //   --e2e-preflight [--workflows-only] [--cutover-date YYYY-MM-DD]   READ-ONLY gate checks + census
-//   --e2e-sets [--only NYW|COW|NJW|NJB[,...]] [--write] [--offline]    the four sets (spec 3.2); NY-W smoke: --only NYW
+//   --e2e-sets [--only NYW|COW|NJW|NJB[,...]] [--write] [--offline]    the four sets (spec 3.2); 12/16 no smoke: name any sets
 //       [--decoys]: also the decoy PATCHes (off by default; spec Revision 3 does not list them)
 //   --e2e-readback [--only <SETS>]                                     READ-ONLY re-run of the 60 s read-back (emails, workflow-made Contacts, owners)
 //   --e2e-contact-dob [--only <SET|HM key>[,...]] [--write] [--offline] the BT/RBT date of birth on its workflow-made Contact, then read back
@@ -404,6 +404,8 @@ async function changeLabels(kind, caseId, toType, toId, labels) {
   return { before: now, after: want };
 }
 
+// The record's create time from a search result (createdAt, else the createdate properties).
+const createdAtOf = (r) => r?.createdAt ?? r?.properties?.hs_createdate ?? r?.properties?.createdate;
 async function searchEq(typeId, propertyName, value, properties = [propertyName]) {
   if (!value) return [];
   const res = await hs("POST", `/crm/v3/objects/${typeId}/search`, { filterGroups: [{ filters: [{ propertyName, operator: "EQ", value }] }], properties, limit: 10 });
@@ -616,8 +618,8 @@ async function e2eSets({ offline, only, decoys = false }) {
     ? `\nDecoys ON (--decoys; not in spec Revision 3): after each set's creates, one PATCH per property, value from its definition: ` +
       `${Object.entries(DECOY_RECORDS).map(([record, object]) => `${record} [${DECOYS[object].join(", ")}]`).join("; ")}.`
     : "\nDecoys off: no decoy PATCH is written (opt in with --decoys; E2.1 passes it: ledger F-33 / R55 / R83 / BC-R19).");
-  // Final-pass review (should-fix 3): NY-W alone first, judged, then the other sets (Yes in the create body sends at once).
-  const orderProblem = P.setRunOrderProblem(only, { nywPassed: P.e3NywPassed(readJson(P.E2E_CHECKS_FILE)) });
+  // 12/16 (no smoke): the sets are named with --only; no NY-W-first gate.
+  const orderProblem = P.setRunOrderProblem(only);
   if (offline) {
     if (orderProblem) console.log(`NOTE a live run of this selection is refused: ${orderProblem}`);
     return summary("e2e-sets", "offline");
@@ -636,6 +638,7 @@ async function e2eSets({ offline, only, decoys = false }) {
   }
   // Fresh records only: no saved set file and no existing record with a planned name or email.
   let hits = 0;
+  let ignored = 0;
   for (const [id, { v }] of Object.entries(plans)) {
     const file = readJson(`round-${P.setById(id).round}.json`);
     if (file) { hits += 1; line("FAIL", `STOP: round-${P.setById(id).round}.json already exists (${file.set ?? "legacy"} ${file.createdAt ?? ""})`); }
@@ -650,11 +653,17 @@ async function e2eSets({ offline, only, decoys = false }) {
       [TYPES.contact, v.guardianKey, v.guardianContact[v.guardianKey], "Guardian Contact"]
     ];
     for (const [typeId, prop, value, label] of checks) {
-      for (const r of await searchEq(typeId, prop, value)) { hits += 1; line("FAIL", `STOP: ${id} ${label} already exists as ${r.id} (fresh records only)`); }
+      for (const r of await searchEq(typeId, prop, value)) {
+        // Zeke 12/16: a record made before P.RUN_CUTOFF is outside this run (ignored, counted). An email match still
+        // STOPs: the workflow would resolve the email to that old Contact (the run's emails carry P.RUN_TAG).
+        if (prop !== "email" && P.beforeRunCutoff(createdAtOf(r))) { ignored += 1; continue; }
+        hits += 1; line("FAIL", `STOP: ${id} ${label} already exists as ${r.id} (fresh records only)`);
+      }
     }
   }
+  if (ignored) console.log(`Fresh-record check: ${ignored} same-name record(s) made before the run cutoff ${P.RUN_CUTOFF} ignored (Zeke 12/16: not part of this run).`);
   if (hits) {
-    console.log("A set already created today (for example NYW by the smoke) is left out with --only: --e2e-sets --only COW,NJW,NJB --decoys --write.");
+    console.log("A set already created today is left out with --only (for example --e2e-sets --only COW,NJW,NJB --decoys --write).");
     return summary("e2e-sets", "-");
   }
   // 12/04: every set Case is created in its planned stage (SETS[].stage), which must be in the default pipeline.
@@ -903,13 +912,8 @@ async function e2eHandmade({ offline, only }) {
       "the others before their push). Nothing is written.");
     return summary("e2e-handmade", "-");
   }
-  // Last-fix review (a): a hand-made record with Send to Onboarding = true in its create body goes to CentralReach at
-  // once: none before E3-NYW is recorded PASS today.
-  const yesAtCreate = keys.filter((k) => P.HANDMADE[k].entryAtCreate);
-  if (yesAtCreate.length && !P.e3NywPassed(readJson(P.E2E_CHECKS_FILE))) {
-    line("FAIL", `STOP (run order): ${yesAtCreate.join(", ")} carry Send to Onboarding = true at create; E3-NYW is not recorded PASS today. ${P.SET_RUN_ORDER_TEXT} Nothing is written.`);
-    return summary("e2e-handmade", "-");
-  }
+  // 12/16 (Zeke: "No smoke test from here on out"): a hand-made record with Send to Onboarding = true at create no longer
+  // waits for E3-NYW.
   if (run.fail) return summary("e2e-handmade", "-");
   await confirmSandbox();
   const objects = [...new Set(plans.map((p) => p.h.object))];
@@ -1685,7 +1689,7 @@ export const azCommand = (file, since) =>
   `az monitor app-insights query --app ${APP_INSIGHTS_APP} --offset ${since} --analytics-query @${file} -o json --query "tables[0].rows"`;
 const WORKFLOW_KIND = { dailyCounter: [P.DAILY_COUNTER_REFRESH] };
 
-// Last-fix review (a): each check's HubSpot result is recorded (local file) so the run-order guard can see E3-NYW.
+// Last-fix review (a): each check's HubSpot result is recorded (local file; 12/16: no run-order guard reads it).
 export function recordCheckResult(checks, checkId, part, pass, at = new Date().toISOString()) {
   return { ...(checks ?? {}), [checkId]: { ...(checks?.[checkId] ?? {}), [part]: { pass, at } } };
 }
@@ -1705,7 +1709,7 @@ async function e2eStatus(checkId) {
     const names = [entryProp, RECORD_GATE, ...GATE_BOXES, crId, P.LINK_PROPERTY[t.object], "last_sync_status", "last_sync_error", "last_sync_at", "test_record", "first_name", "dealname", "staffing_status", "case_status", "active_cases_count", P.EMPLOYEE_BACKUP_CLOCK_PROPERTY,
       ...(t.object === "deal" ? ["referral_source", "referral_other"] : [])]; // F-31: C36 on a blank Guardian referral
     // FIX PASS (M2 / M5, SHOULD-FIX 7): `inactive` and hs_lastmodifieddate are read too; a historyRecord check adds its properties.
-    names.push("inactive", "hs_lastmodifieddate");
+    names.push("inactive", "hs_lastmodifieddate", ...(t.object === "bcba" ? [P.BCBA_CREATE_PHONE, "employee_phone"] : []));
     const forTarget = (h) => !Array.isArray(h.only) || h.only.includes(t.handmade) || h.only.includes(t.record);
     const extraHistory = check.hubspot.filter((h) => h.kind === "historyRecord" && forTarget(h)).flatMap((h) => h.properties);
     // REBIND SHOULD-FIX 7: an employee's `inactive` history is always read and printed (which flow set or cleared it).
@@ -1720,6 +1724,9 @@ async function e2eStatus(checkId) {
       `last_sync_status ${p.last_sync_status || "blank"}; last_sync_error code ${code || "-"}; last_sync_at ${p.last_sync_at || "-"}`);
     const history = rec?.propertiesWithHistory ?? {};
     if (t.object !== "deal") console.log(`  inactive ${p.inactive ? JSON.stringify(p.inactive) : "blank"}`);
+    // B3 (Zeke 12/16): the create's phone_number and the employee_phone the workflow-made Contact mirrors back (read only;
+    // the reader compares them for BF-17; CentralReach PhoneCell is judged by B7).
+    if (t.object === "bcba") console.log(`  B3 phone_number ${P.phoneDigits(p[P.BCBA_CREATE_PHONE]) || "blank"}; employee_phone ${P.phoneDigits(p.employee_phone) || "blank"}`);
     for (const name of historyNames) {
       for (const h of history[name] ?? []) console.log(`  history ${name}: ${/email/i.test(name) ? "<test value>" : JSON.stringify(h.value ?? "")} at ${h.timestamp} source ${h.sourceType ?? "-"} ${h.sourceId ?? ""}`);
     }
@@ -2030,18 +2037,23 @@ async function census() {
     { label: "BT/RBT", type: TYPES.bt, crId: "employee_id", entry: P.ENTRY.bt, yes: P.entryYesOf("bt"), name: "last_name" }
   ];
   let notPlanned = 0;
-  console.log("\nCensus, read-only. Record IDs only.\n\n(1) Gate boxes held:");
+  // Zeke 12/16: records made before P.RUN_CUTOFF are outside this run: counted per section as "ignored (before cutoff)".
+  const ignoredBefore = (hits) => {
+    const kept = hits.filter((r) => !P.beforeRunCutoff(createdAtOf(r)));
+    return { kept, note: hits.length - kept.length ? `; ignored (before cutoff): ${hits.length - kept.length}` : "" };
+  };
+  console.log(`\nCensus, read-only. Record IDs only. Run cutoff ${P.RUN_CUTOFF}: older records are ignored (counted only).\n\n(1) Gate boxes held:`);
   for (const o of OBJECTS) {
-    const hits = await searchAll(o.type, GATE_BOXES.map((b) => ({ filters: [{ propertyName: b, operator: "EQ", value: "true" }] })), [...GATE_BOXES, o.crId]);
+    const { kept: hits, note } = ignoredBefore(await searchAll(o.type, GATE_BOXES.map((b) => ({ filters: [{ propertyName: b, operator: "EQ", value: "true" }] })), [...GATE_BOXES, o.crId]));
     notPlanned += hits.filter((r) => !planned.has(String(r.id))).length;
-    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}`);
+    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}${note}`);
   }
   console.log("\n(2) Unlinked, sandbox_test_field = true, the create trigger is set (Case enter_in_central_reach contains Yes; BCBA / BT/RBT send_to_onboarding = true, 12/11):");
   for (const o of OBJECTS) {
-    const hits = (await searchAll(o.type, [{ filters: [{ propertyName: o.entry, operator: "HAS_PROPERTY" }, { propertyName: RECORD_GATE, operator: "EQ", value: "true" },
-      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }] }], [o.entry])).filter((r) => entryValueIsSet(r.properties?.[o.entry], o.yes));
+    const { kept: hits, note } = ignoredBefore((await searchAll(o.type, [{ filters: [{ propertyName: o.entry, operator: "HAS_PROPERTY" }, { propertyName: RECORD_GATE, operator: "EQ", value: "true" },
+      { propertyName: o.crId, operator: "NOT_HAS_PROPERTY" }] }], [o.entry])).filter((r) => entryValueIsSet(r.properties?.[o.entry], o.yes)));
     notPlanned += hits.length;
-    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}`);
+    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => tag(r.id)).join("; ")}` : ""}${note}`);
   }
   console.log("\n(3) Sandbox holders of the Workday values used by the update steps:");
   for (const o of OBJECTS.slice(1)) {
@@ -2051,10 +2063,10 @@ async function census() {
   console.log(`\n(4) Records holding an E2E round name (Azure Test R${P.E2E_ROUNDS.join(", R")}):`);
   for (const o of OBJECTS) {
     for (const round of P.E2E_ROUNDS) {
-      const hits = (await searchAll(o.type, [{ filters: [{ propertyName: o.name, operator: "CONTAINS_TOKEN", value: `R${round}` }] }], [o.name]))
-        .filter((r) => String(r.properties?.[o.name] ?? "").includes(`Azure Test R${round}`));
+      const { kept: hits, note } = ignoredBefore((await searchAll(o.type, [{ filters: [{ propertyName: o.name, operator: "CONTAINS_TOKEN", value: `R${round}` }] }], [o.name]))
+        .filter((r) => String(r.properties?.[o.name] ?? "").includes(`Azure Test R${round}`)));
       notPlanned += hits.filter((r) => !planned.has(String(r.id))).length;
-      if (hits.length) console.log(`  ${o.label} R${round}: ${hits.map((r) => tag(r.id)).join("; ")}`);
+      if (hits.length || note) console.log(`  ${o.label} R${round}: ${hits.length ? hits.map((r) => tag(r.id)).join("; ") : "0"}${note}`);
     }
   }
   // SF4 (second plan check): an older record with the record gate AND a gate box ticked would be synced by
@@ -2062,10 +2074,10 @@ async function census() {
   console.log("\n(5) Records outside this run with sandbox_test_field = true and a gate box true (must be none before E5.1, poller on):");
   let gated = 0;
   for (const o of OBJECTS) {
-    const hits = (await searchAll(o.type, GATE_BOXES.map((b) => ({ filters: [{ propertyName: RECORD_GATE, operator: "EQ", value: "true" }, { propertyName: b, operator: "EQ", value: "true" }] })), [RECORD_GATE]))
-      .filter((r) => !planned.has(String(r.id)));
+    const { kept: hits, note } = ignoredBefore((await searchAll(o.type, GATE_BOXES.map((b) => ({ filters: [{ propertyName: RECORD_GATE, operator: "EQ", value: "true" }, { propertyName: b, operator: "EQ", value: "true" }] })), [RECORD_GATE]))
+      .filter((r) => !planned.has(String(r.id))));
     gated += hits.length;
-    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => r.id).join("; ")}` : ""}`);
+    console.log(`  ${o.label}: ${hits.length}${hits.length ? ` -> ${hits.map((r) => r.id).join("; ")}` : ""}${note}`);
   }
   line(gated ? "FAIL" : "PASS", `SF4 ${gated ? `${gated} older record(s) hold sandbox_test_field and a gate box: STOP before E5.1 (poller on) until Zeke unticks them` : "no older record holds sandbox_test_field and a gate box"}`);
   line(notPlanned ? "FAIL" : "PASS", `SU-11 census: ${notPlanned ? `${notPlanned} unplanned entr${notPlanned === 1 ? "y" : "ies"}: STOP (stop rule 2) and tell Zeke` : "nothing unplanned in (1), (2), (4)"}`);

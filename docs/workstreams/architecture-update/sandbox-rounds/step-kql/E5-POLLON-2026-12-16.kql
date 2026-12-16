@@ -1,0 +1,20 @@
+// E5.1 poller on, 2026-12-16 (build 8f44fc0). Poller-on set at about 17:55:30Z (read back 17:55:37Z);
+// schedule "0 */5 * * * *", so the first poll is expected at 18:00:00Z (the host restarts on a setting
+// change, so allow up to a minute or two). Read-only. From the repo root, one plain az command:
+//   az monitor app-insights query --app df1c0c8f-12fe-41b7-a022-e3e5f1989f2e --offset 2h --analytics-query @/Users/zeke/Desktop/projects/client_projects/Optidge/azure_central_reach/docs/workstreams/architecture-update/sandbox-rounds/step-kql/E5-POLLON-2026-12-16.kql -o json --query "tables[0].rows"
+//
+// Rows returned (all time-ordered, one list):
+//  1. "Intake poller finished." (the first poll line, SU-2); "Intake poller failed." if the run broke.
+//  2. The one warning "SYNC_CREATE_GATE_PROPERTY is set but ignored ..." (expected once per process:
+//     the setting is still on the app and the code ignores it; not an error).
+//  3. Host / function-start rows of the intakePoller function after poller-on.
+// Each safeLog call is one trace row per line, so the header line is matched by text.
+let pollOn = datetime(2026-12-16T17:55:00Z);
+traces
+| where timestamp >= pollOn
+| where message has "Intake poller"
+    or message has "SYNC_CREATE_GATE_PROPERTY is set but ignored"
+    or message has "INTAKE_POLLER_SCHEDULE is not a six-field"
+    or (operation_Name == "intakePoller" and message has_any ("Executing", "Executed"))
+| project timestamp, severityLevel, operation_Name, message
+| order by timestamp asc

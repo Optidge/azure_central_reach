@@ -608,6 +608,8 @@ async function e2eCheck(checkId) {
   const failsBefore = counts.FAIL;
   await openSession();
   const unmappedFor = (r) => (check.unmapped && (check.unmappedRecords ?? check.records).some((u) => u.set === r.set && u.record === r.record) ? check.unmapped : null);
+  // G0-18 false (12/16): the rows whose leg HubSpot cannot hold are recorded NOT RUN, with the reason.
+  for (const n of check.notRun ?? []) report("NOT RUN", n.row, n.text);
   for (const r of check.records) {
     if (r.set) {
       const set = P.setById(r.set);
@@ -696,8 +698,8 @@ async function e2eCheck(checkId) {
       }
     }
   }
-  // Last-fix review (a): the CentralReach result of this check, recorded locally next to the HubSpot one (the run-order
-  // guard needs E3-NYW PASS from both). A local file only; no CentralReach write.
+  // Last-fix review (a): the CentralReach result of this check, recorded locally next to the HubSpot one (12/16: no
+  // run-order guard reads it any more). A local file only; no CentralReach write.
   recordCheck(checkId, counts.FAIL === failsBefore);
 }
 

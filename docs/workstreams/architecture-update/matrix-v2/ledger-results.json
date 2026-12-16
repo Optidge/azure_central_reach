@@ -1,1 +1,13 @@
-{"records":{},"results":{}}
+{
+  "records": {},
+  "results": {
+    "bt|2|NJ-W-1|TF-05": {
+      "verdict": "NOT RUN",
+      "note": "Next-morning tail dropped by Zeke 2026-12-16"
+    },
+    "case|2|checks|CK-19": {
+      "verdict": "NOT RUN",
+      "note": "Next-morning tail dropped by Zeke 2026-12-16"
+    }
+  }
+}

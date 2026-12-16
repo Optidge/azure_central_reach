@@ -1307,7 +1307,7 @@
             "R56"
           ],
           "requirement": "Old entered_in_centralreach values Yes - Generic and No- Made Inactive do not stop updates and never deactivate",
-          "howTested": "NY-W BT/RBT 1: entered_in_centralreach set to Yes - Generic with a home_apt edit, then No- Made Inactive with home_apt and location Colorado;New Jersey, then cleared and location restored (E7.1 c). The plan's value is what runs; run sheet R7-T9 still says 'Colorado;New York' for this leg (run sheet wording to fix, outside this file).",
+          "howTested": "NY-W BT/RBT 1: entered_in_centralreach set to Yes - Generic with a home_apt edit, then No- Made Inactive with home_apt and location Colorado;New Jersey, then cleared and location restored (E7.1 c). States tested: New York, Colorado and New Jersey only (T2, Zeke 12/15).",
           "expected": "Each update lands. NY-W BT/RBT 1 is an RBT in Colorado since U1, so with Colorado;New Jersey it holds CO Employee 1107687 + NJ Employee 1107686 and RBT CO 1107692 + RBT NJ 1132651 (plus 1052618, 1052643, 1131825); after the restore NJ Employee and RBT NJ are removed. isActive is not changed by these edits.",
           "round": "2",
           "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row: 'Linked records keep sending mapped changes, including in Yes - Generic and No- Made Inactive'"
@@ -1725,7 +1725,7 @@
       },
       {
         "rowId": "TK-10",
-        "what": "Expected label set spelled out with IDs. Plan value 'Colorado;New Jersey' confirmed; the run sheet (R7-T9) names 'Colorado;New York' for the same leg: mismatch noted.",
+        "what": "Expected label set spelled out with IDs. Plan value 'Colorado;New Jersey' confirmed (T2, 12/16: the fresh one-day run plan uses it; the old run sheet is history).",
         "source": "scripts/sandbox/e2e-plan.mjs push E7-RULES-c (BR12); E2E-RUN-SHEET-2026-11-25.md R7-T9"
       },
       {

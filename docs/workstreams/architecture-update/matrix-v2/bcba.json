@@ -535,9 +535,9 @@
           "rule": "Sent as the 10 digits whatever the input form (extensions and +1 / 001 dropped). An unconvertible value is skipped with a note.",
           "source": "BCBA tab · Mailing Address and Phone (read 12/02): 'employee_phone is sent as 10 digits'",
           "round1": {
-            "NY": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
-            "CO": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)",
-            "NJ": "Not sent: the record is made first and the HubSpot workflow makes its Contact with no address, so the create carries none; the script skips B7 (CONTACT_SYNCED_SKIP). Address on create is proven only on the NJ-B BCBA (row B7-C, E5.3 a)"
+            "NY": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+1 212.555.1304' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 2125551304; after settle the workflow has copied it to the Contact, so employee_phone reads back 2125551304 and CentralReach PhoneCell = 2125551304 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
+            "CO": "B3 (Zeke 12/16): the BCBA create body carries phone_number '303-555-1104 ext 7' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 3035551104; after settle the workflow has copied it to the Contact, so employee_phone reads back 3035551104 and CentralReach PhoneCell = 3035551104 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
+            "NJ": "B3 (Zeke 12/16): the BCBA create body carries phone_number '(973) 555-0604' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 9735550604; after settle the workflow has copied it to the Contact, so employee_phone reads back 9735550604 and CentralReach PhoneCell = 9735550604 (the address parts stay unsent; NJ-B B7-C still proves address on create)"
           },
           "round2": {
             "NY": "MAN-B7 leg 1: '+1 212.555.1304' -> 2125551304; leg 3 (X07b-2): '(212) 555-0144' -> 2125550144",
@@ -1673,7 +1673,7 @@
       {
         "rowId": "BF-17",
         "what": "HubSpot column changed from Contact / phone to the BCBA mirror property employee_phone that the integration reads; the Contact property is named in the label as the place the value is typed.",
-        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): employee_phone is read-only, calculated."
+        "why/source": "BCBA tab, Mailing Address and Phone ('address, apartment__home, city_home, state_home, postal_code_home, employee_phone'); src/mappings/employees/employeeProperties.mjs BCBA list; sandbox property read (HubSpot sandbox 52311591, GET only, 2026-12-15): employee_phone is read-only, calculated. 2026-12-16 (Zeke; sandbox read of BCBA 2-72890322): Round 1 writes the writable phone_number ('Phone number') at create; employee_phone stays the read-back after the workflow copies it to the Contact."
       },
       {
         "rowId": "BF-06",

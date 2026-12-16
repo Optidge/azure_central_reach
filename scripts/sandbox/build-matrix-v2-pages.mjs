@@ -28,6 +28,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createValues, RUN_CUTOFF, RUN_TAG, RECORD_GATE, BCBA_CREATE_PHONE } from "./e2e-plan.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
@@ -115,8 +116,36 @@ export function loadInputs({ matrixDir = MATRIX_DIR, roundsDir = ROUNDS_DIR } = 
 const isChecks = (table) => table.kind === "checks";
 const checkInRound = (row, round) => String(row.round) === round || String(row.round) === "both";
 
+// Test values per entity, generated from e2e-plan.mjs createValues() so the table is what the scripts write.
+// Convention: SANDBOX-TEST-PLAN.md "Record convention"; Drive guide [G20] "11/20 - Sandbox test record requirements".
+const TEST_SETS = [["NY-W", "NYW"], ["CO-W", "COW"], ["NJ-W", "NJW"], ["NJ-B", "NJB"]];
+const blank = (v) => (v === undefined || v === null || v === "" ? "(blank by design)" : String(v));
+export function buildTestValues() {
+  const sets = TEST_SETS.map(([key, id]) => ({ key, v: createValues(id) }));
+  const round = (v) => String(v.round);
+  const cols = ["State record", "Round", "First name", "Last name", "Email(s)", "Phone", "Display name"];
+  const g = ({ key, v }) => [key, round(v), v.guardianContact.firstname, v.guardianContact.lastname, blank(v.guardianContact.email), blank(v.guardianContact.phone), `Case: ${v.deal.dealname}`];
+  const b = ({ key, v }) => [key, round(v), v.bcba.first_name, v.bcba.last_name,
+    [v.bcba.email, v.bcba.personal_email].join("; "), `${v.bcba.phone_number} (${BCBA_CREATE_PHONE})`, v.bcba.bcba_name];
+  const t = (n) => ({ key, v }) => [`${key} BT/RBT ${n}`, round(v), v[`bt${n}`].first_name, v[`bt${n}`].last_name, v[`bt${n}`].email, "none at create (Contact phone is set later)", v[`bt${n}`].bt_name];
+  const mk = (rows) => ({ columns: cols, rows });
+  return {
+    rules: [
+      `${RECORD_GATE} = true on every record.`,
+      "A state is set on every record.",
+      "No Workday ID at create.",
+      "Names end in \"R<N>\" (round number), never \"#N\".",
+      `B3: every BCBA create carries first name, last name and phone (${BCBA_CREATE_PHONE}; employee_phone is a read-only mirror).`,
+      `Run cutoff ${RUN_CUTOFF} and the _${RUN_TAG} email tag on every email: records made before the cutoff are ignored.`,
+    ],
+    source: "Values generated from scripts/sandbox/e2e-plan.mjs createValues(). Convention: SANDBOX-TEST-PLAN.md \"Record convention\"; Drive guide [G20] 11/20 Sandbox test record requirements.",
+    case: mk(sets.map(g)), bcba: mk(sets.map(b)), bt: mk(sets.flatMap((x) => [t(1)(x), t(2)(x)])),
+  };
+}
+
 export function buildMatrixModel({ entities }) {
   return {
+    testValues: buildTestValues(),
     entities: entities.map(({ key, name, data }) => ({
       key, name, builtAt: data.builtAt ?? "", review: data.review ? { reviewer: data.review.reviewer, reviewedAt: data.review.reviewedAt } : null,
       sources: data.sources ?? {},
@@ -311,7 +340,8 @@ function table(t){var head=t.kind==='checks'?['Requirement','How tested','Expect
  return '<h3 id="'+esc(t.id)+'">'+esc(t.title)+' <span class="small">('+t.rows.length+' rows)</span></h3><div class="scroll"><table class="stack"><thead><tr>'+head.map(function(h){return '<th>'+h+'</th>'}).join('')+'</tr></thead><tbody>'+t.rows.map(t.kind==='checks'?checkRow:fieldRow).join('')+'</tbody></table></div>'}
 function notMapped(e){return '<details><summary>Not mapped ('+e.notMapped.length+')</summary><div class="scroll"><table class="stack"><thead><tr><th>Item</th><th>Why</th><th>Source</th></tr></thead><tbody>'+e.notMapped.map(function(n){return '<tr><td>'+esc(n.item)+'</td><td>'+esc(n.why)+'</td><td class="src">'+esc(n.source)+'</td></tr>'}).join('')+'</tbody></table></div></details>'}
 function sources(e){return '<details><summary>Sources for '+esc(e.name)+'</summary><ul class="rules">'+Object.keys(e.sources).map(function(k){return '<li><b>'+esc(k)+'</b>: <span class="small">'+esc(flat(e.sources[k]))+'</span></li>'}).join('')+'</ul></details>'}
-function section(e){return '<section class="ent band" id="'+esc(e.key)+'"><div class="in"><h2>'+esc(e.name)+'</h2><p class="small">Built '+esc(e.builtAt)+(e.review?'; reviewed '+esc(e.review.reviewedAt):'')+'</p>'+sources(e)+e.tables.map(table).join('')+notMapped(e)+'</div></section>'}
+function testValues(e){var t=D.testValues&&D.testValues[e.key];if(!t)return '';return '<h3 id="'+esc(e.key)+'-test-values">Test values <span class="small">('+t.rows.length+' records)</span></h3>'+(e.key==='case'?'<ul class="rules">'+D.testValues.rules.map(function(r){return '<li>'+esc(r)+'</li>'}).join('')+'</ul><p class="small">'+esc(D.testValues.source)+'</p>':'<p class="small">Same rules as the Case table.</p>')+'<div class="scroll"><table class="stack"><thead><tr>'+t.columns.map(function(h){return '<th>'+esc(h)+'</th>'}).join('')+'</tr></thead><tbody>'+t.rows.map(function(r){return '<tr>'+r.map(function(c){return '<td>'+esc(c)+'</td>'}).join('')+'</tr>'}).join('')+'</tbody></table></div>'}
+function section(e){return '<section class="ent band" id="'+esc(e.key)+'"><div class="in"><h2>'+esc(e.name)+'</h2><p class="small">Built '+esc(e.builtAt)+(e.review?'; reviewed '+esc(e.review.reviewedAt):'')+'</p>'+sources(e)+testValues(e)+e.tables.map(table).join('')+notMapped(e)+'</div></section>'}
 document.getElementById('nav').innerHTML=D.entities.map(function(e){return '<a href="#'+esc(e.key)+'">'+esc(e.name)+'</a>'}).join('');
 document.getElementById('figs').innerHTML=D.entities.map(function(e){return '<div class="bar"><b>'+esc(e.name)+'</b><span>'+e.tables.map(function(t){return esc(t.title)+' '+t.rows.length}).join(' · ')+'</span><span></span></div>'}).join('');
 document.getElementById('out').innerHTML=D.entities.map(section).join('');
