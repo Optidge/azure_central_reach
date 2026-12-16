@@ -73,11 +73,11 @@ The run has two rounds plus the behaviour checks, and every outcome goes into th
 
 ## Before the first write (in order)
 
-1. **Deploy go-ahead.** The create-gate code is **uncommitted and not deployed**. It lives on branch architecture-update, base d1568eb, in `src/`.
+1. **Deploy go-ahead.** The create-gate code is **committed (8f44fc0) but not deployed or pushed**. It lives on branch architecture-update, in `src/`. The matrix, ledger and run-rule work is commit 2d11c90. The tree was clean at handoff.
    - The run tests the new gate, so it needs a deploy first. Ask Zeke for the go-ahead.
    - Run step E0.0, the census, before the deploy. The last count was 0 for every entity, with 29 non-test Cases held back by the record gate alone, so the record-gate setting must stay.
    - Deploy as in memory `azure-cli-resources-and-sandbox`: `git archive` into a scratch folder, `npm ci --omit=dev`, zip, then `az functionapp deployment source config-zip`.
-   - The [12/15 - E2E run] chat (local_710a493f-2259-474c-b607-29a418c46ba5) owns `src/` and `README.md`, with one open line at README:89. Agree with it who commits and deploys, and do neither without Zeke's word.
+   - The [12/15 - E2E run] chat (local_710a493f-2259-474c-b607-29a418c46ba5) owns `src/` and `README.md`, with one open line at README:89. It is idle and knows its work is in 8f44fc0. Agree with it who deploys, and deploy nothing without Zeke's word.
 2. **One-day run plan.** Have a builder cut the run sheet down to the steps that create and update the records listed above, plus the steps that the live check rows name.
    - Order the steps so the 5-minute pauses overlap across records.
    - Estimate the run time.
