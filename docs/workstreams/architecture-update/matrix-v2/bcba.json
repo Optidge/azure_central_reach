@@ -325,7 +325,7 @@
             "NJ": "ucaba_email_address = email = the set's test work address -> PrimaryEmail = that address; created Active"
           },
           "round2": {
-            "NY": "U1 (E4.4): ucaba_email_address -> the set's '_u1' test address -> PrimaryEmail = U1 value (first live changed-email test, O-11); email left alone and never sent (B4-DIFF); E11.3 (BCBA-102, Q8-4b-U): a malformed ucaba_email_address is skipped, PrimaryEmail unchanged, then restored; E13.1 b (U2-3): ucaba_email_address blank + one Medicaid ID edit -> update sent, PrimaryEmail unchanged, email not sent; an email-only edit sends nothing; both put back",
+            "NY": "U1 (E4.4): ucaba_email_address -> the set's '_u1' test address -> PrimaryEmail = U1 value (first live changed-email test, O-11); email left alone and never sent (B4-DIFF); E11.3 (BCBA-102, Q8-4b-U): a malformed ucaba_email_address is skipped, PrimaryEmail unchanged, then restored: NOT RUN, UNIT-ONLY (Zeke 12/16 B3: sandbox EMAIL validation rule) (HubSpot refuses the malformed value at write; the skip is unit-only); E13.1 b (U2-3): ucaba_email_address blank + one Medicaid ID edit -> update sent, PrimaryEmail unchanged, email not sent; an email-only edit sends nothing; both put back",
             "CO": "U1 (E4.4): ucaba_email_address -> the set's '_u1' test address -> PrimaryEmail = U1 value (first live changed-email test, O-11); email left alone and never sent (B4-DIFF)",
             "NJ": "U1 (E4.4): ucaba_email_address -> the set's '_u1' test address -> PrimaryEmail = U1 value (first live changed-email test, O-11); email left alone and never sent (B4-DIFF)"
           },
@@ -535,9 +535,9 @@
           "rule": "Sent as the 10 digits whatever the input form (extensions and +1 / 001 dropped). An unconvertible value is skipped with a note.",
           "source": "BCBA tab · Mailing Address and Phone (read 12/02): 'employee_phone is sent as 10 digits'",
           "round1": {
-            "NY": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+12125551304' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 2125551304; after settle the workflow has copied it to the Contact, so employee_phone reads back 2125551304 and CentralReach PhoneCell = 2125551304 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
-            "CO": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+13035551104 ext 7' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 3035551104; after settle the workflow has copied it to the Contact, so employee_phone reads back 3035551104 and CentralReach PhoneCell = 3035551104 (the address parts stay unsent; NJ-B B7-C still proves address on create)",
-            "NJ": "B3 (Zeke 12/16): the BCBA create body carries phone_number '+19735550604' (writable; employee_phone is read-only and never written). At create the check reads phone_number = 9735550604; after settle the workflow has copied it to the Contact, so employee_phone reads back 9735550604 and CentralReach PhoneCell = 9735550604 (the address parts stay unsent; NJ-B B7-C still proves address on create)"
+            "NY": "B3 (Zeke 12/16): the create body carries phone_number '+12125551304'; the workflow copies it to the Contact and clears phone_number; HubSpot keeps the raw text, so employee_phone reads back '+12125551304'; CentralReach PhoneCell = 2125551304 (the integration sends the 10 digits, +1 and any extension dropped). PASS on the CR value.",
+            "CO": "B3 (Zeke 12/16): the create body carries phone_number '+13035551104 ext 7'; the workflow copies it to the Contact and clears phone_number; HubSpot keeps the raw text, so employee_phone reads back '+13035551104 ext 7'; CentralReach PhoneCell = 3035551104 (the integration sends the 10 digits, +1 and any extension dropped). PASS on the CR value.",
+            "NJ": "B3 (Zeke 12/16): the create body carries phone_number '+19735550604'; the workflow copies it to the Contact and clears phone_number; HubSpot keeps the raw text, so employee_phone reads back '+19735550604'; CentralReach PhoneCell = 9735550604 (the integration sends the 10 digits, +1 and any extension dropped). PASS on the CR value."
           },
           "round2": {
             "NY": "MAN-B7 leg 1: '+1 212.555.1304' -> 2125551304; leg 3 (X07b-2): '(212) 555-0144' -> 2125550144",
@@ -1301,7 +1301,7 @@
             "OFFLINE-16"
           ],
           "requirement": "UCA-email rule: no valid ucaba_email_address at create -> created from email, then set Inactive; a valid ucaba_email_address later sets Active and switches the email in one update; malformed never activates; once Active, email changes send nothing and a blank never deactivates.",
-          "howTested": "Brand-new placeholder BCBAs PH-NY-B (UCA blank), PH-CO-B (UCA malformed), PH-NJ-B (UCA blank); E3.3 / E5.3 a creates, then E4.9 legs 1-9 on PH-NY-B, E7.1 a on PH-NJ-B. Verdict by CentralReach GET isActive only. Unit only: a linked BCBA the integration did not create (OFFLINE-14); a failed activation PUT is sent again whole (OFFLINE-16). email is not a trigger of update flow 1929929369 (read 2026-12-15), so the email-only legs (INA-B4, INA-B5, INA-X1b) get no webhook: first source poller or 08:00 UTC sweep, recorded.",
+          "howTested": "Brand-new placeholder BCBAs PH-NY-B (UCA blank), PH-CO-B (UCA blank since B3; the INS-X1 set-up), PH-NJ-B (UCA blank); E3.3 / E5.3 a creates, then E4.9 legs 1-9 on PH-NY-B (leg 4 not written), E7.1 a on PH-NJ-B. Verdict by CentralReach GET isActive only. The malformed-UCA legs INA-B1m (create) and INA-B3c (E4.9 leg 4) are NOT RUN: UNIT-ONLY (Zeke 12/16 B3: sandbox EMAIL validation rule); HubSpot refuses the malformed value at write, so the malformed-UCA create and the malformed-never-activates halves are unit-only. Unit only: a linked BCBA the integration did not create (OFFLINE-14); a failed activation PUT is sent again whole (OFFLINE-16). email is not a trigger of update flow 1929929369 (read 2026-12-15), so the email-only legs (INA-B4, INA-B5, INA-X1b) get no webhook: first source poller or 08:00 UTC sweep, recorded.",
           "expected": "Create POST with the email value, then one PUT isActive false; GET isActive false. Activation: one PUT with isActive true and primaryEmail = the UCA trimmed and lower-cased; GET isActive true. bcba_informed_start_date never activates. Same-email-other-case -> no PUT.",
           "round": "both"
         },
@@ -1322,9 +1322,9 @@
             "BR12",
             "FLOW-B"
           ],
-          "requirement": "Inactive signal: when the BCBA's inactive property = Inactive (HubSpot workflow: every linked Case Paused, Disqualified, Discharged or Closed Lost; also the Make Inactive flow on BCBA stages), the integration sets the employee Inactive once and never re-activates. Paused and Hired BCBA stages keep syncing.",
-          "howTested": "SDI BCBAs from the Case set (E7.S), PH-NY-B to Terminated (E11.1b), SIG-C-B created in Disqualified (E3.3), PH-CO-B placeholder (E11.1b); NY-W BCBA to Paused then Hired (E7.1 c); W-set BCBAs recorded after each Cold Case event. Flows read 2026-12-15: Make Inactive 1925691739 (BCBA stage Disqualified 1275697163, Terminated 1344955697, Resigned 1344955696 -> inactive = Inactive) and Make Active After Inactive 1925730618 are on. inactive is not a trigger of update flow 1929929369: a change of inactive alone (every Case-driven SDI leg) sends no webhook; the stage-driven legs get a webhook from hs_pipeline_stage, which can run before the flow has set inactive. First source recorded; the PUT may come only with the poller or the 08:00 UTC sweep.",
-          "expected": "One PUT isActive false; CentralReach GET isActive false; clearing inactive or a Case returning to an Active stage never sends isActive true; one Inactive Case of two keeps the BCBA Active; Paused / Hired: updates land, isActive stays true.",
+          "requirement": "Inactive signal: when the BCBA's inactive property = Inactive (HubSpot workflow: every linked Case Paused, Disqualified, Discharged or Closed Lost; also the Make Inactive flow on BCBA stages), the integration sets the employee Inactive once. B6 (Zeke 12/17): when the signal clears on a re-hire (back to Hired or Hiring In Process after Disqualified, Resigned or Terminated) it sets the employee Active again; a code change and deploy after this run. Paused and Hired BCBA stages keep syncing.",
+          "howTested": "SDI BCBAs from the Case set (E7.S), PH-NY-B to Terminated (E11.1b), PH-CO-B placeholder, UCA blank (E11.1b; created at H0b, B3 Zeke 12/16); NY-W BCBA to Paused then Hired (E7.1 c); W-set BCBAs recorded after each Cold Case event. Flows read 2026-12-15: Make Inactive 1925691739 (BCBA stage Disqualified 1275697163, Terminated 1344955697, Resigned 1344955696 -> inactive = Inactive) and Make Active After Inactive 1925730618 are on. inactive is not a trigger of update flow 1929929369: a change of inactive alone (every Case-driven SDI leg) sends no webhook; the stage-driven legs get a webhook from hs_pipeline_stage, which can run before the flow has set inactive. First source recorded; the PUT may come only with the poller or the 08:00 UTC sweep. INS-C1 (SIG-C-B created in Disqualified, the signal on at create, E3.3 parts 4 and 5) is NOT RUN: not a real path (Zeke 12/16: a BCBA or BT/RBT is never created in HubSpot in an inactive stage); SIG-C-B archived 12/16 (its CentralReach employee left as is); the create-with-signal half is unit-only (src/tests/smoke/inactiveSignal.test.mjs:282). B6 (Zeke 12/17): the INS-B2 read (PH-NY-B back to Hired) and the INS-X2 read (PH-CO-B back to Hired, valid UCA set) are their own checks, e2e-check.sh E11-INSB2 and E11-INSX2 (push E11-TERM parts 5 and 8; plan H6).",
+          "expected": "One PUT isActive false; CentralReach GET isActive false; B6 (Zeke 12/17): after the signal clears on a re-hire (INS-B2, INS-X2) CentralReach GET isActive true (re-activated); with the deployed code (src/lib/placeholderActivation.mjs:26, never re-activates) a false read there prints \"NOT PROVEN pending B6 code change (re-activate on re-hire); deployed code keeps isActive false\", not FAIL; a Case returning to an Active stage never sends isActive true (not changed by B6); one Inactive Case of two keeps the BCBA Active; Paused / Hired: updates land, isActive stays true.",
           "round": "both"
         },
         {
@@ -1383,7 +1383,7 @@
             "OFFLINE-19"
           ],
           "requirement": "Skip only the bad field (Q8, D-2026-12-09-18): an unreadable optional value is skipped and the rest is sent.",
-          "howTested": "E11.1: NJ-W BCBA personal_email -> 'azure-test-not-an-email', paired good edit medicaid_id__nj, then restored. E11.3: CO-W date_of_birth '02/30/1990' (BCBA-110, pair medicaid_id__co); NJ-W gender_new unreadable (BCBA-098, pair medicaid_id__nj); NY-W malformed ucaba_email_address (BCBA-102, pair medicaid_id__ny); each restored. E3.8: Q8-OPT-B created with an unreadable gender_new. Unit only: an unreadable state, phone or gender on an update sends back the value CentralReach holds, never null (OFFLINE-19).",
+          "howTested": "E11.1: NJ-W BCBA personal_email -> 'azure-test-not-an-email', paired good edit medicaid_id__nj, then restored. E11.3: CO-W date_of_birth '02/30/1990' (BCBA-110, pair medicaid_id__co); NJ-W gender_new unreadable (BCBA-098, pair medicaid_id__nj); NY-W malformed ucaba_email_address (BCBA-102, pair medicaid_id__ny): NOT RUN, UNIT-ONLY (Zeke 12/16 B3: sandbox EMAIL validation rule); the others each restored. E3.8: Q8-OPT-B created with an unreadable gender_new. Unit only: an unreadable state, phone or gender on an update sends back the value CentralReach holds, never null (OFFLINE-19).",
           "expected": "HS success, last_sync_error 'Synced; not sent (unreadable value): <property>'; CentralReach keeps its value; paired edit lands; Q8-OPT-B created with gender blank.",
           "round": "both"
         },
@@ -1466,9 +1466,12 @@
             "LV-10"
           ],
           "requirement": "Production with no record gate refuses the BCBA create path: an unlinked BCBA (with or without send_to_onboarding), and a BCBA linked only in Cosmos; the update path is unchanged.",
-          "howTested": "UNIT-ONLY (production portal 50317927 is never written): src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737 (an employee with no signal refused too).",
+          "howTested": "UNIT-ONLY for the sandbox (Zeke 12/17; production portal 50317927 is never written). Cutover check: after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST. Units: src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737 (an employee with no signal refused too).",
           "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot or Cosmos write. A BCBA with employee_id filled still updates with centralreach_updates_only = true. NOT PROVEN end-to-end.",
-          "round": "both"
+          "round": "both",
+          "unitOnly": true,
+          "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622, :654, :685, :718, :737; NOT PROVEN end-to-end",
+          "cutoverCheck": "after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST"
         },
         {
           "id": "BK-16",
@@ -1480,6 +1483,18 @@
           "howTested": "E0.2 read-back: SYNC_CREATE_GATE_PROPERTY expected absent (run sheet R9-4). UNIT-ONLY for the rest: src/tests/smoke/stage3WebhookAndSettings.test.mjs:914 (decision 77: the retired box is refused as the sandbox record gate), :929 (a left-over SYNC_CREATE_GATE_PROPERTY logs one warning, changes nothing), :634 (production gate settings, with and without the setting).",
           "expected": "Record gate sandbox_test_field and update gate centralreach_updates_only read back; no create gate setting (present = one warning, reported, not a stop).",
           "round": "1"
+        },
+        {
+          "id": "BK-17",
+          "reqIds": [
+            "R-HIRE",
+            "BR12"
+          ],
+          "requirement": "Re-hire (Zeke 12/16: 'A Disqualified record can be re-hired, send this'): a BCBA already in CentralReach moved to Disqualified is set Inactive (flow 1925691739 sets inactive = Inactive -> isActive false); Send to Onboarding then moves it to Hiring In Process (flow 1925711012) and clears inactive (flow 1925730618) -> isActive true again, on the same CentralReach employee (no second POST).",
+          "howTested": "Push E3-RHIRE (plan step R-HIRE) on CR-400-B (hs 69136877098, CentralReach 5429404; created in CentralReach by accident at E3.4, CR-400 candidate 1; no later leg uses it). Part 1: hs_pipeline_stage Disqualified 1275697163, 5-minute settle, then e2e-check.sh E3-RHIRE-1. Part 2: send_to_onboarding true (with send_to_credentialing Yes), settle, then e2e-check.sh E3-RHIRE-2. Each check reads HubSpot (inactive, last_sync_status, employee_id history, inactive history) and the CentralReach GET isActive; Zeke reads the App Insights KQL for the POST count. CONFLICT (open, Zeke 12/16): BK-04 expected and INS-B2 / INS-X2 say clearing inactive never sends isActive true, and the code does not re-activate (src/tests/smoke/inactiveSignal.test.mjs:194, :232, :270); with the deployed code part 2's isActive true FAILS.",
+          "expected": "Part 1: inactive = Inactive (by flow 1925691739); CentralReach GET isActive false; last_sync_status success; employee_id unchanged. Part 2: hs_pipeline_stage Hiring In Process 1275697158; inactive blank (cleared by flow 1925730618); CentralReach GET isActive true; last_sync_status success; employee_id written once and unchanged (the same CentralReach employee, no second POST).",
+          "round": "2",
+          "source": "Zeke 12/16 ruling 3 (re-hire), relayed by the orchestrator; scripts/sandbox/e2e-plan.mjs PUSHES E3-RHIRE, CHECKS E3-RHIRE-1 / E3-RHIRE-2"
         }
       ]
     }
@@ -1846,6 +1861,66 @@
         "what": "NAME-B (NJ-W BCBA first_name blank, E11.1) and its restore removed; recorded NOT RUN; blank half unit-only.",
         "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
         "by": "12/16 required fields"
+      },
+      {
+        "rowId": "BK-03",
+        "what": "INA-B1m (PH-CO-B created with a malformed ucaba_email_address) and INA-B3c (E4.9 leg 4 on PH-NY-B) made UNIT-ONLY; PH-CO-B kept for INS-X1 / INS-X2, created with the UCA blank.",
+        "source": "Zeke 12/16 B3: the sandbox ucaba_email_address EMAIL validation rule refuses a malformed value; UNIT-ONLY, carry on; scripts/sandbox/e2e-plan.mjs B3_UNIT_ONLY",
+        "by": "12/16 B3"
+      },
+      {
+        "rowId": "BF-10",
+        "what": "NY Round 2 BCBA-102 (malformed ucaba_email_address, E11.3) made UNIT-ONLY; its paired good edit and restore removed.",
+        "source": "Zeke 12/16 B3: the sandbox ucaba_email_address EMAIL validation rule refuses a malformed value; UNIT-ONLY, carry on; scripts/sandbox/e2e-plan.mjs B3_UNIT_ONLY",
+        "by": "12/16 B3"
+      },
+      {
+        "rowId": "BK-08",
+        "what": "BCBA-102 leg made UNIT-ONLY (B3); the other E11.3 skip legs unchanged.",
+        "source": "Zeke 12/16 B3: the sandbox ucaba_email_address EMAIL validation rule refuses a malformed value; UNIT-ONLY, carry on; scripts/sandbox/e2e-plan.mjs B3_UNIT_ONLY",
+        "by": "12/16 B3"
+      },
+      {
+        "rowId": "BK-04",
+        "what": "PH-CO-B (INS-X1, INS-X2) is created with the UCA blank (an Inactive placeholder, as PH-NY-B) instead of a malformed UCA; the legs prove the same thing.",
+        "source": "Zeke 12/16 B3 (INA-B1m UNIT-ONLY); scripts/sandbox/e2e-plan.mjs HANDMADE PH-CO-B",
+        "by": "12/16 B3"
+      },
+      {
+        "rowId": "BK-04",
+        "what": "INS-C1 (SIG-C-B created in Disqualified, E3.3 parts 4 and 5) removed from the live run; recorded NOT RUN ('not a real path (Zeke 12/16)'); SIG-C-B archived; the unit test stays.",
+        "source": "Zeke 12/16: a BCBA or BT/RBT is never created in HubSpot in an inactive stage; scripts/sandbox/e2e-plan.mjs NOT_REAL_PATH",
+        "by": "12/16 Zeke"
+      },
+      {
+        "rowId": "BK-17",
+        "what": "New row R-HIRE: Disqualified then Send to Onboarding on CR-400-B (push E3-RHIRE, checks E3-RHIRE-1 / E3-RHIRE-2); conflicts with BK-04 (never re-activates): open question added.",
+        "source": "Zeke 12/16: 'A Disqualified record can be re-hired, send this'; scripts/sandbox/e2e-plan.mjs E3-RHIRE",
+        "by": "12/16 Zeke"
+      },
+      {
+        "rowId": "BK-04",
+        "what": "B6: the INS-B2 and INS-X2 expectation after the Inactive signal clears on a re-hire changed from 'isActive stays false' to 'isActive true (re-activated)'; each read is its own check (E11-INSB2, E11-INSX2) and prints NOT PROVEN, not FAIL, while the deployed code keeps isActive false. The Case-return clause (SDI-C6) is unchanged. The code change is a cutover / after-run item.",
+        "source": "Zeke 12/17: 'Re-hire re-activates: change the code and the BK-04 / TK-07 / INS-B2 / INS-X2 / INS-T2 expectations (R-HIRE expects true; a code change and deploy, after this run)'; scripts/sandbox/e2e-plan.mjs B6_PENDING_CHECKS",
+        "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "BK-17",
+        "what": "The R-HIRE open question (re-hire re-activates vs never re-activate) is answered: option a, B6; removed from the open questions. BK-17 still expects isActive true; its text, push E3-RHIRE and check E3-RHIRE-2 are unchanged (part 2 pending Zeke's B7).",
+        "source": "Zeke 12/17 B6 ('R-HIRE expects true')",
+        "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "BF-17",
+        "what": "Round 1 expected-HubSpot wording corrected (NY, CO, NJ): the workflow clears phone_number after copying it to the Contact, and employee_phone reads back the raw text ('+12125551304', '+13035551104 ext 7', '+19735550604'), not 10 digits; only CentralReach PhoneCell holds the 10 digits; PASS on the CR value. --e2e-status now prints both HubSpot values as stored.",
+        "source": "Judge, R1 sweep (12/17); scripts/sandbox/create-test-records.mjs --e2e-status B3 line",
+        "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "BK-15",
+        "what": "Marked UNIT-ONLY for the sandbox (unitOnly true) with the cutover check: 'after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST' (ONE-DAY-RUN-PLAN section 11, cutover and after-run checks).",
+        "source": "Zeke 12/17",
+        "by": "Zeke 12/17"
       }
     ],
     "confirmedRows": 30

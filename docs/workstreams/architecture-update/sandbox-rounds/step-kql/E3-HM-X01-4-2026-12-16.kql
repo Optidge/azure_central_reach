@@ -1,0 +1,16 @@
+// E3-HM X01-4, X01-4b, X01-4c, X01-4d (BR6 / CK-04): did the function run and skip with excluded_stage?
+// Read-only. Paste into Application Insights > Logs of Function App centralreachserverless
+// (appId df1c0c8f-12fe-41b7-a022-e3e5f1989f2e). Window 2026-12-16T22:10Z to 22:40Z.
+// Expected per Case (src/workflows/clientSyncWorkflow.mjs: "Client sync skipped by eligibility gate."
+// with reason excluded_stage, then the run summary outcome skipped / reasonCode excluded_stage;
+// no CentralReach call, no HubSpot write). No row for a Case = the webhook never reached the app.
+// Deal IDs: X01-4 70018264922 (edit 22:13:13Z), X01-4b 69992194733 (22:18:14Z), X01-4c 70008904483 (22:23:15Z), X01-4d 70000183955 (22:28:16Z).
+let ids = dynamic(["70018264922","69992194733","70008904483","70000183955"]);
+let windowStart = datetime(2026-12-16T22:10:00Z);
+let windowEnd = datetime(2026-12-16T22:40:00Z);
+union traces, requests
+| where timestamp between (windowStart .. windowEnd)
+| extend text = strcat(coalesce(tostring(column_ifexists("message", "")), ""), " ", coalesce(tostring(column_ifexists("name", "")), ""), " ", tostring(customDimensions), " ", tostring(column_ifexists("url", "")))
+| where text has_any (ids) or text has "excluded_stage"
+| project timestamp, itemType, role = cloud_RoleInstance, message = coalesce(tostring(column_ifexists("message", "")), name), text = substring(text, 0, 600)
+| order by timestamp asc

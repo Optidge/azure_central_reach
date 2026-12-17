@@ -566,9 +566,9 @@
           "rule": "Sent as 10 digits: a US prefix (1, +1, 001) and a trailing extension are dropped. An unreadable phone on an update is skipped: success, last_sync_error names employee_phone, CentralReach keeps its value.",
           "source": "BT/RBT tab (t.4sus95hf6wb7), Mailing Address and Phone row, 12/11 note: 'A value that cannot be converted is skipped'",
           "round1": {
-            "NY": "Not set at create: nothing expected",
-            "CO": "Not set at create: nothing expected",
-            "NJ": "Not set at create: nothing expected"
+            "NY": "Created with phone_number_entry_form (12/16 required-field fill), copied to the Contact phone (employee_phone mirror): BT/RBT 1 2125551307 (from '212-555-1307'), BT/RBT 2 2125551308 (from '212-555-1308'); PhoneCell = employee_phone",
+            "CO": "Created with phone_number_entry_form (12/16 required-field fill), copied to the Contact phone (employee_phone mirror): BT/RBT 1 3035551107 (from '303-555-1107'), BT/RBT 2 3035551108 (from '303-555-1108'); PhoneCell = employee_phone",
+            "NJ": "Created with phone_number_entry_form (12/16 required-field fill), copied to the Contact phone (employee_phone mirror): BT/RBT 1 9735550607 (from '973-555-0607'), BT/RBT 2 9735550608 (from '973-555-0608'); NJ-B 9735550307 / 9735550308; PhoneCell = employee_phone"
           },
           "round2": {
             "NY": "BT/RBT 1 (BT): 2125551303 (from '212-555-1303 x12', MC-T leg 1)",
@@ -740,7 +740,7 @@
             "field": "isActive",
             "where": "Employee core field (PUT after the create)"
           },
-          "rule": "Both start dates blank at create: POST, then one PUT isActive false (placeholder). A date filled at create: stays Active, no PUT. Filling either date later: one PUT isActive true, once. A cleared date never deactivates. inactive = Inactive sets the employee Inactive once; the integration never re-activates. Verdicts come from a CentralReach GET of isActive.",
+          "rule": "Both start dates blank at create: POST, then one PUT isActive false (placeholder). A date filled at create: stays Active, no PUT. Filling either date later: one PUT isActive true, once. A cleared date never deactivates. inactive = Inactive sets the employee Inactive once; B6 (Zeke 12/17): a re-hire after the signal clears sets it Active again (code change after this run). Verdicts come from a CentralReach GET of isActive.",
           "source": "BT/RBT tab (t.4sus95hf6wb7), section 6 Trigger / status row, 12/11 Danny item 4 and 12/11 Zeke Inactive notes",
           "round1": {
             "NY": "BT/RBT 1 (BT): no dates -> Inactive (M05 HARD GATE: GET isActive false). BT/RBT 2 (RBT): date 1 at create -> Active, no PUT",
@@ -750,7 +750,7 @@
           "round2": {
             "NY": "BT/RBT 1 (BT): stays Inactive through the U1 edits (INA-T2); date 1 filled at E4.8 -> one PUT true, a second edit sends no second PUT (INA-T3a). BT/RBT 2 (RBT): Active. After the NY-W Case goes Cold (E7.1 d) both are recorded, not judged (W-CHAIN-T)",
             "CO": "BT/RBT 1 (BT): stays Inactive (no date is set). BT/RBT 2 (RBT): Active until the CO-W Case is written Cold at E4.4, then recorded, not judged (W-CHAIN-T)",
-            "NJ": "BT/RBT 1 (BT): stays Inactive; at E13.3 a Disqualified stage (flow 1925715567 sets inactive) and then a start date still leave it Inactive (INS-X1, INS-X2). BT/RBT 2 (RBT): no start date is ever set: Inactive all run"
+            "NJ": "BT/RBT 1 (BT): stays Inactive; at E13.3 a Disqualified stage (flow 1925715567 sets inactive) and then a start date still leave it Inactive (INS-X1); moved to Hiring In Process with an edit (INS-X2, push E13-INSX2) it is re-activated: GET isActive true (B6, Zeke 12/17; NOT PROVEN while the deployed code keeps it false). BT/RBT 2 (RBT): no start date is ever set: Inactive all run"
           },
           "unitOnly": false
         }
@@ -1184,10 +1184,12 @@
             "U-45"
           ],
           "requirement": "Record gate: a record without sandbox_test_field = true never syncs",
-          "howTested": "Every test record is created with sandbox_test_field = true (Zeke 12/15), so no live negative record exists.",
-          "expected": "UNIT-ONLY: stage7RecordGateEveryPath.test.mjs:164, stage3Poller.test.mjs:662. NOT PROVEN end-to-end.",
+          "howTested": "Positive half: every Round 1 test BT/RBT is created with sandbox_test_field = true and syncs (E3-W); that proves the gate lets a true record through. Negative half (Zeke 12/17, 'Yes, add both'; Round 2, plan H8): brand-new hand-made BT/RBT RG-NEG-T (NY-W values, created with email and its fields, no Workday ID) created with sandbox_test_field left out (`--e2e-handmade --only RG-NEG-C,RG-NEG-T --write`), then Send to Onboarding with send_to_credentialing Yes the same day (push E6-RGNEG part 2), read after the 5-minute pause by e2e-check.sh E6-RGNEG-T; App Insights by the KQL in the push's MANUAL line. The poller and update-path halves stay unit-tested.",
+          "expected": "RG-NEG-T: CentralReach lookup by HubSpot ID none (no employee); HubSpot last_sync_status, last_sync_at, last_sync_error and employee_id blank (no write-back); App Insights: a record_gate skip (Sync run summary outcome skipped, reasonCode record_gate, gate create) or no run at all (the sandbox webhook flows enrol only Sandbox Test = true and the poller does not queue the record: record which); any run with outcome success or error, or a CentralReach call, is a FAIL. Every source (unit): stage7RecordGateEveryPath.test.mjs:164, stage3Poller.test.mjs:662.",
           "round": "both",
-          "source": "Run sheet Revision 8, R8-5 (Zeke 12/15: every record gets sandbox_test_field = true)"
+          "source": "Run sheet Revision 8, R8-5 (Zeke 12/15: every record gets sandbox_test_field = true)",
+          "unitOnly": false,
+          "unitTest": "src/tests/smoke/stage7RecordGateEveryPath.test.mjs:164, src/tests/smoke/stage3Poller.test.mjs:662 (every source, the poller)"
         },
         {
           "id": "TK-03",
@@ -1263,9 +1265,9 @@
             "U-35",
             "R100"
           ],
-          "requirement": "Inactive signal: inactive = Inactive sets the employee Inactive once; the integration never re-activates",
-          "howTested": "Hand-made U2-3b-T moved to Terminated with a home_apt edit at E11.1 (U-35, INS-T1; flow 1925715567 sets inactive), then to Hired at the E11.1 restore (INS-T2; flow 1925710999 clears it); NJ-W BT/RBT 1 moved to Disqualified, then given a start date, then moved back with an edit at E13.3 (INS-X1, INS-X2); INS-C2-T made Terminated before its create at E7.S (INS-C2). The INS-C2 and INS-X1 legs read inactive = Inactive in HubSpot before their next step (status reads E7-SDI-INSPRE, E13-SIG-INA). The refresh flow 1931820080 has no trigger on inactive (sandbox GET 2026-12-15): the run comes from the stage-move webhook (hs_pipeline_stage) or the poller; record the first source (see open question).",
-          "expected": "One PUT isActive false; after the signal clears, or a date is filled, GET isActive stays false; a create with the signal on sends POST then PUT false.",
+          "requirement": "Inactive signal: inactive = Inactive sets the employee Inactive once; B6 (Zeke 12/17): when the signal clears on a re-hire (back to Hired or Hiring In Process after Disqualified, Resigned or Terminated) the integration sets the employee Active again (a code change and deploy after this run)",
+          "howTested": "Hand-made U2-3b-T moved to Terminated with a home_apt edit at E11.1 (U-35, INS-T1; flow 1925715567 sets inactive), then to Hired at the E11.1 restore (INS-T2; flow 1925710999 clears it); NJ-W BT/RBT 1 moved to Disqualified, then given a start date, then moved back with an edit at E13.3 (INS-X1, INS-X2); INS-C2-T made Terminated before its create at E7.S (INS-C2). The INS-C2 and INS-X1 legs read inactive = Inactive in HubSpot before their next step (status reads E7-SDI-INSPRE, E13-SIG-INA). The refresh flow 1931820080 has no trigger on inactive (sandbox GET 2026-12-15): the run comes from the stage-move webhook (hs_pipeline_stage) or the poller; record the first source (see open question). B6 (Zeke 12/17): the INS-T2 read is its own check, e2e-check.sh E11-INST2 (E11-RESTORE-A part 3); the INS-X2 leg is its own push and check, E13-INSX2 (after E13-SIG).",
+          "expected": "One PUT isActive false; a date filled while the signal is on leaves GET isActive false (INS-X1); B6 (Zeke 12/17): after the signal clears on a re-hire (INS-T2: Terminated -> Hired; INS-X2: Disqualified -> Hiring In Process, a start date set) GET isActive true (re-activated); with the deployed code (src/lib/placeholderActivation.mjs:26, never re-activates) a false read there prints \"NOT PROVEN pending B6 code change (re-activate on re-hire); deployed code keeps isActive false\", not FAIL; a create with the signal on sends POST then PUT false.",
           "round": "2",
           "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row, 12/11 Zeke: 'sets the employee Inactive in CentralReach once, and never sets them Active again'"
         },
@@ -1463,10 +1465,13 @@
             "LV-10"
           ],
           "requirement": "Production with no record gate refuses the BT/RBT create path: an unlinked BT/RBT (with or without send_to_onboarding), and a BT/RBT linked only in Cosmos; the update path is unchanged",
-          "howTested": "UNIT-ONLY (production portal 50317927 is never written): src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737 (an employee with no signal refused too)",
+          "howTested": "UNIT-ONLY for the sandbox (Zeke 12/17; production portal 50317927 is never written). Cutover check: after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST. Units: src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737 (an employee with no signal refused too)",
           "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot or Cosmos write. A BT/RBT with employee_id filled still updates with centralreach_updates_only = true. NOT PROVEN end-to-end",
           "round": "both",
-          "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs createPathRefused"
+          "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs createPathRefused",
+          "unitOnly": true,
+          "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622, :654, :685, :718, :737; NOT PROVEN end-to-end",
+          "cutoverCheck": "after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST"
         },
         {
           "id": "TK-21",
@@ -1835,6 +1840,36 @@
         "what": "X04-3a and U2-3b (email blanks) removed; recorded NOT RUN.",
         "source": "Zeke 12/16: 'For each entity, the required fields do not need to be tested as blank because those required fields have to be filled in in HubSpot first before a record is created in HubSpot.'; scripts/sandbox/e2e-plan.mjs REQUIRED_BLANK_DROPPED",
         "by": "12/16 required fields"
+      },
+      {
+        "rowId": "TF-16",
+        "what": "Round 1 cells said 'Not set at create: nothing expected'. Since the 12/16 required-field fill every set BT/RBT is created with phone_number_entry_form, the Contact phone (employee_phone mirror) holds it and CentralReach PhoneCell holds the same 10 digits. Cells now give the expected value (format fix, no leg change).",
+        "source": "W3 read 2026-12-16 (ledger-results bt|1|*|TF-16: PhoneCell = employee_phone on all six W BT/RBTs); scripts/sandbox/e2e-plan.mjs createValues phone_number_entry_form",
+        "by": "12/16 W3 finding"
+      },
+      {
+        "rowId": "TK-02",
+        "what": "Round 2 negative leg added: brand-new hand-made BT/RBT RG-NEG-T without sandbox_test_field, then Send to Onboarding with send_to_credentialing Yes (push E6-RGNEG part 2, check E6-RGNEG-T, plan H8): no CentralReach employee, no HubSpot write-back, a record_gate skip or no run in App Insights. The positive half is every Round 1 record. No longer unit-only.",
+        "source": "Zeke 12/17: 'Yes, add both'; scripts/sandbox/e2e-plan.mjs HANDMADE RG-NEG-T, PUSHES E6-RGNEG, CHECKS E6-RGNEG-T",
+        "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "TK-07",
+        "what": "B6: the INS-T2 and INS-X2 expectation after the Inactive signal clears on a re-hire changed from 'GET isActive stays false' to 'isActive true (re-activated)'; INS-T2 is read by its own check E11-INST2, INS-X2 is its own push and check E13-INSX2; a false read prints NOT PROVEN, not FAIL, while the deployed code keeps isActive false. INS-X1 (a date filled under the signal) still expects false. The code change is a cutover / after-run item.",
+        "source": "Zeke 12/17: 'Re-hire re-activates: change the code and the BK-04 / TK-07 / INS-B2 / INS-X2 / INS-T2 expectations'; scripts/sandbox/e2e-plan.mjs B6_PENDING_CHECKS",
+        "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "TF-21",
+        "what": "Rule and NJ Round 2 cell follow B6: INS-X2 (NJ-W BT/RBT 1 back to Hiring In Process) expects isActive true (re-activated), NOT PROVEN with the deployed code; INS-X1 unchanged.",
+        "source": "Zeke 12/17 B6; scripts/sandbox/e2e-plan.mjs ACTIVE_TIMELINE NJW bt1, push E13-INSX2",
+        "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "TK-20",
+        "what": "Marked UNIT-ONLY for the sandbox (unitOnly true) with the cutover check: 'after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST' (ONE-DAY-RUN-PLAN section 11, cutover and after-run checks).",
+        "source": "Zeke 12/17",
+        "by": "Zeke 12/17"
       }
     ],
     "confirmedRows": 16

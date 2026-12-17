@@ -1,0 +1,78 @@
+{
+  "E3-W": {
+    "hubspot": {
+      "pass": true,
+      "at": "2026-12-16T21:51:14.232Z"
+    },
+    "centralReach": {
+      "pass": true,
+      "at": "2026-12-16T21:51:24.535Z"
+    }
+  },
+  "E3-HM": {
+    "hubspot": {
+      "pass": true,
+      "at": "2026-12-17T02:00:54.731Z"
+    },
+    "centralReach": {
+      "pass": true,
+      "at": "2026-12-17T02:00:57.518Z"
+    }
+  },
+  "E3-PH": {
+    "hubspot": {
+      "pass": true,
+      "at": "2026-12-17T02:01:03.421Z"
+    },
+    "centralReach": {
+      "pass": true,
+      "at": "2026-12-17T02:01:07.193Z"
+    }
+  },
+  "E3-SIGCB-PRE": {
+    "hubspot": {
+      "pass": true,
+      "at": "2026-12-17T01:01:00.120Z"
+    }
+  },
+  "E3-SIGCB": {
+    "hubspot": {
+      "pass": false,
+      "at": "2026-12-17T01:22:09.056Z"
+    },
+    "centralReach": {
+      "pass": false,
+      "at": "2026-12-17T01:22:10.249Z"
+    }
+  },
+  "E3-CR400": {
+    "hubspot": {
+      "pass": false,
+      "at": "2026-12-17T02:25:48.751Z"
+    },
+    "centralReach": {
+      "pass": false,
+      "at": "2026-12-17T02:25:50.589Z"
+    }
+  },
+  "E3-Q8OPT": {
+    "hubspot": {
+      "pass": true,
+      "at": "2026-12-17T01:59:31.382Z"
+    },
+    "centralReach": {
+      "pass": true,
+      "at": "2026-12-17T01:59:31.889Z"
+    }
+  },
+  "E3-RHIRE-1": {
+    "hubspot": {
+      "pass": true,
+      "at": "2026-12-17T02:19:50.192Z"
+    },
+    "centralReach": {
+      "pass": true,
+      "at": "2026-12-17T02:19:51.966Z"
+    }
+  }
+}

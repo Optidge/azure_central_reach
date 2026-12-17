@@ -23,7 +23,9 @@ CHECK="$1"
 # The settle constants live in settle.mjs only (seconds here).
 read -r FIRST_S RECHECK_S MAX_S < <(node --input-type=module -e \
   'import * as S from "./scripts/sandbox/settle.mjs"; console.log(S.SETTLE_FIRST_WAIT_MS / 1000, S.SETTLE_RECHECK_MS / 1000, S.SETTLE_MAX_MS / 1000);')
-hubspot_out="$(mktemp)"
+# An explicit template under $TMPDIR: macOS `mktemp` with no template ignores TMPDIR (it uses the per-user
+# /var/folders dir), which the Claude sandbox refuses; TMPDIR is the sandbox-writable temp dir there.
+hubspot_out="$(mktemp "${TMPDIR:-/tmp}/e2e-check.XXXXXX")"
 trap 'rm -f "$hubspot_out"' EXIT
 start_utc="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 waited_s="$FIRST_S"

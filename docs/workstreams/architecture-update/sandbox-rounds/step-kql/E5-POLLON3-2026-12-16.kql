@@ -1,0 +1,5 @@
+requests
+| where timestamp between (datetime(2026-12-16T18:30:00Z) .. now())
+| where name has "intakePoller"
+| project timestamp, success, duration
+| order by timestamp asc

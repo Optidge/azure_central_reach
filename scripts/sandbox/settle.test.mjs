@@ -131,3 +131,9 @@ test("[settle] every push stage update is read in HubSpot AND CentralReach, with
   assert.match(body, /pushSettleProblems\(/);
   assert.doesNotMatch(body, /hs\("(PATCH|POST|PUT|DELETE)"/, "reads only");
 });
+
+test("[settle][12/16] a step-ledger line carries a note only when given (--settle-only resume)", () => {
+  const base = { script: "e2e-push", run: "E3-ENTER-HM part 1", step: "Q8-4b", stageUpdate: "Entered", startUtc: "a", endUtc: "b", verdict: "SETTLED" };
+  assert.ok(!("note" in S.stepRecord(base)));
+  assert.equal(S.stepRecord({ ...base, note: "settle-only" }).note, "settle-only");
+});

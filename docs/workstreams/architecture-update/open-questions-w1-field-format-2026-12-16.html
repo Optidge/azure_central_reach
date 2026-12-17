@@ -37,8 +37,8 @@ button:focus-visible,label:focus-within{outline:2px solid var(--acc);outline-off
 </head>
 <body>
 <header class="band">
-<h1>Two answers before W2 and the H0 resume</h1>
-<p>The run is paused after W1 and W1b (both done). These are the only open questions. Pick an option on each, then tap Copy and paste the result into the chat. Answered questions are removed from this page.</p>
+<h1>One open question</h1>
+<p>Pick an option, then tap Copy and paste the result into the chat.</p>
 </header>
 
 <main class="band">
@@ -52,8 +52,7 @@ button:focus-visible,label:focus-within{outline:2px solid var(--acc);outline-off
 {
 const Q={
 bcba:[
-{id:"B3",t:"Malformed UCA email legs: a HubSpot validation rule blocks them",p:"Sandbox BCBA ucaba_email_address has an EMAIL validation rule, so HubSpot refuses the planned value 'azure-test-not-an-email' (HTTP 400). Affects the PH-CO-B create (INA-B1m), E4-PH leg 4 (INA-B3c, PH-NY-B) and E11-FORCED-LV18-MAL (BCBA-102, NY-W BCBA). The H0 resume leaves PH-CO-B out until you decide. If production has the same rule, a malformed UCA email can never reach the integration.",o:["Mark these rows UNIT-ONLY","Lift the EMAIL rule on ucaba_email_address in the sandbox for the run","Create PH-CO-B with a valid UCA email (changes what INA-B1m proves)"],r:0},
-{id:"B4",t:"LV-38 History Log: verdict changed to NOT PROVEN",p:"The payor workflow and the scripts write through the same HubSpot app, so a History Log change from that app can't be attributed. The check now says NOT PROVEN (check App Insights) instead of FAIL.",o:["OK, NOT PROVEN","Keep it as FAIL"],r:0}
+{id:"B7",t:"Re-hire: Send to Onboarding didn't fire the stage flow the second time",p:"R-HIRE part 1 passed: CR-400-B went to Disqualified, the flow set Inactive, and CentralReach went inactive on the same employee. Part 2 set Send to Onboarding at 02:19Z, but nothing moved: the stage stayed Disqualified, Inactive stayed on, and the integration had nothing to act on (correct). The record had already been through the 'BCBA - Pipeline Stages - 4 Hiring in Process' flow at 01:12Z, and that flow did not run again, so it looks like re-enrollment is off. Any real re-hire was sent to onboarding before, so in production the same thing would happen.",o:["Do the flow's step by hand on CR-400-B (move the stage to Hiring In Process), let 'Make Active After Inactive' clear Inactive, then check: Inactive blank, same CentralReach employee, no second create. Record the re-enrollment gap as a finding for production","You turn on re-enrollment for the stage flow in the sandbox; then I clear and re-set Send to Onboarding and rerun part 2","Leave R-HIRE part 2 NOT PROVEN for now and record the re-enrollment gap as a finding"],r:0}
 ]};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 for(const k in Q){document.getElementById(k).innerHTML=Q[k].map(q=>`<section class="q"><h3><span class="id">${q.id}</span>${esc(q.t)}</h3><p class="why">${esc(q.p)}</p>${q.o.map((o,i)=>`<label><input type="radio" name="${q.id}" id="${q.id}-${i}" value="${esc(o)}"><span class="${i===q.r?"rec":""}">${esc(o)}</span></label>`).join("")}<textarea id="${q.id}-note" rows="1" placeholder="Note (optional)"></textarea></section>`).join("")}

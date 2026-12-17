@@ -1,0 +1,128 @@
+{
+  "NYW.deal": {
+    "name": "PROMOTE-TICK-NYW-C",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391552",
+    "at": "2026-12-16T21:51:06.709Z"
+  },
+  "NYW.bcba": {
+    "name": "PROMOTE-TICK-NYW-B",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935383679",
+    "at": "2026-12-16T21:51:07.399Z"
+  },
+  "NYW.bt1": {
+    "name": "PROMOTE-TICK-NYW-T",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-16T21:51:08.064Z"
+  },
+  "NYW.bt2": {
+    "name": "PROMOTE-TICK-NYW-T2",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-16T21:51:08.813Z"
+  },
+  "COW.deal": {
+    "name": "PROMOTE-TICK-COW-C",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391552",
+    "at": "2026-12-16T21:51:09.493Z"
+  },
+  "COW.bcba": {
+    "name": "PROMOTE-TICK-COW-B",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935383679",
+    "at": "2026-12-16T21:51:10.198Z"
+  },
+  "COW.bt1": {
+    "name": "PROMOTE-TICK-COW-T",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-16T21:51:10.903Z"
+  },
+  "COW.bt2": {
+    "name": "PROMOTE-TICK-COW-T2",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-16T21:51:11.614Z"
+  },
+  "NJW.deal": {
+    "name": "PROMOTE-TICK-NJW-C",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391552",
+    "at": "2026-12-16T21:51:12.244Z"
+  },
+  "NJW.bcba": {
+    "name": "PROMOTE-TICK-NJW-B",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935383679",
+    "at": "2026-12-16T21:51:12.852Z"
+  },
+  "NJW.bt1": {
+    "name": "PROMOTE-TICK-NJW-T",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-16T21:51:13.526Z"
+  },
+  "NJW.bt2": {
+    "name": "PROMOTE-TICK-NJW-T2",
+    "check": "E3-W",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-16T21:51:14.231Z"
+  },
+  "HM.LV-32a": {
+    "name": "PROMOTE-TICK-LV-32a",
+    "check": "E3-HM",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-16T23:04:38.496Z"
+  },
+  "HM.PH-NY-B": {
+    "name": "PROMOTE-TICK-PH-NY-B",
+    "check": "E3-PH",
+    "verdict": "PASS",
+    "workflow": "1935383679",
+    "at": "2026-12-17T00:32:10.796Z"
+  },
+  "HM.PH-CO-B": {
+    "name": "PROMOTE-TICK-PH-CO-B",
+    "check": "E3-PH",
+    "verdict": "PASS",
+    "workflow": "1935383679",
+    "at": "2026-12-17T00:32:11.658Z"
+  },
+  "HM.SIG-C-B": {
+    "name": "PROMOTE-TICK-SIG-C-B",
+    "check": "E3-SIGCB",
+    "verdict": "PASS",
+    "workflow": "1935383679",
+    "at": "2026-12-17T01:06:59.820Z"
+  },
+  "HM.CR-400-B": {
+    "name": "PROMOTE-TICK-CR-400-B",
+    "check": "E3-CR400",
+    "verdict": "PASS",
+    "workflow": "1935383679",
+    "at": "2026-12-17T01:24:27.997Z"
+  },
+  "HM.CR-400-T": {
+    "name": "PROMOTE-TICK-CR-400-T",
+    "check": "E3-CR400",
+    "verdict": "PASS",
+    "workflow": "1935391616",
+    "at": "2026-12-17T01:24:28.665Z"
+  }
+}

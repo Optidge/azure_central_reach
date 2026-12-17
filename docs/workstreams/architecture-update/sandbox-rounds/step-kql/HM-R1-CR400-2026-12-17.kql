@@ -1,0 +1,34 @@
+// HM-R1-CR400 (BK-07 CR-400 leg, candidate 2): did CentralReach return a 400 on the create, and did the integration write the error back?
+// Records: BCBA CR-400-B2 HubSpot 69153837230, BT/RBT CR-400-T2 HubSpot 69148341176. HubSpot last_sync_error on both (read 2026-12-17T02:04Z):
+//   "CentralReach rejected the employee create (400). Fields: FirstName. Codes: ValidationException, Custom." (last_sync_status error, no employee_id, CR lookup by External System ID = none)
+// Paste into Application Insights > Logs of Function App centralreachserverless. Read-only. Window 2026-12-17 01:30Z to 01:40Z.
+// Expect, per record: a "HubSpot webhook accepted." line, one create call to CentralReach answered 400 (the request/dependency row for the CR POST, or the log line naming the CR status and fields),
+// outcome error with the 400 reason, and the HubSpot write-back of last_sync_status error. Verdict PASS needs the CR 400 in the log; a different status or no create call = FAIL / NOT PROVEN.
+let recordIds = dynamic(["69153837230","69148341176"]);
+let windowStart = datetime(2026-12-17T01:30:00Z);
+let windowEnd = datetime(2026-12-17T01:40:00Z);
+let logLines = traces
+    | where timestamp between (windowStart .. windowEnd)
+    | where tostring(customDimensions.Category) == "Host.Function.Console" or tostring(customDimensions.Category) endswith ".User"
+    | where message has_any (recordIds)
+    | project timestamp, kind = "trace", operation_Id, cloud_RoleInstance, detail = message;
+let invIds = toscalar(traces
+    | where timestamp between (windowStart .. windowEnd)
+    | where message has_any (recordIds)
+    | summarize make_set(operation_Id));
+let sameInvocationTraces = traces
+    | where timestamp between (windowStart .. windowEnd)
+    | where operation_Id in (invIds)
+    | where message has_any ("400", "rejected", "CentralReach", "create", "error", "ValidationException", "last_sync")
+    | project timestamp, kind = "trace (same invocation)", operation_Id, cloud_RoleInstance, detail = message;
+let crDeps = dependencies
+    | where timestamp between (windowStart .. windowEnd)
+    | where operation_Id in (invIds)
+    | where target has "centralreach" or name has "centralreach" or data has "centralreach"
+    | project timestamp, kind = strcat("dependency ", name), operation_Id, cloud_RoleInstance, detail = strcat(tostring(resultCode), " ", success, " ", target, " ", substring(data, 0, 200));
+let errs = exceptions
+    | where timestamp between (windowStart .. windowEnd)
+    | where operation_Id in (invIds)
+    | project timestamp, kind = "exception", operation_Id, cloud_RoleInstance, detail = substring(strcat(type, ": ", outerMessage), 0, 400);
+union logLines, sameInvocationTraces, crDeps, errs
+| order by timestamp asc

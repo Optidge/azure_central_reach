@@ -219,6 +219,784 @@
           "time": "2026-12-16T20:56:52.862Z"
         }
       ]
+    },
+    {
+      "push": "E3-ENTER-W",
+      "part": 1,
+      "at": "2026-12-16T21:26:01.100Z",
+      "edits": [
+        {
+          "idx": "0",
+          "row": "NYW-C",
+          "target": "NYW.deal",
+          "hsId": "69996994949",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T21:26:01.101Z",
+          "doneAt": "2026-12-16T21:26:01.583Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-W",
+      "part": 2,
+      "at": "2026-12-16T21:31:13.085Z",
+      "edits": [
+        {
+          "idx": "2",
+          "row": "NYW-T2",
+          "target": "NYW.bt2",
+          "hsId": "69150092123",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T21:31:13.093Z",
+          "doneAt": "2026-12-16T21:31:13.680Z"
+        },
+        {
+          "idx": "3",
+          "row": "COW-C",
+          "target": "COW.deal",
+          "hsId": "70014014118",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T21:36:14.721Z",
+          "doneAt": "2026-12-16T21:36:15.263Z"
+        },
+        {
+          "idx": "4",
+          "row": "NJW-C",
+          "target": "NJW.deal",
+          "hsId": "70015477580",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T21:44:15.883Z",
+          "doneAt": "2026-12-16T21:44:16.785Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-HM",
+      "part": 1,
+      "at": "2026-12-16T22:08:12.514Z",
+      "edits": [
+        {
+          "idx": "0",
+          "row": "R2-30",
+          "target": "HM.CO-30",
+          "hsId": "70006117696",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:08:12.515Z",
+          "doneAt": "2026-12-16T22:08:12.961Z"
+        },
+        {
+          "idx": "1",
+          "row": "X01-4",
+          "target": "HM.X01-4",
+          "hsId": "70018264922",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:13:13.578Z",
+          "doneAt": "2026-12-16T22:13:14.095Z"
+        },
+        {
+          "idx": "2",
+          "row": "X01-4",
+          "target": "HM.X01-4b",
+          "hsId": "69992194733",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:18:14.427Z",
+          "doneAt": "2026-12-16T22:18:15.031Z"
+        },
+        {
+          "idx": "3",
+          "row": "X01-4",
+          "target": "HM.X01-4c",
+          "hsId": "70008904483",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:23:15.537Z",
+          "doneAt": "2026-12-16T22:23:16.098Z"
+        },
+        {
+          "idx": "4",
+          "row": "X01-4",
+          "target": "HM.X01-4d",
+          "hsId": "70000183955",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:28:16.366Z",
+          "doneAt": "2026-12-16T22:28:16.898Z"
+        },
+        {
+          "idx": "5",
+          "row": "Q8-4b",
+          "target": "HM.Q8-4b-T",
+          "hsId": "69142139487",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:33:17.284Z",
+          "doneAt": "2026-12-16T22:33:17.816Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-HM",
+      "part": 1,
+      "at": "2026-12-16T22:53:31.128Z",
+      "edits": [
+        {
+          "idx": "6",
+          "row": "DOB-B (12/04 rule 4)",
+          "target": "HM.DOB-B",
+          "hsId": "69169854484",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:53:32.193Z",
+          "doneAt": "2026-12-16T22:53:32.821Z"
+        },
+        {
+          "idx": "7",
+          "row": "DOB-T (12/04 rule 4)",
+          "target": "HM.DOB-T",
+          "hsId": "69163413283",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T22:58:33.272Z",
+          "doneAt": "2026-12-16T22:58:33.776Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-HM",
+      "part": 2,
+      "at": "2026-12-16T23:16:32.753Z",
+      "edits": [
+        {
+          "idx": "9",
+          "row": "R2-30 (stop rule 2)",
+          "target": "HM.CO-30",
+          "hsId": "70006117696",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": "CDE;Yes"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:16:32.757Z",
+          "doneAt": "2026-12-16T23:16:33.252Z"
+        },
+        {
+          "idx": "10",
+          "row": "X01-4 (stop rule 2)",
+          "target": "HM.X01-4",
+          "hsId": "70018264922",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": "CDE;Yes"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:21:34.036Z",
+          "doneAt": "2026-12-16T23:21:34.572Z"
+        },
+        {
+          "idx": "11",
+          "row": "X01-4 (stop rule 2)",
+          "target": "HM.X01-4b",
+          "hsId": "69992194733",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": "CDE;Yes"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:26:34.952Z",
+          "doneAt": "2026-12-16T23:26:35.496Z"
+        },
+        {
+          "idx": "12",
+          "row": "X01-4 (stop rule 2)",
+          "target": "HM.X01-4c",
+          "hsId": "70008904483",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": "CDE;Yes"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:31:35.810Z",
+          "doneAt": "2026-12-16T23:31:36.308Z"
+        },
+        {
+          "idx": "13",
+          "row": "X01-4 (stop rule 2)",
+          "target": "HM.X01-4d",
+          "hsId": "70000183955",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": "CDE;Yes"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:36:36.708Z",
+          "doneAt": "2026-12-16T23:36:37.187Z"
+        },
+        {
+          "idx": "14",
+          "row": "Q8-4b (stop rule 2)",
+          "target": "HM.Q8-4b-T",
+          "hsId": "69142139487",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:41:37.763Z",
+          "doneAt": "2026-12-16T23:41:38.496Z"
+        },
+        {
+          "idx": "15",
+          "row": "DOB-B (12/04 rule 4) (stop rule 2)",
+          "target": "HM.DOB-B",
+          "hsId": "69169854484",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:46:38.648Z",
+          "doneAt": "2026-12-16T23:46:39.152Z"
+        },
+        {
+          "idx": "16",
+          "row": "DOB-T (12/04 rule 4) (stop rule 2)",
+          "target": "HM.DOB-T",
+          "hsId": "69163413283",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-16T23:51:39.571Z",
+          "doneAt": "2026-12-16T23:51:40.043Z"
+        },
+        {
+          "idx": "17",
+          "row": "INA-B1",
+          "target": "HM.PH-NY-B",
+          "hsId": "69159393830",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-16T23:56:40.596Z",
+          "doneAt": "2026-12-16T23:56:41.162Z"
+        },
+        {
+          "idx": "18",
+          "row": "INS-X1 set-up",
+          "target": "HM.PH-CO-B",
+          "hsId": "69152126491",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T00:01:41.753Z",
+          "doneAt": "2026-12-17T00:01:42.259Z"
+        },
+        {
+          "idx": "19",
+          "row": "EM-BAD-B",
+          "target": "HM.EM-BAD-B",
+          "hsId": "69148495521",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T00:06:42.840Z",
+          "doneAt": "2026-12-17T00:06:43.363Z"
+        },
+        {
+          "idx": "20",
+          "row": "DOB-U-B",
+          "target": "HM.DOB-U-B",
+          "hsId": "69156856245",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T00:11:43.998Z",
+          "doneAt": "2026-12-17T00:11:44.659Z"
+        },
+        {
+          "idx": "21",
+          "row": "R20-T",
+          "target": "HM.R20-T",
+          "hsId": "69162026392",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T00:16:44.954Z",
+          "doneAt": "2026-12-17T00:16:45.722Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-HM",
+      "part": 2,
+      "at": "2026-12-17T00:22:59.220Z",
+      "edits": [
+        {
+          "idx": "9",
+          "row": "R2-30 (stop rule 2)",
+          "target": "HM.CO-30",
+          "hsId": "70006117696",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T00:22:59.222Z",
+          "doneAt": "2026-12-17T00:22:59.693Z"
+        },
+        {
+          "idx": "10",
+          "row": "X01-4 (stop rule 2)",
+          "target": "HM.X01-4",
+          "hsId": "70018264922",
+          "props": [
+            "enter_in_central_reach"
+          ],
+          "before": {
+            "enter_in_central_reach": ""
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T00:28:00.878Z",
+          "doneAt": "2026-12-17T00:28:01.396Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-HM",
+      "part": 3,
+      "at": "2026-12-17T00:32:25.321Z",
+      "edits": [
+        {
+          "idx": "23",
+          "row": "EM-BAD-B (stop rule 2)",
+          "target": "HM.EM-BAD-B",
+          "hsId": "69148495521",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T00:32:25.323Z",
+          "doneAt": "2026-12-17T00:32:25.870Z"
+        },
+        {
+          "idx": "24",
+          "row": "DOB-U-B (stop rule 2)",
+          "target": "HM.DOB-U-B",
+          "hsId": "69156856245",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T00:37:27.143Z",
+          "doneAt": "2026-12-17T00:37:27.677Z"
+        },
+        {
+          "idx": "25",
+          "row": "R20-T (stop rule 2)",
+          "target": "HM.R20-T",
+          "hsId": "69162026392",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T00:42:28.116Z",
+          "doneAt": "2026-12-17T00:42:28.702Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-HM",
+      "part": 4,
+      "at": "2026-12-17T00:55:24.625Z",
+      "edits": [
+        {
+          "idx": "27",
+          "row": "INS-C1 (set-up: Disqualified before the first run)",
+          "target": "HM.SIG-C-B",
+          "hsId": "69154462786",
+          "props": [
+            "hs_pipeline_stage",
+            "hs_pipeline"
+          ],
+          "resolved": {
+            "hs_pipeline_stage": "1275697163"
+          },
+          "before": {
+            "hs_pipeline_stage": "1275899417",
+            "hs_pipeline": "855656544"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T00:55:24.626Z",
+          "doneAt": "2026-12-17T00:55:25.177Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-ENTER-HM",
+      "part": 5,
+      "at": "2026-12-17T01:01:02.109Z",
+      "edits": [
+        {
+          "idx": "29",
+          "row": "INS-C1",
+          "target": "HM.SIG-C-B",
+          "hsId": "69154462786",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T01:01:02.112Z",
+          "doneAt": "2026-12-17T01:01:03.156Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-CR400",
+      "part": 1,
+      "at": "2026-12-17T01:12:31.708Z",
+      "edits": [
+        {
+          "idx": "0",
+          "row": "CR-400",
+          "target": "HM.CR-400-B",
+          "hsId": "69136877098",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T01:12:31.722Z",
+          "doneAt": "2026-12-17T01:12:32.255Z"
+        },
+        {
+          "idx": "1",
+          "row": "CR-400",
+          "target": "HM.CR-400-T",
+          "hsId": "69153062270",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T01:18:33.874Z",
+          "doneAt": "2026-12-17T01:18:35.086Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-CR400",
+      "part": 2,
+      "at": "2026-12-17T01:30:24.738Z",
+      "edits": [
+        {
+          "idx": "3",
+          "row": "CR-400",
+          "target": "HM.CR-400-B2",
+          "hsId": "69153837230",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T01:30:24.740Z",
+          "doneAt": "2026-12-17T01:30:25.221Z"
+        },
+        {
+          "idx": "4",
+          "row": "CR-400",
+          "target": "HM.CR-400-T2",
+          "hsId": "69148341176",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": ""
+          },
+          "entry": true,
+          "status": "done",
+          "time": "2026-12-17T01:35:25.855Z",
+          "doneAt": "2026-12-17T01:35:26.357Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-CR400",
+      "part": 3,
+      "at": "2026-12-17T01:41:57.502Z",
+      "edits": [
+        {
+          "idx": "6",
+          "row": "CR-400 (stop rule 2)",
+          "target": "HM.CR-400-B",
+          "hsId": "69136877098",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T01:41:57.506Z",
+          "doneAt": "2026-12-17T01:41:58.013Z"
+        },
+        {
+          "idx": "7",
+          "row": "CR-400 (stop rule 2)",
+          "target": "HM.CR-400-T",
+          "hsId": "69153062270",
+          "props": [
+            "send_to_onboarding"
+          ],
+          "before": {
+            "send_to_onboarding": "true"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T01:46:59.497Z",
+          "doneAt": "2026-12-17T01:47:00.013Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-RHIRE",
+      "part": 1,
+      "at": "2026-12-17T02:14:40.699Z",
+      "edits": [
+        {
+          "idx": "0",
+          "row": "R-HIRE (1)",
+          "target": "HM.CR-400-B",
+          "hsId": "69136877098",
+          "props": [
+            "hs_pipeline_stage",
+            "hs_pipeline"
+          ],
+          "resolved": {
+            "hs_pipeline_stage": "1275697163"
+          },
+          "before": {
+            "hs_pipeline_stage": "1275697158",
+            "hs_pipeline": "855656544"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T02:14:40.701Z",
+          "doneAt": "2026-12-17T02:14:41.223Z"
+        }
+      ]
+    },
+    {
+      "push": "E3-RHIRE",
+      "part": 2,
+      "at": "2026-12-17T02:19:58.620Z",
+      "edits": [
+        {
+          "idx": "2",
+          "row": "R-HIRE (2)",
+          "target": "HM.CR-400-B",
+          "hsId": "69136877098",
+          "props": [
+            "send_to_onboarding",
+            "send_to_credentialing"
+          ],
+          "before": {
+            "send_to_onboarding": "",
+            "send_to_credentialing": "Yes"
+          },
+          "entry": false,
+          "status": "done",
+          "time": "2026-12-17T02:19:58.621Z",
+          "doneAt": "2026-12-17T02:19:59.156Z"
+        }
+      ]
     }
   ]
 }

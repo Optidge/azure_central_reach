@@ -126,9 +126,9 @@ export function pushSettleProblems({ object, props = {}, writeMs, expectRun, jud
 
 // One ledger record per step (Rule 2). The field names are the ledger columns.
 export function stepRecord({ script, run, step, stageUpdate, hubspotIds = [], crIds = [], startUtc, endUtc, settled = null, settleMinutes = null,
-  waitedMinutes = null, reads = null, verdict, problems = [], kqlFile = null }) {
+  waitedMinutes = null, reads = null, verdict, problems = [], kqlFile = null, note = null }) {
   return { script, run, step, stageUpdate, hubspotIds: hubspotIds.filter(Boolean).map(String), crIds: crIds.filter(Boolean).map(String),
-    startUtc, endUtc, settled, settleMinutes, waitedMinutes, reads, verdict, problems, kqlFile };
+    startUtc, endUtc, settled, settleMinutes, waitedMinutes, reads, verdict, problems, kqlFile, ...(note ? { note } : {}) }; // note: 12/16 --settle-only
 }
 
 // A KQL template made paste-ready for one time window: every `timestamp > ago(since)` becomes a fixed window, so the

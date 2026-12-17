@@ -1,0 +1,216 @@
+{
+  "NYW.deal": {
+    "case_status": "Warm",
+    "staffing_status": "97151 Services",
+    "referral_source": "",
+    "referral_other": "",
+    "hsId": "69996994949",
+    "crId": "5428936",
+    "readAt": "2026-12-16T21:51:06.395Z"
+  },
+  "NYW.bcba": {
+    "case_status": "",
+    "staffing_status": "",
+    "inactive": "",
+    "hsId": "69142448385",
+    "crId": "5428695",
+    "readAt": "2026-12-16T21:51:07.026Z"
+  },
+  "NYW.bt1": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "inactive": "",
+    "hsId": "69162020141",
+    "crId": "5428697",
+    "readAt": "2026-12-16T21:51:07.761Z"
+  },
+  "NYW.bt2": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "inactive": "",
+    "hsId": "69150092123",
+    "crId": "5428956",
+    "readAt": "2026-12-16T21:51:08.456Z"
+  },
+  "COW.deal": {
+    "case_status": "Warm",
+    "staffing_status": "97151 Services",
+    "referral_source": "Other",
+    "referral_other": "AzT 11 referral other",
+    "hsId": "70014014118",
+    "crId": "5428980",
+    "readAt": "2026-12-16T21:51:09.124Z"
+  },
+  "COW.bcba": {
+    "case_status": "",
+    "staffing_status": "",
+    "inactive": "",
+    "hsId": "69147402156",
+    "crId": "5428700",
+    "readAt": "2026-12-16T21:51:09.855Z"
+  },
+  "COW.bt1": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "inactive": "",
+    "hsId": "69173279105",
+    "crId": "5428699",
+    "readAt": "2026-12-16T21:51:10.583Z"
+  },
+  "COW.bt2": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "inactive": "",
+    "hsId": "69152281494",
+    "crId": "5428696",
+    "readAt": "2026-12-16T21:51:11.211Z"
+  },
+  "NJW.deal": {
+    "case_status": "Warm",
+    "staffing_status": "Staffed 97153",
+    "referral_source": "Other",
+    "referral_other": "AzT 6 referral other",
+    "hsId": "70015477580",
+    "crId": "5429027",
+    "readAt": "2026-12-16T21:51:11.951Z"
+  },
+  "NJW.bcba": {
+    "case_status": "",
+    "staffing_status": "",
+    "inactive": "",
+    "hsId": "69150686502",
+    "crId": "5428704",
+    "readAt": "2026-12-16T21:51:12.557Z"
+  },
+  "NJW.bt1": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "inactive": "",
+    "hsId": "69145505121",
+    "crId": "5428702",
+    "readAt": "2026-12-16T21:51:13.202Z"
+  },
+  "NJW.bt2": {
+    "case_status": "",
+    "staffing_status": "",
+    "active_cases_count": "",
+    "inactive": "",
+    "hsId": "69162793858",
+    "crId": "5428703",
+    "readAt": "2026-12-16T21:51:13.844Z"
+  },
+  "HM.CO-30": {
+    "hsId": "70006117696",
+    "crId": "",
+    "readAt": "2026-12-17T02:00:48.275Z"
+  },
+  "HM.X01-4": {
+    "hsId": "70018264922",
+    "crId": "",
+    "readAt": "2026-12-17T02:00:48.954Z"
+  },
+  "HM.X01-4b": {
+    "hsId": "69992194733",
+    "crId": "",
+    "readAt": "2026-12-17T02:00:49.577Z"
+  },
+  "HM.X01-4c": {
+    "hsId": "70008904483",
+    "crId": "",
+    "readAt": "2026-12-17T02:00:50.267Z"
+  },
+  "HM.X01-4d": {
+    "hsId": "70000183955",
+    "crId": "",
+    "readAt": "2026-12-17T02:00:50.896Z"
+  },
+  "HM.Q8-4b-T": {
+    "hsId": "69142139487",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:00:51.653Z"
+  },
+  "HM.DOB-B": {
+    "hsId": "69169854484",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:00:52.928Z"
+  },
+  "HM.DOB-T": {
+    "hsId": "69163413283",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:00:53.674Z"
+  },
+  "HM.LV-32a": {
+    "hsId": "69140356436",
+    "crId": "5429085",
+    "inactive": "",
+    "readAt": "2026-12-17T02:00:54.427Z"
+  },
+  "HM.PH-NY-B": {
+    "hsId": "69159393830",
+    "crId": "5429328",
+    "inactive": "",
+    "readAt": "2026-12-17T02:00:59.970Z"
+  },
+  "HM.PH-CO-B": {
+    "hsId": "69152126491",
+    "crId": "5429334",
+    "inactive": "",
+    "readAt": "2026-12-17T02:01:00.691Z"
+  },
+  "HM.EM-BAD-B": {
+    "hsId": "69148495521",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:01:01.375Z"
+  },
+  "HM.DOB-U-B": {
+    "hsId": "69156856245",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:01:02.065Z"
+  },
+  "HM.R20-T": {
+    "hsId": "69162026392",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:01:03.113Z"
+  },
+  "HM.SIG-C-B": {
+    "hsId": "69154462786",
+    "crId": "5429389",
+    "inactive": "",
+    "readAt": "2026-12-17T01:22:08.711Z"
+  },
+  "HM.CR-400-B": {
+    "hsId": "69136877098",
+    "crId": "5429404",
+    "inactive": "Inactive",
+    "readAt": "2026-12-17T02:25:45.934Z"
+  },
+  "HM.CR-400-T": {
+    "hsId": "69153062270",
+    "crId": "5429410",
+    "inactive": "",
+    "readAt": "2026-12-17T02:25:46.734Z"
+  },
+  "HM.CR-400-B2": {
+    "hsId": "69153837230",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:25:47.450Z"
+  },
+  "HM.CR-400-T2": {
+    "hsId": "69148341176",
+    "crId": "",
+    "inactive": "",
+    "readAt": "2026-12-17T02:25:48.082Z"
+  }
+}

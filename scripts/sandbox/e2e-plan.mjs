@@ -213,6 +213,8 @@ export const GATE = Object.freeze({
     btPaused: "1216507227", btHired: "1275661880", btHiringInProcess: "1263122062",
     // PHASE B (BT/RBT RECORDS script needs; BCBA rows INS-C1 / INS-X1): the Make Inactive stages the signal rows move to.
     btDisqualified: "1263175081", bcbaDisqualified: "1275697163",
+    // Zeke 12/16 (R-HIRE): BCBA Hiring In Process, where Send to Onboarding moves a Disqualified BCBA (flow 1925711012).
+    bcbaHiringInProcess: "1275697158",
     // 12/04: two IA stages for the stage-label rows (src/mappings/client/caseStageLabels.mjs: production IDs read
     // 2026-12-04, "the sandbox has the same IDs"; --e2e-preflight prints the pipeline to compare).
     initialAssessment: "1213681739", pendingIaAuth: "1348616086",
@@ -997,12 +999,35 @@ export const isValidEmail = (v) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed(v))
 export const SSN_VALUE = /(^|\D)\d{3}[-. ]?\d{2}[-. ]?\d{4}(\D|$)/;
 // Spec 10.1: the value-shape check applies to every written property except these, by name only.
 export const SSN_SHAPE_EXEMPT_PROPERTIES = Object.freeze(["hubspot_owner_id"]);
+// 12/16 (E3-ENTER-HM part 4, 00:50Z, refused): the BCBA and BT/RBT pipeline IDs are 9 digits (855656544, 822050166), so
+// the hs_pipeline that withPipeline adds to every BCBA / BT/RBT stage edit had the SSN shape. A pipeline or stage property
+// passes the shape check ONLY with a value equal to a known ID of that kind from OBJECT_PIPELINE / STAGES (not by name):
+// any other value in them, and every other property, keeps rule 3.
+const knownIds = (values) => Object.freeze([...new Set(values.filter((v) => typeof v === "string" && v !== "none"))]);
+export const SSN_SHAPE_KNOWN_IDS = Object.freeze(Object.fromEntries([
+  ...Object.values(PIPELINE_PROPERTY).map((p) => [p, knownIds(Object.values(OBJECT_PIPELINE))]),
+  ...Object.values(STAGE_PROPERTY).map((p) => [p, knownIds(Object.values(STAGES))])]));
+export const ssnShapeAllowed = (name, value) => SSN_SHAPE_EXEMPT_PROPERTIES.includes(name) ||
+  (SSN_SHAPE_KNOWN_IDS[name] ?? []).includes(trimmed(value));
 // 12/15 (Zeke: "Please ensure every single record gets this field set ... for each entity Sandbox Test Field is equal to
 // True"): every Case, BCBA and BT/RBT create body carries sandbox_test_field = "true". The U-45a records (created
 // without it) are removed; no create of these objects may leave it out.
 export const RECORD_GATE_CREATE_OBJECTS = Object.freeze(["deal", "bcba", "bt"]);
-export function createRecordGateProblems(object, props = {}) {
+// Zeke 12/17 ("Yes, add both"; matrix CK-22, TK-02): the two Round 2 negatives of the record gate, created WITHOUT
+// sandbox_test_field on purpose (HANDMADE `noRecordGate`). The one narrow allowance: a create passes the guard without
+// the field only when the caller names one of these keys (`recordGateNegative`: --e2e-handmade passes it for exactly
+// these keys), the object is that key's object and the field is blank. Any other key, object or value is refused.
+export const RECORD_GATE_NEGATIVE = Object.freeze({ "RG-NEG-C": "deal", "RG-NEG-T": "bt" });
+export const isRecordGateNegative = (key) => typeof key === "string" && Object.hasOwn(RECORD_GATE_NEGATIVE, key);
+export function createRecordGateProblems(object, props = {}, { recordGateNegative = null } = {}) {
   if (!RECORD_GATE_CREATE_OBJECTS.includes(object)) return [];
+  if (recordGateNegative !== null && recordGateNegative !== undefined) {
+    if (RECORD_GATE_NEGATIVE[recordGateNegative] !== object) {
+      return [`${object} create named as record-gate negative ${JSON.stringify(recordGateNegative)}: only ${Object.entries(RECORD_GATE_NEGATIVE).map(([k, o]) => `${k} (${o})`).join(", ")} (Zeke 12/17)`];
+    }
+    return trimmed(props?.[RECORD_GATE]) === "" ? []
+      : [`${recordGateNegative} create with ${RECORD_GATE} = ${JSON.stringify(props[RECORD_GATE])}: the record-gate negative is created with it blank (Zeke 12/17)`];
+  }
   return trimmed(props?.[RECORD_GATE]) === "true" ? []
     : [`${object} create without ${RECORD_GATE} = "true" (got ${JSON.stringify(props?.[RECORD_GATE] ?? null)}): every Case, BCBA and BT/RBT is created with Sandbox Test = True (Zeke 12/15)`];
 }
@@ -1056,12 +1081,13 @@ export function caseCreateEntryProblems(props = {}) {
 //   forcedRecordGateUntick: no planned edit sets it since the 12/11 pruning removed E6-U45U (the one record-gate
 //   untick); kept so that any untick stays refused.
 // sandbox_test_field = true on an existing record is refused always (Zeke "1 NO"; finding M2).
-export function writeViolations(props = {}, { atCreate = false, object = null, forcedRecordGateUntick = false } = {}) {
-  const problems = atCreate && object ? createRecordGateProblems(object, props) : [];
+//   recordGateNegative: the RECORD_GATE_NEGATIVE key of a create (Zeke 12/17; --e2e-handmade only), else null.
+export function writeViolations(props = {}, { atCreate = false, object = null, forcedRecordGateUntick = false, recordGateNegative = null } = {}) {
+  const problems = atCreate && object ? createRecordGateProblems(object, props, { recordGateNegative }) : [];
   for (const [name, value] of Object.entries(props)) {
     if (GATE_BOXES.includes(name)) problems.push(`${name} is a gate box: the scripts never set it (decision 2)`);
     if (/ssn|social/i.test(name)) problems.push(`${name}: a property name holding ssn / social is never written`);
-    if (typeof value === "string" && SSN_VALUE.test(value.trim()) && !SSN_SHAPE_EXEMPT_PROPERTIES.includes(name)) {
+    if (typeof value === "string" && SSN_VALUE.test(value.trim()) && !ssnShapeAllowed(name, value)) {
       problems.push(`${name}: the value has an SSN shape (rule 3, refused)`);
     }
     if (!atCreate && (CREATE_ONLY_PROPERTIES[object] ?? []).includes(name)) problems.push(`${name}: written on a ${object} create only (B3, Zeke 12/16)`);
@@ -1195,7 +1221,10 @@ export function entryRequirementProblems(object, read, { expectsMissing = [], bc
   return p;
 }
 // A HubSpot read before any other edit on a pushed (linked) record (spec: section (b)).
-export function updateRequirementProblems(object, read, { expectsMissing = [] } = {}) {
+// plannedStage (12/16): the stage ID the record was created in on purpose (a hand-made Case's HANDMADE stage, e.g.
+// X01-4 to X01-4d in the four Cleanup stages). CU-5 still refuses any other excluded stage; only the record's own
+// planned one passes (its stop-rule-2 clear sends nothing: the integration skips an excluded stage).
+export function updateRequirementProblems(object, read, { expectsMissing = [], plannedStage = null } = {}) {
   const p = [];
   if (trimmed(read[RECORD_GATE]) !== "true") missing(RECORD_GATE, "CU-1 / EU-1", p, expectsMissing);
   if (trimmed(read[UPDATES_BOX]) !== "true") missing(UPDATES_BOX, "CU-2 / EU-2 (ticked by the promote workflow; never written)", p, expectsMissing);
@@ -1203,7 +1232,8 @@ export function updateRequirementProblems(object, read, { expectsMissing = [] } 
   if (trimmed(read.test_record) === "true") missing("test_record", "CU-6 / EU-5", p, expectsMissing);
   if (object === "deal") {
     for (const f of ["phi_first_name__cloned_", "phi_last_name"]) if (isBlank(read[f])) missing(f, "CU-7", p, expectsMissing);
-    if (EXCLUDED_CASE_STAGES.includes(trimmed(read.dealstage))) missing("dealstage", "CU-5", p, expectsMissing);
+    const readStage = trimmed(read.dealstage);
+    if (EXCLUDED_CASE_STAGES.includes(readStage) && readStage !== plannedStage) missing("dealstage", "CU-5", p, expectsMissing);
   } else {
     for (const f of ["first_name", "last_name"]) if (isBlank(read[f])) missing(f, "EU-6", p, expectsMissing);
   }
@@ -1315,6 +1345,40 @@ export const REQUIRED_BLANK_DROPPED = Object.freeze([
 ].map(Object.freeze));
 export const requiredNotRun = (check) => REQUIRED_BLANK_DROPPED.filter((d) => d.check === check)
   .map((d) => ({ row: d.leg, text: `${REQUIRED_NOT_RUN_REASON}: NOT RUN (${d.what}; ${d.cells.join(", ")})` }));
+// Zeke 12/16 (B3): the sandbox BCBA `ucaba_email_address` has an EMAIL validation rule (HubSpot refuses a malformed value
+// at write; the rule stays), so the malformed-UCA legs cannot be written. They are UNIT-ONLY: not FAIL, not refused; the
+// run goes on. Each push prints the line where the leg was (b3Line) and its check prints the row NOT RUN (b3NotRun).
+// leg: the matrix row; push: where it was; check: the check that prints it NOT RUN; cells: the matrix cells it filled.
+export const B3_UNIT_ONLY_REASON = "UNIT-ONLY (Zeke 12/16 B3: sandbox EMAIL validation rule)";
+export const B3_UNIT_ONLY = Object.freeze([
+  { leg: "INA-B1m", push: "E3-ENTER-HM", check: "E3-PH", what: "PH-CO-B created with a malformed ucaba_email_address (create from `email`, skip note)", cells: ["BK-03 (INA-B1m)"] },
+  { leg: "INA-B3c", push: "E4-PH", check: "E4-PH-4", what: "PH-NY-B leg 4: ucaba_email_address set malformed (noop + skip note, never activates)", cells: ["BK-03 (INA-B3c)"] },
+  { leg: "BCBA-102", push: "E11-FORCED-LV18-MAL", check: "E11-FORCED-MAL", what: "NY-W BCBA ucaba_email_address set malformed, its paired good edit and its restore",
+    cells: ["BF-10 (NY Round 2, E11.3)", "BK-08 (BCBA-102)"] }
+].map(Object.freeze));
+export const b3NotRun = (check) => B3_UNIT_ONLY.filter((d) => d.check === check)
+  .map((d) => ({ row: d.leg, text: `${B3_UNIT_ONLY_REASON}: NOT RUN (${d.what}; ${d.cells.join(", ")})` }));
+export const b3Line = (leg) => {
+  const d = B3_UNIT_ONLY.find((x) => x.leg === leg);
+  return `${d.leg} ${B3_UNIT_ONLY_REASON}: not written (${d.what}); \`e2e-check.sh ${d.check}\` prints it NOT RUN.`;
+};
+// Zeke 12/16: "A BCBA or BT/RBT is never created in HubSpot in an inactive stage." INS-C1 (an employee created with the
+// Inactive signal already on: SIG-C-B, made in BCBA Disqualified before its first run) is not a real process path. It
+// is removed from the live run: E3.3 parts 4 and 5 print the line below and write nothing (the part numbers are
+// unchanged), its two reads print it NOT RUN, and SIG-C-B is archived (--e2e-archive; HANDMADE `withdrawn`). Its
+// CentralReach employee is left as is. The unit test (src/tests/smoke/inactiveSignal.test.mjs:282) stays.
+// leg: the matrix row; push / part: where it was; check: the read that prints it NOT RUN; cells: the matrix cells it filled.
+export const NOT_REAL_PATH_REASON = "not a real path (Zeke 12/16)";
+export const NOT_REAL_PATH = Object.freeze([
+  { leg: "INS-C1 (set-up)", push: "E3-ENTER-HM", part: 4, check: "E3-SIGCB-PRE", what: "SIG-C-B moved to BCBA Disqualified before its first run, then `inactive` read", cells: ["BK-04 (INS-C1)"] },
+  { leg: "INS-C1", push: "E3-ENTER-HM", part: 5, check: "E3-SIGCB", what: "SIG-C-B Entered with the Inactive signal on (POST, then PUT isActive false)", cells: ["BK-04 (INS-C1)"] }
+].map(Object.freeze));
+export const notRealPathNotRun = (check) => NOT_REAL_PATH.filter((d) => d.check === check)
+  .map((d) => ({ row: d.leg, text: `${NOT_REAL_PATH_REASON}: NOT RUN (${d.what}; ${d.cells.join(", ")})` }));
+export const notRealPathLine = (leg) => {
+  const d = NOT_REAL_PATH.find((x) => x.leg === leg);
+  return `${d.leg} ${NOT_REAL_PATH_REASON}: NOT RUN, nothing is written (${d.what}); \`${d.check === "E3-SIGCB-PRE" ? "--e2e-status" : "e2e-check.sh"} ${d.check}\` prints it NOT RUN.`;
+};
 // Zeke 12/16 ("Yes, fill them"): a Case needs an associated Contact, so every hand-made Case has a Guardian, made
 // first and associated (Parent/Guardian) like the sets. No referral answer or "Other" text: workflow 1954352225
 // copies nothing to the Case (its branches need one of the two).
@@ -1354,6 +1418,18 @@ export const HANDMADE = Object.freeze({
   // 12/11 pruning review: X02-3 is removed with E6.3 / X07a-9 (Zeke hand-ticks the creates box: a ticking test).
   "G-4": { set: "NYW", object: "bt", letter: "F", row: "G-4", proves: ["BR4"], expected: HM_CREATE, ownRecord: OWN_UNLINKED },
   "G-5": { set: "NYW", object: "deal", row: "G-5", proves: ["K4"], guardian: { firstname: `Don Azure Test R${NYW_ROUND} HM G5`, lastname: "Swanson" } },
+  // Zeke 12/17 ("Yes, add both"; matrix CK-22, TK-02): the Round 2 record-gate negatives. Brand-new, created WITHOUT
+  // sandbox_test_field (`noRecordGate`; RECORD_GATE_NEGATIVE is the one allowance of the create guard), every other create
+  // value as a hand-made record of the NY-W set (required fields filled, no Workday ID, no trigger at create). Push E6-RGNEG
+  // then sets the trigger the same day: Entered = Yes on the Case (its Guardian made first), Send to Onboarding with
+  // send_to_credentialing Yes on the BT/RBT. Expected: no CentralReach record, no HubSpot write-back, a record_gate skip
+  // (or no run at all) in App Insights. The positive half (gate true syncs) is every Round 1 record.
+  "RG-NEG-C": { set: "NYW", object: "deal", row: "CK-22 (negative)", proves: ["BR4"], guardian: hmGuardianOf("NYW", "RG-NEG-C"), noRecordGate: true,
+    expectsMissing: { fields: [RECORD_GATE], outcome: "record gate blank: skipped record_gate, no CentralReach call, no HubSpot write-back" },
+    ownRecord: "the record-gate negative: the only Case created without sandbox_test_field (Zeke 12/17)" },
+  "RG-NEG-T": { set: "NYW", object: "bt", letter: "RGT", row: "TK-02 (negative)", proves: ["BR4"], noRecordGate: true,
+    expectsMissing: { fields: [RECORD_GATE], outcome: "record gate blank: skipped record_gate, no CentralReach call, no HubSpot write-back" },
+    ownRecord: "the record-gate negative: the only BT/RBT created without sandbox_test_field (Zeke 12/17)" },
   // 12/15 (Zeke: "every single record gets this field set ... Sandbox Test Field is equal to True"): U-45a-C / B / T
   // (created without sandbox_test_field, row U-45) are removed; no record is created without it (createRecordGateProblems).
   // LV-29, U-26, U-32 test a Workday ID held at create: approved EXCEPTIONS (ruling d), never created.
@@ -1402,12 +1478,16 @@ export const HANDMADE = Object.freeze({
   // ---- PHASE B (12/14; BCBA change set B-064 / RECORDS as corrected by its review) ----
   // The BCBA fallback records (12/14 option b). Created at E2.2 with NO Case association; Entered at E3.3 (PH-NY-B,
   // PH-CO-B) by push E3-ENTER-HM. Every Active / Inactive verdict is the CentralReach GET `isActive` (CHECKS E3-PH, E4-PH-*).
+  // Zeke 12/16 (B3): INA-B1m (the create with a malformed UCA) is UNIT-ONLY (B3_UNIT_ONLY). PH-CO-B still carries
+  // INS-X1 (1), INS-X1 (2) and INS-X2 (push E11-TERM, check E11-PH), which need an Inactive placeholder (no valid UCA at
+  // create), not a malformed value: it is created with the UCA blank, like PH-NY-B. A valid UCA would create it Active
+  // (not a placeholder), and INS-X1 (2) would no longer test a valid UCA arriving after the signal.
   "PH-NY-B": { set: "NYW", object: "bcba", letter: "PHNY", row: "INA-B1", proves: ["B4"], bcbaEmailFallback: true,
     extra: { ucaba_email_address: "", email: `zeke+bcba_hm_phny_azure_test_${setById("NYW").round}${EMAIL_AT}` },
     expected: "INA-B1 HARD GATE: one create POST from `email` (lower-cased), then GET + PUT isActive false; CentralReach GET isActive = false" },
-  "PH-CO-B": { set: "COW", object: "bcba", letter: "PHCO", row: "INA-B1m", proves: ["B4"], bcbaEmailFallback: true,
-    extra: { ucaba_email_address: "azure-test-not-an-email", email: `zeke+bcba_hm_phco_azure_test_${setById("COW").round}${EMAIL_AT}` },
-    expected: "INA-B1m: POST from `email`, PUT isActive false; last_sync_error \"Synced; not sent (unreadable value): ucaba_email_address\"; CentralReach GET isActive = false" },
+  "PH-CO-B": { set: "COW", object: "bcba", letter: "PHCO", row: "INS-X1 set-up", proves: ["B4"], bcbaEmailFallback: true,
+    extra: { ucaba_email_address: "", email: `zeke+bcba_hm_phco_azure_test_${setById("COW").round}${EMAIL_AT}` },
+    expected: "INS-X1 set-up (placeholder, UCA blank): one create POST from `email` (lower-cased), then GET + PUT isActive false; CentralReach GET isActive = false" },
   // 12/15 (Zeke Q12-3; run sheet R7-B2, R7-B9, R8-3; matrix INA-B1): made with the NJ-B set records (E2.1 / E2.2, no trigger,
   // no Case association) and Entered at E5.3 a (push E5-BACKUP): a webhook create like PH-NY-B. The backup half of INA-B1
   // is UNIT-ONLY (employeeCreateWebhookOnly.test.mjs:135, :164).
@@ -1428,7 +1508,9 @@ export const HANDMADE = Object.freeze({
   ...sdiRecords(),
   // FIX PASS M6 (matrix INS-C1, run sheet R7-B2 / R7-B5): record SIG-C-B (CO values, valid UCA), made before E3.3; E3.3
   // moves it to BCBA Disqualified 1275697163, reads `inactive` = Inactive (flow 1925691739), then sets the trigger pair.
+  // Zeke 12/16: withdrawn (NOT_REAL_PATH): never written again, never re-created; archived by --e2e-archive.
   "SIG-C-B": { set: "COW", object: "bcba", letter: "SIGCB", row: "INS-C1", proves: ["B4"], ownRecord: "created in a Make Inactive stage before its first run (the signal at create)",
+    withdrawn: NOT_REAL_PATH_REASON,
     expected: "INS-C1: one POST, then one PUT isActive false (INACTIVE_SIGNAL_DEACTIVATED); CentralReach GET isActive = false" },
   // INS-C2 (BT/RBT text wins, ruling 8): created WITHOUT the pair; API to Terminated 1299798140; `inactive` read; then the pair.
   "INS-C2-T": { set: "COW", object: "bt", letter: "INSC2", row: "INS-C2", proves: ["T2"], extra: { final_confirmed_start_date_1: "2027-01-04" },
@@ -1440,13 +1522,45 @@ export const WALK_C_BLANKS = Object.freeze(Object.entries(HANDMADE["WALK-C"].ext
 // triggers, by GATE.stages key of the stage they move the Case to (written here: the walk helper holds no ID).
 export const STAGE_MOVE_WORKFLOWS = Object.freeze({ iaInProcess: "1925730152", iaComplete: "1925715582", serviceReady: "1925725488",
   firstThreeDays: "1925730309", ongoing: "1925691755", reassessment: "1925724586" });
+// Zeke 12/17 (CK-22, TK-02): the App Insights read of a record-gate negative (Zeke pastes it; no az from the run). One
+// row per log call (the record-timeline grouping: Node prints the meta over several lines, one `traces` row each), kept
+// when the call names the record. The gate property is SYNC_RECORD_GATE_PROPERTY = sandbox_test_field.
+export const RECORD_GATE_SKIP_KQL = String.raw`let id = "<HubSpot ID>"; traces | where timestamp > ago(2h) ` +
+  String.raw`| where tostring(customDimensions.Category) == "Host.Function.Console" or tostring(customDimensions.Category) endswith ".User" ` +
+  String.raw`| extend proc = strcat(cloud_RoleInstance, "/", tostring(customDimensions.ProcessId)), line = trim_start(@"\s+", message) ` +
+  String.raw`| order by proc asc, timestamp asc ` +
+  String.raw`| extend callNo = row_cumsum(iff((line == "}" or line matches regex @"^[A-Za-z_$][\w$]*: ") and proc == prev(proc), 0, 1)) ` +
+  String.raw`| summarize at = min(timestamp), text = strcat_array(make_list(line), " ") by proc, callNo ` +
+  String.raw`| where text has id | extend recordGateSkip = text contains "reasonCode: 'record_gate'" | project at, recordGateSkip, text | order by at asc`;
+export function recordGateNegativeLine(key, checkId, matrixRow, crIdProperty) {
+  return `Read \`e2e-check.sh ${checkId}\` (${matrixRow} negative on ${key}, sandbox_test_field blank, trigger set): CentralReach lookup by ` +
+    `HubSpot ID none; HubSpot last_sync_status, last_sync_at, last_sync_error and ${crIdProperty} blank. App Insights (Zeke; set id to ` +
+    `${key}'s HubSpot ID from handmade-e2e.json; the gate property is SYNC_RECORD_GATE_PROPERTY = ${RECORD_GATE}): ${RECORD_GATE_SKIP_KQL}. ` +
+    "Expected: only calls with recordGateSkip true (\"Sync run summary.\" outcome 'skipped', reasonCode 'record_gate', gate 'create'), or no " +
+    "call at all (the sandbox webhook flows enrol only Sandbox Test = true and the poller does not queue the record: record which). " +
+    "FAIL: any call with outcome 'success' or 'error', or a CentralReach request.";
+}
 // Keys of records a push creates (saved in handmade-e2e.json like the hand-made records).
 export const PUSH_CREATED = Object.freeze({
 });
 
+// 12/16: the stage ID a hand-made Case was created in on purpose (its HANDMADE `stage`), else null. The CU-5 read
+// before an update compares the record's stage with this (updateRequirementProblems plannedStage).
+export const handmadePlannedStage = (key) => {
+  const hm = HANDMADE[key];
+  return hm?.object === "deal" && hm.stage ? STAGES[hm.stage] ?? null : null;
+};
+
 // The properties of one hand-made record (spec 3.3): no gate box, Entered blank, no credentials.
 // Record first (Zeke 2026-11-25; gap 3): a hand-made BCBA / BT/RBT carries its own email on the record (no Contact).
 export function handmadeProps(key) {
+  const props = handmadePropsWithGate(key);
+  // Zeke 12/17 (CK-22, TK-02): a record-gate negative is created without sandbox_test_field (left out, not "false").
+  if (!HANDMADE[key].noRecordGate) return props;
+  const { [RECORD_GATE]: gate, ...withoutGate } = props;
+  return withoutGate;
+}
+function handmadePropsWithGate(key) {
   const hm = HANDMADE[key];
   if (!hm) throw new Error(`Unknown hand-made key ${key}.`);
   const v = createValues(hm.set);
@@ -1498,7 +1612,8 @@ export const PH_LEGS = Object.freeze([
   { leg: 1, row: "INA-B2", props: { medicaid_id__ny: { $tag: "E49-1" } }, note: "update sent; isActive false" },
   { leg: 2, row: "INA-B3b", props: { bcba_informed_start_date: START_DATE_VALUE, medicaid_id__nj: { $tag: "E49-2" } }, note: "a start date never activates a BCBA; isActive false" },
   { leg: 3, row: "INA-B4", props: { email: phEmail("4") }, primaryEmail: phEmail("4"), note: "primaryEmail = the new `email` (UCA blank); isActive false" },
-  { leg: 4, row: "INA-B3c", props: { ucaba_email_address: "azure-test-not-an-email" }, skip: true, note: "noop + skip note (unreadable ucaba_email_address); isActive false" },
+  // Zeke 12/16 (B3): UNIT-ONLY (b3: the E4-PH part prints b3Line and writes nothing; CHECKS E4-PH-4 prints it NOT RUN).
+  { leg: 4, row: "INA-B3c", props: { ucaba_email_address: "azure-test-not-an-email" }, skip: true, b3: true, note: "noop + skip note (unreadable ucaba_email_address); isActive false" },
   { leg: 5, row: "INA-B3", props: { ucaba_email_address: PH_UCA_LEG5 }, primaryEmail: PH_UCA_STORED, active: true,
     note: "ONE PUT: isActive true + primaryEmail = the UCA trimmed and lower-cased; isActive true" },
   { leg: 6, row: "EMAIL-CASE", props: { ucaba_email_address: PH_UCA_LEG6 }, noop: true, active: true, note: "same address (case and a trailing space): noop, primaryEmail unchanged" },
@@ -1517,6 +1632,11 @@ export const isNegativeTestRecord = (key) => {
   return h.row === "CR-400" || /^error\b/.test(String(h.expectsMissing?.outcome ?? "")) || /^error\b/.test(String(h.expected ?? ""));
 };
 export const NEGATIVE_TEST_RECORDS = Object.freeze(Object.keys(HANDMADE).filter(isNegativeTestRecord));
+// Zeke 12/16: a hand-made record withdrawn from the run (HANDMADE `withdrawn`, e.g. SIG-C-B: NOT_REAL_PATH). It is
+// never written again or re-created, and --e2e-archive may archive it even though it holds a CentralReach ID (that
+// CentralReach employee is left as is).
+export const isWithdrawnRecord = (key) => Boolean(HANDMADE[key]?.withdrawn);
+export const WITHDRAWN_RECORDS = Object.freeze(Object.keys(HANDMADE).filter(isWithdrawnRecord));
 // The date --e2e-contact-dob writes on the workflow-made Contact of a hand-made BT/RBT ("" = none: not a BT/RBT, the
 // switch off, a row that expects it missing (DOB-T), a copied or exception record).
 export function handmadeContactDob(key) {
@@ -1751,7 +1871,7 @@ export const wChainTRow = (pushId) => `W-CHAIN-T@${pushId}`;
 // value: CentralReach isActive must still be false (chainWant). crOnly: the HubSpot `inactive` read is not a set-up change
 // here (the legs expect Inactive), so only the CentralReach read decides.
 // check: the pre-read check the operator runs first (run sheet R7-T6 "part 0"; printed on the part-1 plan line).
-export const E13_SIG_PRE = Object.freeze({ pre: "INS-X1 (NJW-T)", check: "E13-PRE-SIG", legChecks: ["E13-SIG"], recordOnly: true, crOnly: true });
+export const E13_SIG_PRE = Object.freeze({ pre: "INS-X1 (NJW-T)", check: "E13-PRE-SIG", legChecks: ["E13-SIG", "E13-INSX2"], recordOnly: true, crOnly: true });
 function withChainPre(pushId, edits) {
   const { set, record } = W_CHAIN_T_PRE[pushId];
   const i = edits.findIndex((e) => e.set === set && e.record === record && !e.manual && !e.hold);
@@ -1786,22 +1906,21 @@ function buildPushes() {
       ...["X01-4", "X01-4b", "X01-4c", "X01-4d"].map((k) => hmEntered(k, { crUnchanged: true })),
       ...["Q8-4b-T", "DOB-B", "DOB-T"].map((k) => hmEntered(k, { error: true })),
       ...(BTRBT_DOB_VIA_CONTACT ? [hmEntered("LV-32a")] : []),
-      manual("Read `e2e-check.sh E3-HM` (errors name the field; Q8-4b-T: Unreadable value: email, no create; DOB-B / DOB-T: Missing required field date_of_birth, no create; X01-4 to X01-4d skipped excluded_stage; LV-32a / b one create each); then part 2 clears Entered on the records that did not create (stop rule 2)."),
+      manual("Read `e2e-check.sh E3-HM` (errors name the field; Q8-4b-T: Unreadable value: email, no create; DOB-B / DOB-T: Missing required field date_of_birth, no create; X01-4 to X01-4d: last_sync_status stays blank (the integration writes nothing to HubSpot for an excluded stage; skipped excluded_stage is the log outcome, read in App Insights); LV-32a one create, success); then part 2 clears Entered on the records that did not create (stop rule 2)."),
       ...["CO-30", "X01-4", "X01-4b", "X01-4c", "X01-4d", "Q8-4b-T", "DOB-B", "DOB-T"].map((k) => hmClear(k)),
-      // PHASE B (BCBA review R7-B2; BT/RBT R20): the fallback records (INA-B1 HARD GATE, INA-B1m) and three negatives.
+      // PHASE B (BCBA review R7-B2; BT/RBT R20): the fallback records (INA-B1 HARD GATE; PH-CO-B, the INS-X1 set-up) and three negatives.
+      // Zeke 12/16 (B3): INA-B1m is UNIT-ONLY; PH-CO-B is created with the UCA blank (HANDMADE note).
       hmEntered("PH-NY-B"), hmEntered("PH-CO-B"),
       ...PHASE_B_NEGATIVES.map((k) => hmEntered(k, { error: true })),
       manual("Read `e2e-check.sh E3-PH` (INA-B1 HARD GATE on PH-NY-B: create from `email`, then isActive false by a CentralReach GET; if true, STOP the E4.9 legs. " +
-        "INA-B1m on PH-CO-B: isActive false, last_sync_error \"Synced; not sent (unreadable value): ucaba_email_address\"; EM-BAD-B: Unreadable value: email; " +
+        "PH-CO-B (INS-X1 set-up, UCA blank): create from `email`, isActive false; " + b3Line("INA-B1m") + " EM-BAD-B: Unreadable value: email; " +
         "DOB-U-B / R20-T: Unreadable date: date_of_birth; none of the three in CentralReach). Then part 3 clears Entered on the three negatives; archive them with --e2e-archive (QQ)."),
       ...PHASE_B_NEGATIVES.map((k) => hmClear(k)),
-      // FIX PASS M6 (matrix INS-C1 on SIG-C-B, run sheet R7-B5): Disqualified before the first run, `inactive` read, then Entered.
-      manual("Then the SIG-C-B set-up (INS-C1): the next part moves it to BCBA Disqualified 1275697163."),
-      hm("SIG-C-B", { [STAGE_PROPERTY.bcba]: stage("bcbaDisqualified") }, "INS-C1 (set-up: Disqualified before the first run)", { crUnchanged: true,
-        expectsMissing: { fields: [CR_ID_PROPERTY.bcba, UPDATES_BOX], outcome: "unlinked, Entered blank: nothing sent" } }),
-      manual("Read SIG-C-B in HubSpot (`--e2e-status E3-SIGCB-PRE`): `inactive` = Inactive (flow 1925691739); if blank, wait and read again, never write it. Then the next part."),
-      hmEntered("SIG-C-B"),
-      manual("Read `e2e-check.sh E3-SIGCB` (INS-C1: one POST, then one PUT isActive false; GET false; HS success).")
+      // Zeke 12/16 (NOT_REAL_PATH): INS-C1 on SIG-C-B (Disqualified before the first run, then Entered) is not a real path.
+      // Parts 4 and 5 stay (the part numbers are unchanged) but only print the NOT RUN line; nothing is written on SIG-C-B.
+      manual(`E3.3 ends here. Parts 4 and 5 (SIG-C-B, INS-C1) write nothing: ${NOT_REAL_PATH_REASON}.`),
+      manual(notRealPathLine("INS-C1 (set-up)")),
+      manual(notRealPathLine("INS-C1"))
     ] },
     "E3-CR400": { step: "E3.4", edits: [
       hmEntered("CR-400-B", { error: true }), hmEntered("CR-400-T", { error: true, waitSeconds: 60 }),
@@ -1809,6 +1928,25 @@ function buildPushes() {
       hmEntered("CR-400-B2", { error: true }), hmEntered("CR-400-T2", { error: true }),
       manual("Read the candidate-2 runs; then part 3 clears Entered on every CR-400 record that was refused (stop rule 2)."),
       hmClear("CR-400-B"), hmClear("CR-400-T")
+    ] },
+    // Zeke 12/16 ("A Disqualified record can be re-hired, send this"): R-HIRE, on CR-400-B (hs 69136877098, CentralReach
+    // 5429404): a BCBA this run created in CentralReach by accident at E3.4 (CR-400 candidate 1; send_to_onboarding cleared
+    // by stop rule 2), Active, updates box ticked, and read by no later leg. Part 1: BCBA Disqualified; flow 1925691739
+    // ("BCBA - Make Inactive") sets `inactive` = Inactive and the integration sets isActive false. Part 2: Send to
+    // Onboarding (the trigger pair); flow 1925711012 moves the stage to Hiring In Process 1275697158 and flow 1925730618
+    // clears `inactive`: expected isActive true again, success, and the same employee_id (no second POST).
+    // CONFLICT (reported 12/16, open for Zeke): BK-04 ("clearing inactive ... never sends isActive true"), INS-B2 / INS-X2
+    // and src (inactiveSignal.test.mjs: the integration never re-activates) expect isActive to stay false once the
+    // signal cleared, so with the deployed code the part 2 isActive true read FAILS until the code changes.
+    // The same-day rule (triggerSameDayProblem) refuses part 2 after midnight US/Eastern of CR-400-B's create day.
+    "E3-RHIRE": { step: "R-HIRE", edits: [
+      hm("CR-400-B", { [STAGE_PROPERTY.bcba]: stage("bcbaDisqualified") }, "R-HIRE (1)", { note: "flow 1925691739 sets `inactive` = Inactive; one PUT isActive false" }),
+      manual("Read `e2e-check.sh E3-RHIRE-1` (R-HIRE (1) on CR-400-B: `inactive` = Inactive, set by flow 1925691739; CentralReach isActive false; last_sync_status success; " +
+        "employee_id unchanged). If `inactive` is still blank, read again; never write it. Then part 2."),
+      hm("CR-400-B", { ...EMPLOYEE_ENTRY_PROPS }, "R-HIRE (2)", { note: "Send to Onboarding: flow 1925711012 -> Hiring In Process 1275697158, flow 1925730618 clears `inactive`; " +
+        "expected one update (no POST), isActive true, the same employee_id" }),
+      manual("Read `e2e-check.sh E3-RHIRE-2` (R-HIRE (2) on CR-400-B: stage Hiring In Process 1275697158; `inactive` blank, cleared by flow 1925730618; CentralReach isActive true; " +
+        "last_sync_status success; employee_id unchanged, the same CentralReach employee: no second POST). Zeke reads the App Insights KQL for the POST count.")
     ] },
     // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E3-LV30 (E3.6) and HM-LV30 removed (LV-30 UNIT-ONLY).
     // Coverage fix 12/11: E3-REENROL removed (12/15: row REENROL has no live check; see HANDMADE).
@@ -1922,11 +2060,12 @@ function buildPushes() {
       manual("Read `e2e-check.sh E4-ACT` again: the NY-W BT/RBT 1 and U2-3b-T still isActive true (INA-X1 HARD GATE: if false, STOP).")
     ] },
     // PHASE B (BCBA review R7-B8): legs 0 to 9 on PH-NY-B; each leg one part, read by `e2e-check.sh E4-PH-<leg>`.
+    // Zeke 12/16 (B3): a b3 leg (leg 4, INA-B3c) keeps its part, which only prints the UNIT-ONLY line (part numbers unchanged).
     "E4-PH": { step: "E4.9", edits: [
       manual("Leg 0: read PH-NY-B in HubSpot: sandbox_test_field true and centralreach_updates_only true, else STOP. Then leg 1."),
-      ...PH_LEGS.flatMap((leg) => [hm("PH-NY-B", leg.props, leg.row, { ...(leg.skip ? { skip: true } : {}), ...(leg.noop ? { crUnchanged: true } : {}),
+      ...PH_LEGS.flatMap((leg) => (leg.b3 ? [manual(`Leg ${leg.leg}: ${b3Line(leg.row)} Nothing to write or read; then the next leg.`)] : [hm("PH-NY-B", leg.props, leg.row, { ...(leg.skip ? { skip: true } : {}), ...(leg.noop ? { crUnchanged: true } : {}),
         ...(leg.expectsMissing ? { expectsMissing: leg.expectsMissing } : {}), note: leg.note }),
-        manual(`Read \`e2e-check.sh E4-PH-${leg.leg}\` (${leg.row}: ${leg.note}); then the next leg.`)])
+        manual(`Read \`e2e-check.sh E4-PH-${leg.leg}\` (${leg.row}: ${leg.note}); then the next leg.`)]))
     ] },
     // FIX PASS M2 (matrix B7-C; run sheet R7-B9): the NJ-B BCBA's workflow-made Contact filled by script after E2.1 and before the
     // E5.3 a trigger (same US/Eastern day, N-01); the webhook create (12/15) carries the B7 values (ZIP 07103 keeps its zero).
@@ -1966,6 +2105,17 @@ function buildPushes() {
     // ---- E6 (fresh negatives, each used once) ----
     "E6-G4": { step: "E6.1", edits: [hm("G-4", { home_apt: tag("E6") }, "G-4", { crUnchanged: true, expectsMissing: UNLINKED("no webhook, not queued, no CR call") })] },
     "E6-G5": { step: "E6.4", edits: [{ created: "G-5-guardian", props: { firstname: tag("E6") }, row: "G-5", crUnchanged: true }] },
+    // Zeke 12/17 ("Yes, add both"; matrix CK-22, TK-02): the record-gate negatives, lane H in Round 2. RG-NEG-C (its Guardian
+    // made first) and RG-NEG-T are created by `--e2e-handmade --only RG-NEG-C,RG-NEG-T --write` with sandbox_test_field
+    // left out, then each gets its trigger the same day: Entered = Yes on the Case (part 1), Send to Onboarding with
+    // send_to_credentialing Yes on the BT/RBT (part 2). Each trigger edit gets the 5-minute pause of run rule 1 (one poller
+    // cycle) before its read.
+    "E6-RGNEG": { step: "E6.5 (12/17)", edits: [
+      hmEntered("RG-NEG-C", { note: "record gate blank: no webhook (the flows enrol only Sandbox Test = true), not queued, no CentralReach call, no HubSpot write" }),
+      manual(recordGateNegativeLine("RG-NEG-C", "E6-RGNEG-C", "CK-22", "client_id_number") + " Then part 2."),
+      hmEntered("RG-NEG-T", { note: "record gate blank: no webhook (the flows enrol only Sandbox Test = true), not queued, no CentralReach call, no HubSpot write" }),
+      manual(recordGateNegativeLine("RG-NEG-T", "E6-RGNEG-T", "TK-02", "employee_id"))
+    ] },
     // 12/15 (Zeke: Sandbox Test = True on every record): E6-U45 (E6.6, Entered on the U-45a records without the field) removed.
     // 12/11 pruning: E6-G3 (E6.2), E6-X042 (E6.5), E6-U45U (E6.7), E6-G7 (E6.8) and E6-LV28 (E6.9) removed: each ticks or
     // unticks a trigger or gate box by hand, or (LV-28) stops a create; Zeke 12/11 BB4 items 1 and 4.
@@ -2246,8 +2396,9 @@ function buildPushes() {
       // PHASE B (BT/RBT review): X01-1 (a) an edit while Terminated, then INS-T2 Hired (flow 1925710999 clears `inactive`), then X01-1 (b).
       hm("U2-3b-T", { home_apt: tag("E11ta") }, "X01-1 (a)", { note: "an edit in Terminated: update sent, isActive false" }),
       manual("Read `e2e-check.sh E11-RESTORE-A` (X01-1 (a): isActive false). Then part 3."),
-      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btHired"), home_apt: tag("E11t2") }, "INS-T2", { note: "flow 1925710999 clears `inactive`; the integration never re-activates: isActive false" }),
-      manual("Read `e2e-check.sh E11-RESTORE-A` (INS-T2: isActive false). Then part 4."),
+      // B6 (Zeke 12/17): INS-T2 expects isActive true (re-activated); its own check E11-INST2 prints NOT PROVEN (B6_PENDING_REASON) on false.
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btHired"), home_apt: tag("E11t2") }, "INS-T2", { note: "flow 1925710999 clears `inactive`; B6: isActive true (re-activated)" }),
+      manual("Read `e2e-check.sh E11-INST2` (INS-T2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change). Then part 4."),
       hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btResigned"), home_apt: tag("E11r") }, "X01-1 (b), X07b-2")
     ] },
     // Ruling a (R4-9): U-28 after E11-RESTORE-A (test_record blank again), so its run is not skipped. Order: the
@@ -2264,15 +2415,17 @@ function buildPushes() {
       hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: stage("bcbaResigned"), medicaid_id__co: tag("E11r") }, "X01-1, X07b-2", { waitSeconds: 300 }),
       // PHASE B (BCBA review E11.1b): INS-B2 after U-28 / X01-1; INS-X1 / INS-X2 on PH-CO-B.
       manual("Read `e2e-check.sh E11-TERM` (X01-1); then part 5."),
+      // B6 (Zeke 12/17): INS-B2 and INS-X2 expect isActive true (re-activated); their checks E11-INSB2 / E11-INSX2 print
+      // NOT PROVEN (B6_PENDING_REASON) on false.
       hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11h") }, "INS-B2", { waitSeconds: 300,
-        note: "the flow clears `inactive`; the integration never re-activates: isActive false" }),
-      manual("Read `e2e-check.sh E11-TERM` (INS-B2: isActive false); then part 6."),
+        note: "the flow clears `inactive`; B6: isActive true (re-activated)" }),
+      manual("Read `e2e-check.sh E11-INSB2` (INS-B2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change); then part 6."),
       hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaDisqualified"), medicaid_id__co: tag("E11x1") }, "INS-X1 (1)", { note: "ONE PUT with the edit and isActive false" }),
       manual("Read `e2e-check.sh E11-PH` (INS-X1 (1): one PUT, isActive false); then part 7."),
       hm("PH-CO-B", { ucaba_email_address: PH_CO_VALID_UCA }, "INS-X1 (2)", { note: "ONE PUT: primaryEmail = the UCA, isActive false" }),
       manual("Read `e2e-check.sh E11-PH` (INS-X1 (2)); then part 8."),
-      hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11x2") }, "INS-X2", { note: "isActive false" }),
-      manual("Read `e2e-check.sh E11-PH` (INS-X2: isActive false).")
+      hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11x2") }, "INS-X2", { note: "B6: isActive true (re-activated; the valid UCA is set)" }),
+      manual("Read `e2e-check.sh E11-INSX2` (INS-X2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change).")
     ] },
     "E11-ERR-B": { step: "E11.2", edits: [
       // RR-1 (ruling 11): U-25 is ONLY the "blank `workday_id` never clears 148668" leg: no checklist tick (no set-up needs one).
@@ -2320,16 +2473,14 @@ function buildPushes() {
     // (record first, 11/25), so the bad value is set directly and restored in this same push. Q8: the bad email is skipped
     // (status success, last_sync_error names the property, CentralReach keeps its email) and the rest of the record is sent,
     // so a paired good edit is written while the bad value is still there (D-2026-12-09-18).
+    // Zeke 12/16 (B3): BCBA-102 (the NY-W BCBA malformed `ucaba_email_address`), its paired good edit and its restore are
+    // UNIT-ONLY (B3_UNIT_ONLY): removed; part 1 prints the line. BT-078 (BT/RBT `email`, no such rule) runs as before.
     "E11-FORCED-LV18-MAL": { step: "E11.3", edits: [
-      manual(chainPreLine("E11-FORCED-LV18-MAL")), // FINAL M9 (W-CHAIN-T)
-      // 12/02 Zeke (Q-058): the BCBA primary-email source is `ucaba_email_address` (BCBA-102 leg and its restore).
-      ed("NYW", "bcba", { ucaba_email_address: "azure-test-not-an-email" }, "BCBA-102", { skip: true }),
+      manual(`${chainPreLine("E11-FORCED-LV18-MAL")} ${b3Line("BCBA-102")}`), // FINAL M9 (W-CHAIN-T)
       ed("NYW", "bt2", { email: "azure-test-not-an-email" }, "BT-078", { ...chainPre("E11-FORCED-LV18-MAL"), skip: true }),
-      manual("Read the two skip runs (Q8: status success, last_sync_error names the property, CentralReach keeps its email); the paired good edits follow while the bad email is still there."),
-      ed("NYW", "bcba", { medicaid_id__ny: tag("E11q") }, "BCBA-102 paired good edit"),
+      manual("Read the BT-078 skip run (Q8: status success, last_sync_error names the property, CentralReach keeps its email); the paired good edit follows while the bad email is still there."),
       ed("NYW", "bt2", { home_apt: tag("E11q") }, "BT-078 paired good edit"),
-      manual("Read the paired runs (status success; the good value is in CentralReach: manual read, NOT PROVEN until read); then the restores."),
-      ed("NYW", "bcba", { ucaba_email_address: before("E11-FORCED-LV18-MAL") }, "restore BCBA-102", { expectsMissing: { fields: ["ucaba_email_address"], outcome: "the restore fills it" } }),
+      manual("Read the paired run (status success; the good value is in CentralReach: manual read, NOT PROVEN until read); then the restore."),
       ed("NYW", "bt2", { email: before("E11-FORCED-LV18-MAL") }, "restore BT-078", { optionalBefore: true })
     ] },
     "E11-FORCED-LV19": { step: "E11.3", edits: [{ set: "COW", record: "deal", row: "LV-19",
@@ -2469,9 +2620,14 @@ function buildPushes() {
       ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btDisqualified") }, "INS-X1 (BT/RBT, set-up)", { activePreRead: E13_SIG_PRE }),
       manual("Read `--e2e-status E13-SIG-INA` (the NJ-W BT/RBT 1 `inactive` = Inactive, flow 1925715567 in its history; else STOP); then part 2."),
       ed("NJW", "bt1", { final_confirmed_start_date_1: START_DATE_VALUE }, "INS-X1 (BT/RBT)", { note: "a start date in a Make Inactive stage: isActive false" }),
-      manual("Read `e2e-check.sh E13-SIG` (INS-X1: isActive false); then part 3."),
-      ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess"), home_apt: tag("E13s") }, "INS-X2 (BT/RBT)", { note: "isActive false" }),
-      manual("Read `e2e-check.sh E13-SIG` (INS-X2: isActive false).")
+      manual("Read `e2e-check.sh E13-SIG` (INS-X1: isActive false); then push E13-INSX2.")
+    ] },
+    // B6 (Zeke 12/17): INS-X2 (BT/RBT), the E13.3 part 3 leg, is its own push so its read (check E13-INSX2, ACTIVE_TIMELINE
+    // NJW bt1 true from here) can expect isActive true (re-activated: the signal cleared, a start date set) while the INS-X1
+    // read of E13-SIG keeps false. A false read prints NOT PROVEN (B6_PENDING_REASON), not FAIL.
+    "E13-INSX2": { step: "E13.3 (INS-X2)", edits: [
+      ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess"), home_apt: tag("E13s") }, "INS-X2 (BT/RBT)", { note: "B6: isActive true (re-activated)" }),
+      manual("Read `e2e-check.sh E13-INSX2` (INS-X2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change).")
     ] },
     // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E15-P2 (E15.1) and the LV-15 record removed (R7-C20, R7-C22; LV-15 REMOVED; no tick hand step).
     // Record first (Zeke 2026-11-25): every leg that changed an employee value on the script's employee Contact and
@@ -2548,6 +2704,7 @@ export function editHolds(e, gate = GATE) {
   if (e.hold) holds.push(e.hold);
   if (e.handmade && HANDMADE[e.handmade]?.hold) holds.push(`${e.handmade}: ${HANDMADE[e.handmade].hold}`);
   if (e.handmade && HANDMADE[e.handmade]?.exception) holds.push(`${e.handmade}: EXCEPTION (approved): ${HANDMADE[e.handmade].exception}`);
+  if (e.handmade && HANDMADE[e.handmade]?.withdrawn) holds.push(`${e.handmade}: withdrawn, never written again: ${HANDMADE[e.handmade].withdrawn}`);
   for (const [name, raw] of Object.entries(e.props ?? {})) {
     if (!raw || typeof raw !== "object") continue;
     if ("$stage" in raw && (gate.stages?.[raw.$stage] ?? null) === null) holds.push(`${name}: ${gateHold("stages", raw.$stage)}`);
@@ -2627,7 +2784,7 @@ export function employeeEntryProblems() {
   }
   const employees = [
     ...SET_IDS.flatMap((s) => Object.entries(createValues(s)).filter(([r]) => ["bcba", "bt"].includes(objectOfRecord(r))).map(([r, body]) => [`${s}.${r}`, body])),
-    ...Object.keys(HANDMADE).filter((k) => ["bcba", "bt"].includes(HANDMADE[k].object) && !HANDMADE[k].exception).map((k) => [`HM.${k}`, handmadeProps(k)])];
+    ...Object.keys(HANDMADE).filter((k) => ["bcba", "bt"].includes(HANDMADE[k].object) && !HANDMADE[k].exception && !HANDMADE[k].withdrawn).map((k) => [`HM.${k}`, handmadeProps(k)])];
   for (const [key, body] of employees) {
     const named = Object.keys(EMPLOYEE_ENTRY_PROPS).filter((k) => k in (body ?? {}));
     if (named.length && !isEntry(body)) problems.push(`${key}: create body names ${named.join(", ")} without both of ${JSON.stringify(EMPLOYEE_ENTRY_PROPS)}`);
@@ -2643,14 +2800,74 @@ export const createTriggerProblems = () => [...caseEntryProblems().map((x) => `C
 // every Entered edit the push log already holds for this push (an earlier run, e.g. the NY-W smoke
 // `--e2e-push E3-ENTER-W --only NYW`): an Entered value is never written twice. When edits before the first
 // remaining one were left out, its wait (the spacing after the previous set) is already over: dropped.
-export function editsToWrite(pushId, partIndex, { only = null, log = null } = {}) {
+// 12/16 (resume a cut-off part, --only-steps / --settle-only): onlySteps writes only the named steps of the part (every
+// other step is left in `skipped`); settleOnly re-runs only the settle read and step-ledger line of a step whose write is
+// "done" in the push log (the edit carries settleOnly: { time, doneAt }; it is never written again). A name not in the
+// part (after --only), named twice in the part, in both lists, an --only-steps step already written, or a --settle-only
+// step that is not a done stage update is a problem (the part is refused). Steps keep the part's order.
+// 12/17 (E3-ENTER-HM part 2 resume at 00:22Z re-wrote done CLEAR edits): --settle-only without --only-steps runs ONLY the
+// settle-only steps (every other step goes to `skipped`, nothing is written). Any single edit with a "done" push-log entry
+// for the same edit index AND the same target (clears and other non-Entered edits too) is never written again: it is
+// returned in alreadyEntered with the Entered ones (a batch, logged per member as "<idx>.<j>", and a create are not matched).
+export const stepKey = (e) => e.handmade ?? e.create ?? (e.set && e.record ? `${e.set}.${e.record}` : e.row);
+export const parseStepList = (s) => (s ? [...new Set(String(s).split(",").map((x) => x.trim()).filter(Boolean))] : null);
+export function editsToWrite(pushId, partIndex, { only = null, log = null, onlySteps = null, settleOnly = null } = {}) {
   const part = pushParts(pushId)[partIndex - 1] ?? [];
-  const applied = new Set((log?.entries ?? []).filter((x) => x.push === pushId).flatMap((x) => (x.edits ?? []).map((e) => String(e.idx))));
+  const logged = (log?.entries ?? []).filter((x) => x.push === pushId).flatMap((x) => (x.edits ?? []).map((e) => ({ ...e, part: x.part })));
+  const applied = new Set(logged.map((e) => String(e.idx)));
+  const doneWrite = new Set(logged.filter((x) => x.status === "done").map((x) => `${x.idx}|${x.target}`));
   const all = part.filter((e) => !e.manual);
-  const alreadyEntered = all.filter((e) => e.entry && applied.has(e.idx));
-  const edits = all.filter((e) => (!only || e.set === only) && !alreadyEntered.includes(e));
-  if (edits[0]?.waitSeconds && edits[0] !== all[0]) edits[0] = { ...edits[0], waitSeconds: 0 };
-  return { edits, alreadyEntered };
+  const alreadyEntered = all.filter((e) => (e.entry && applied.has(e.idx)) || (!e.batch && doneWrite.has(`${e.idx}|${targetKey(e)}`)));
+  const inScope = all.filter((e) => !only || e.set === only);
+  const write = parseStepList(onlySteps);
+  const settle = parseStepList(settleOnly);
+  const problems = [];
+  const keys = inScope.map(stepKey);
+  for (const k of [...(write ?? []), ...(settle ?? [])]) {
+    const n = keys.filter((x) => x === k).length;
+    if (!n) problems.push(`step ${k} is not in ${pushId} part ${partIndex}${only ? ` (--only ${only})` : ""}: its steps are ${keys.join(", ")}`);
+    else if (n > 1) problems.push(`step ${k} names ${n} steps of ${pushId} part ${partIndex}: refused (not one step)`);
+  }
+  for (const k of (write ?? []).filter((x) => settle?.includes(x))) problems.push(`step ${k} is in both --only-steps and --settle-only`);
+  const edits = [];
+  const skipped = [];
+  for (const e of inScope) {
+    const k = stepKey(e);
+    if (settle?.includes(k)) {
+      const done = logged.filter((x) => String(x.idx) === e.idx);
+      const rec = done.find((x) => x.status === "done");
+      if (e.batch) problems.push(`--settle-only ${k}: a batch step is not supported`);
+      else if (!isStageUpdateEdit(e)) problems.push(`--settle-only ${k}: not a stage update (it has no settle read)`);
+      else if (!rec) problems.push(`--settle-only ${k}: no "done" write of ${pushId} edit ${e.idx} in the push log (${done.map((x) => x.status).join(", ") || "none"}): settle-only needs an applied write`);
+      else edits.push({ ...e, settleOnly: { time: rec.time, doneAt: rec.doneAt ?? null, part: rec.part } });
+      continue;
+    }
+    if (alreadyEntered.includes(e)) {
+      if (write?.includes(k)) problems.push(`--only-steps ${k}: its ${e.entry ? "Entered " : ""}write is already in the push log (never written twice); use --settle-only ${k} for its settle read`);
+      continue;
+    }
+    if ((write && !write.includes(k)) || (settle && !write)) { skipped.push(e); continue; }
+    edits.push(e);
+  }
+  if (edits[0]?.waitSeconds && edits[0].idx !== all[0]?.idx) edits[0] = { ...edits[0], waitSeconds: 0 };
+  return { edits, alreadyEntered, skipped, problems };
+}
+// 12/16 (--settle-only): the time HubSpot applied an earlier write, from the property history (read only, no guess).
+// props: the step's planned literal values (the first one dates the write); history: propertiesWithHistory; current: the
+// record's properties now; loggedAt / doneAt: the push log intent and done times. The applied change is the history
+// entry with the planned value nearest the intent time, inside [loggedAt - 60 s, doneAt + 60 s]. Every planned value
+// must still be on the record (a later change makes the settle read meaningless).
+export function appliedWriteTime({ props, history, current, loggedAt, doneAt }) {
+  const literal = Object.entries(props ?? {}).filter(([, v]) => typeof v === "string");
+  if (!literal.length) return { problems: ["no planned literal value to date the write by"] };
+  const problems = literal.filter(([k, v]) => String(current?.[k] ?? "") !== v).map(([k, v]) => `${k} is ${JSON.stringify(current?.[k] ?? "")} now, not the written ${JSON.stringify(v)}: changed since`);
+  const [name, value] = literal[0];
+  const from = Date.parse(loggedAt) - 60000;
+  const to = Date.parse(doneAt ?? loggedAt) + 60000;
+  const hit = (history?.[name] ?? []).filter((h) => h.value === value && Date.parse(h.timestamp) >= from && Date.parse(h.timestamp) <= to)
+    .sort((a, b) => Math.abs(Date.parse(a.timestamp) - Date.parse(loggedAt)) - Math.abs(Date.parse(b.timestamp) - Date.parse(loggedAt)))[0];
+  if (!hit) problems.push(`no ${name}=${JSON.stringify(value)} change in the HubSpot history within a minute of the logged write (${loggedAt} to ${doneAt ?? loggedAt})`);
+  return { property: name, time: hit ? new Date(Date.parse(hit.timestamp)).toISOString() : null, sourceType: hit?.sourceType ?? null, sourceId: hit?.sourceId ?? null, problems };
 }
 export const pushHolds = (pushId, gate = GATE) => pushParts(pushId).flat().flatMap((e) => (e.batch ?? [e]).flatMap((m) => editHolds({ ...m, set: m.set ?? e.set }, gate)
   .map((hold) => ({ row: m.row ?? e.row, hold }))));
@@ -2691,8 +2908,23 @@ const H = Object.freeze({
   historyRecord: (properties, workflow, row, only) => ({ kind: "historyRecord", properties, workflow, row, ...(only ? { only } : {}) }),
   // FIX PASS M2 / M3 (LOOP-B, LOOP-C): hs_lastmodifieddate read after the first writing run, at minute 15 and minute 30
   // (one read per call, saved); PASS when the minute-15 and minute-30 values are equal.
-  loopReads: (row) => ({ kind: "loopReads", property: "hs_lastmodifieddate", row })
+  loopReads: (row) => ({ kind: "loopReads", property: "hs_lastmodifieddate", row }),
+  // Zeke 12/16 (R-HIRE): HubSpot properties judged by exact value (`want`: name -> value; --e2e-status reads them).
+  fields: (want, row) => ({ kind: "fields", want, row }),
+  // Zeke 12/16 (R-HIRE): the CR ID written once and unchanged since (crIdOnceProblems): no second POST re-linked it.
+  crIdOnce: (row) => ({ kind: "crIdOnce", row })
 });
+// R-HIRE (pure): the CR ID property history holds one non-blank value, and the record still holds it ([] = so).
+// history: propertiesWithHistory[<CR ID property>]; current: the property now.
+export function crIdOnceProblems(history, current) {
+  const values = [...new Set((history ?? []).map((h) => String(h.value ?? "").trim()).filter(Boolean))];
+  const now = String(current ?? "").trim();
+  const problems = [];
+  if (!now) problems.push("the CR ID is blank");
+  if (values.length > 1) problems.push(`the CR ID changed: ${values.length} values in its history (${values.join(", ")})`);
+  else if (now && values.length === 1 && values[0] !== now) problems.push(`the CR ID ${now} is not the one in its history (${values[0]})`);
+  return problems;
+}
 // 12/15 (Zeke Messages 6, 7): createTimingProblems (the create timed from the creates-box tick), REENROL_READ_TEXT and
 // reenrolmentExercised (a webhook run skipped by the create gate before the creating run) are removed: the create path
 // has no gate box any more, so there is no tick to time from and no create-gate skip to re-enrol after.
@@ -2718,21 +2950,37 @@ export function statusReasonProblems(props, { value, reason, linked = false }, c
 // 12/04 (rule 9): the last_sync_error a second record with a linked record's Workday ID gets.
 export const ANOTHER_HUBSPOT_RECORD_LINKED_TEXT = "Another HubSpot record is already linked to this CentralReach employee.";
 const W_ALL = recordsOf(W_SETS);
+// E3-HM by record (12/16): the refused creates, and the Cases created in their planned excluded (Cleanup) stages.
+export const E3_HM_ERROR = Object.freeze(["CO-30", "Q8-4b-T", "DOB-B", "DOB-T"]);
+export const E3_HM_EXCLUDED = Object.freeze(["X01-4", "X01-4b", "X01-4c", "X01-4d"]);
 export const CHECKS = Object.freeze({
   // 12/15: the LV-41 creates-box read and the REENROL create-after-tick judge are removed (no create gate box).
   "E3-W": { step: "create", records: W_ALL, hubspot: [H.promote, H.createStatus], kql: { since: "3h" } },
   // E3-NYW: the E3 check on the four NY-W records only (12/16: a Round 1 read, not a smoke gate).
   "E3-NYW": { step: "create", records: recordsOf(["NYW"]), hubspot: [H.promote, H.createStatus], kql: { since: "3h" } },
-  "E3-HM": { step: "E3-ENTER-HM", records: [...["CO-30", "X01-4", "X01-4b", "X01-4c", "X01-4d", "Q8-4b-T", "DOB-B", "DOB-T"].map((k) => HM(k)),
-    HM("LV-32a", "exists")], hubspot: [H.status("error", "skipped")], kql: { since: "2h" }, notRun: requiredNotRun("E3-HM") },
+  "E3-HM": { step: "E3-ENTER-HM", records: [...[...E3_HM_ERROR.slice(0, 1), ...E3_HM_EXCLUDED, ...E3_HM_ERROR.slice(1)].map((k) => HM(k)),
+    HM("LV-32a", "exists")],
+    // 12/16 (by record): the integration writes nothing to HubSpot for an excluded stage (src/functions/clientSyncWorkflow.mjs
+    // skip path), so X01-4 to X01-4d keep a blank last_sync_status ("skipped excluded_stage" is a log outcome, read in App
+    // Insights); the refused creates error; LV-32a is one create (success).
+    hubspot: [{ ...H.status("error"), only: [...E3_HM_ERROR] }, { ...H.status("blank"), only: [...E3_HM_EXCLUDED] },
+      { ...H.status("success"), only: ["LV-32a"] }], kql: { since: "2h" }, notRun: requiredNotRun("E3-HM") },
   "E3-CR400": { step: "E3-CR400", records: ["CR-400-B", "CR-400-T", "CR-400-B2", "CR-400-T2"].map((k) => HM(k)), hubspot: [H.status("error")], kql: { since: "2h" } },
+  // Zeke 12/16 (R-HIRE on CR-400-B): part 1 Disqualified (Inactive), part 2 Send to Onboarding (re-hired: Active again).
+  "E3-RHIRE-1": { step: "E3-RHIRE", records: [hmActive("CR-400-B", false)],
+    hubspot: [H.inactive("Inactive"), H.status("success"), H.crIdOnce("R-HIRE (1)"), H.historyRecord(["inactive"], "1925691739", "R-HIRE (1)")], kql: { since: "1h" } },
+  "E3-RHIRE-2": { step: "E3-RHIRE", records: [hmActive("CR-400-B", true)],
+    hubspot: [H.fields({ [STAGE_PROPERTY.bcba]: STAGES.bcbaHiringInProcess }, "R-HIRE (2)"), H.inactive(""), H.status("success"), H.crIdOnce("R-HIRE (2)"),
+      H.historyRecord(["inactive"], "1925730618", "R-HIRE (2)")], kql: { since: "1h" } },
   // Coverage fix 12/11 (must-fix 6 b): the create with an unreadable optional value (one CentralReach employee).
   "E3-Q8OPT": { step: "E3-Q8OPT", records: g018Legs("bcbaGender", [HM("Q8-OPT-B", "exists")]), hubspot: [H.status("success")], kql: { since: "2h" },
     notRun: g018NotRun(["bcbaGender"]).filter((x) => x.row === "Q8-OPT") },
   // ---- PHASE B: every Active / Inactive verdict is a CentralReach GET of isActive (HM expect core; set rows in expected()) ----
   "E3-PH": { step: "E3-ENTER-HM", records: [hmActive("PH-NY-B", false), { ...hmActive("PH-CO-B", false) }, ...PHASE_B_NEGATIVES.map((k) => HM(k))],
-    // FIX PASS (review SHOULD-FIX 5): by record: the two PH records success (PH-CO-B with the skip sentence, INA-B1m), the negatives error.
-    hubspot: [{ ...H.status("success"), only: ["PH-NY-B", "PH-CO-B"] }, H.skipNote(null, "PH-CO-B"), { ...H.status("error"), only: [...PHASE_B_NEGATIVES] }], kql: { since: "2h" } },
+    // FIX PASS (review SHOULD-FIX 5): by record: the two PH records success, the negatives error.
+    // Zeke 12/16 (B3): PH-CO-B has a blank UCA (no skip sentence); INA-B1m is printed NOT RUN (UNIT-ONLY).
+    hubspot: [{ ...H.status("success"), only: ["PH-NY-B", "PH-CO-B"] }, { ...H.status("error"), only: [...PHASE_B_NEGATIVES] }], kql: { since: "2h" },
+    notRun: b3NotRun("E3-PH") },
   "E4-ACT": { step: "E4-ACT", records: [R("NYW", "bt1"), hmActive("U2-3b-T", true), hmActive("LV-32a", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
   // FIX PASS M5: the pre-reads before an Active-expecting leg. CentralReach isActive (want true: else NOT PROVEN, set-up
   // changed, recorded in e2e-preread.json for the leg's checks; want "record": created Inactive, recorded only) and HubSpot `inactive`.
@@ -2743,7 +2991,7 @@ export const CHECKS = Object.freeze({
   // FINAL M9: the W-CHAIN-T pre-reads (CentralReach isActive and HubSpot `inactive`, RECORDED; Inactive saves NOT PROVEN for the leg's checks).
   ...Object.fromEntries(Object.entries(W_CHAIN_T_PRE).map(([pushId, x]) => [x.check, { step: pushId,
     records: [pre(x.set, x.record, wChainTRow(pushId), "chain", x.legChecks)], hubspot: [H.inactivePre(x.legChecks, { recordOnly: true })], kql: null }])),
-  "E11-PRE-TERM": { step: "E11-TERM", records: [preHM("PH-NY-B", "U-28", true, ["E11-TERM"])], hubspot: [H.inactivePre(["E11-TERM"])], kql: null },
+  "E11-PRE-TERM": { step: "E11-TERM", records: [preHM("PH-NY-B", "U-28", true, ["E11-TERM", "E11-INSB2"])], hubspot: [H.inactivePre(["E11-TERM", "E11-INSB2"])], kql: null },
   // FIX PASS M2 / M3 (12/14 BCBA and Case scripted legs).
   "E4-LB13": { step: "E4-LB13", records: [R("COW", "deal")], hubspot: [H.status("success"), H.caseStatusRead("Cold", "LB13-COLD", "COW")], kql: { since: "30m" } }, // REBIND N1
   "E4-BL6U2": { step: "E4-BL6U2", records: [R("NJW", "bcba")], hubspot: [H.status("success")], kql: { since: "30m" } },
@@ -2766,11 +3014,14 @@ export const CHECKS = Object.freeze({
   "E7-2D-RESTORE": { step: "E7-2D-RESTORE", records: [R("NJW", "deal")], hubspot: [H.status("success")], kql: { since: "30m" } },
   "E13-U23B": { step: "E13-U23B", records: [R("NYW", "bcba")], hubspot: [H.status("success", "noop")], kql: { since: "1h" } },
   "E13-MANB7": { step: "E13-MANB7", records: [R("NYW", "bcba")], hubspot: [H.status("success")], kql: { since: "1h" } },
-  ...Object.fromEntries(PH_LEGS.map((leg) => [`E4-PH-${leg.leg}`, { step: "E4-PH", records: [hmActive("PH-NY-B", Boolean(leg.active),
+  // Zeke 12/16 (B3): a b3 leg (INA-B3c) reads nothing; its check prints the row NOT RUN (UNIT-ONLY).
+  ...Object.fromEntries(PH_LEGS.map((leg) => [`E4-PH-${leg.leg}`, leg.b3 ? { step: "E4-PH", records: [], hubspot: [], kql: null, notRun: b3NotRun(`E4-PH-${leg.leg}`) }
+    : { step: "E4-PH", records: [hmActive("PH-NY-B", Boolean(leg.active),
     leg.primaryEmail ? { primaryEmail: leg.primaryEmail } : {})], hubspot: [leg.skip ? H.skipNote(null, "PH-NY-B") : H.status("success")], kql: { since: "30m" } }])), // FIX PASS (SHOULD-FIX 4): the skip leg judged by its note
   "E7-SDI-1": { step: "E7-SDI", records: SDI_SETS.flatMap((x) => [hmActive(`${x.set}-BCBA`, true), hmActive(`${x.set}-BT`, true)]), hubspot: [H.status("success")], kql: { since: "1h" } },
-  "E3-SIGCB-PRE": { step: "E3-ENTER-HM", records: [HM("SIG-C-B")], hubspot: [H.inactive("Inactive")], kql: null },
-  "E3-SIGCB": { step: "E3-ENTER-HM", records: [hmActive("SIG-C-B", false)], hubspot: [H.status("success"), H.inactive("Inactive")], kql: { since: "1h" } },
+  // Zeke 12/16 (NOT_REAL_PATH): INS-C1 is not a real path: both reads print it NOT RUN and read nothing.
+  "E3-SIGCB-PRE": { step: "E3-ENTER-HM", records: [], hubspot: [], kql: null, notRun: notRealPathNotRun("E3-SIGCB-PRE") },
+  "E3-SIGCB": { step: "E3-ENTER-HM", records: [], hubspot: [], kql: null, notRun: notRealPathNotRun("E3-SIGCB") },
   "E7-SDI-INS": { step: "E7-SDI", records: [hmActive("INS-C2-T", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
   // REBIND SHOULD-FIX 7: INS-C2 set-up, scripted: INS-C2-T `inactive` = Inactive after the Terminated move, and flow 1925715567 in its history.
   "E7-SDI-INSPRE": { step: "E7-SDI", records: [HM("INS-C2-T", "exists")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-C2")], kql: null },
@@ -2783,8 +3034,14 @@ export const CHECKS = Object.freeze({
   "E7-SDI-6": { step: "E7-SDI", records: [HM("SDI-PAU", "exists"), hmActive("SDI-PAU-BCBA", false), hmActive("SDI-PAU-BT", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E11-R89": { step: "E11-R89", records: [hmActive("U2-3b-T", true)], hubspot: [H.status("success"), H.inactive("")], kql: { since: "1h" } }, // REBIND ruling 2; SHOULD-FIX 7: `inactive` blank judged
   "E11-PH": { step: "E11-TERM", records: [hmActive("PH-CO-B", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  // B6 (Zeke 12/17): the re-hire reads, isActive true (re-activated); false = NOT PROVEN (B6_PENDING_CHECKS), never FAIL.
+  // The other assertions are those of the check the read used before (E11-TERM, E11-PH, E11-RESTORE-A, E13-SIG): status success.
+  "E11-INSB2": { step: "E11-TERM", records: [hmActive("PH-NY-B", true)], hubspot: [{ ...H.status("success"), only: ["PH-NY-B"] }], kql: { since: "1h" } },
+  "E11-INSX2": { step: "E11-TERM", records: [hmActive("PH-CO-B", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E11-INST2": { step: "E11-RESTORE-A", records: [hmActive("U2-3b-T", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
   // 12/15 (Zeke Q12-3; matrix INS-X1, INS-X2; run sheet R7-T6): on the NJ-W BT/RBT 1 (NJW-T), not on NJ-B.
   "E13-SIG": { step: "E13-SIG", records: [R("NJW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E13-INSX2": { step: "E13-INSX2", records: [R("NJW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } }, // B6 (Zeke 12/17)
   // REBIND SHOULD-FIX 7: E13-SIG part 2, scripted: the NJ-W BT/RBT 1 `inactive` = Inactive after the Disqualified move (flow 1925715567).
   "E13-SIG-INA": { step: "E13-SIG", records: [R("NJW", "bt1")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-X1 (BT/RBT)")], kql: null },
   // 12/15 (applier log OPEN 2): the E13.3 pre-read, CentralReach GET isActive of NJW-T (read only, counted); not false = the
@@ -2808,6 +3065,12 @@ export const CHECKS = Object.freeze({
     hubspot: [H.status("success"), H.workflowSource("staffing_status", "stageDetail")], kql: { since: "2h" } },
   // 12/15: E6-NEG keeps G-4 and G-5; the U-45a records and their createsTickedNoCrId read are removed (Sandbox Test = True on every record).
   "E6-NEG": { step: "E6-G5", records: [HM("G-4"), HM("G-5")], hubspot: [], kql: { since: "3h" } },
+  // Zeke 12/17 (CK-22, TK-02): the record-gate negatives. CentralReach: lookup by HubSpot ID none (HM absent). HubSpot: no
+  // write-back (last_sync_status, last_sync_at, last_sync_error and the CR ID blank). App Insights: the push's MANUAL line.
+  "E6-RGNEG-C": { step: "E6-RGNEG", records: [HM("RG-NEG-C")],
+    hubspot: [H.status("blank"), H.fields({ last_sync_at: "", last_sync_error: "", client_id_number: "" }, "CK-22 (negative)")], kql: { since: "2h" } },
+  "E6-RGNEG-T": { step: "E6-RGNEG", records: [HM("RG-NEG-T")],
+    hubspot: [H.status("blank"), H.fields({ last_sync_at: "", last_sync_error: "", employee_id: "" }, "TK-02 (negative)")], kql: { since: "2h" } },
   // The NJ-B Case, BCBA and BT/RBT 1 here and in E10-FAIL exist once E5-BACKUP passed (12/15: the E5.3 a webhook creates);
   // these windows cover their own steps' runs, which come after it.
   "E7-RULES": { step: "E7-RULES-d", records: [...W_ALL, R("NJB", "deal"), R("NJB", "bcba"), R("NJB", "bt1")], hubspot: [H.status("success")], kql: { since: "4h" } },
@@ -2831,7 +3094,9 @@ export const CHECKS = Object.freeze({
       ...g018Legs("caseGender", [H.skipNote("NJW", "deal")]), ...g018Legs("bcbaGender", [H.skipNote("NJW", "bcba")]), ...g018Legs("guardianEmail", [H.skipNote("COW", "deal")]),
       ...g018Legs("caseHoursText", [H.skipNote("NYW", "deal")])], kql: { since: "2h" },
     notRun: g018NotRun(["contactGender", "caseGender", "bcbaGender", "guardianEmail", "caseHoursText"]).filter((x) => x.row !== "Q8-OPT") },
-  "E11-FORCED-MAL": { step: "E11-FORCED-LV18-MAL", records: [R("NYW", "bcba"), R("NYW", "bt2")], hubspot: [H.status("success"), H.skipNote("NYW", "bcba"), H.skipNote("NYW", "bt2")], kql: { since: "2h" } },
+  // Zeke 12/16 (B3): BCBA-102 is UNIT-ONLY: the NY-W BCBA leaves the check; its row is printed NOT RUN.
+  "E11-FORCED-MAL": { step: "E11-FORCED-LV18-MAL", records: [R("NYW", "bt2")], hubspot: [H.status("success"), H.skipNote("NYW", "bt2")], kql: { since: "2h" },
+    notRun: b3NotRun("E11-FORCED-MAL") },
   "E11-ERR-B": { step: "E11-ERR-B", records: [R("COW", "bcba"), R("NJW", "bt1"), R("COW", "bt1"), R("NYW", "deal")], hubspot: [H.status("success")], kql: { since: "2h" }, notRun: requiredNotRun("E11-ERR-B") },
   "E11-RESTORE-B": { step: "E11-RESTORE-B", records: [R("COW", "bcba"), R("NJW", "bt1"), R("COW", "bt1"), R("NYW", "deal")], hubspot: [H.status("success")], kql: { since: "2h" } },
   "E11-FORCED": { step: "E11-FORCED-LV25", records: recordsOf(["NYW", "COW", "NJW"]), hubspot: [H.status("error", "success")], kql: { since: "6h" } },
@@ -3423,7 +3688,8 @@ export const ACTIVE_TIMELINE = Object.freeze({
   // REBIND (rulings 1 to 3): COW-T and NJW-T2 stay Inactive placeholders all run; U-28 runs on PH-NY-B (the CO-W BCBA keeps its chain).
   COW: { bcba: [["create", true], ["E4-LB13", "chain"]],
     bt1: [["create", false]], bt2: [["create", true], ["E4-LB13", "chain"]] },
-  NJW: { bcba: [["create", true], ["E4-U1W", "chain"]], bt1: [["create", false]], bt2: [["create", false]] },
+  // B6 (Zeke 12/17): NJW-T re-activated at INS-X2 (push E13-INSX2; read false = NOT PROVEN pending the code change).
+  NJW: { bcba: [["create", true], ["E4-U1W", "chain"]], bt1: [["create", false], ["E13-INSX2", true]], bt2: [["create", false]] },
   NJB: { bcba: [["create", true]], bt1: [["create", false]], bt2: [["create", false]] }
 });
 const W_CHAIN_SKIP = "W-CHAIN-B (BCBA review): a W-set Case was written Cold before this step; the linked BCBA's isActive is recorded, not judged";
@@ -3435,6 +3701,14 @@ export function activeAt(setId, record, target) {
   return value;
 }
 export const isActiveRow = (want, src = []) => ({ type: "core", field: "isActive", want: String(want), kind: "ci", src });
+// B6 (Zeke 12/17: "Re-hire re-activates: change the code and the BK-04 / TK-07 / INS-B2 / INS-X2 / INS-T2 expectations
+// (R-HIRE expects true; a code change and deploy, after this run)"). After the Inactive signal clears (back to Hired or
+// Hiring In Process after Disqualified, Resigned or Terminated) CentralReach isActive is expected true (re-activated). The
+// deployed code still follows the 12/11 rule (src/lib/placeholderActivation.mjs:26: never re-activates), so these reads,
+// each in its own check, print NOT PROVEN with B6_PENDING_REASON when they read false (activeDowngrade) and PASS on true.
+// The code change is a cutover item (ONE-DAY-RUN-PLAN section 11). R-HIRE part 2 (E3-RHIRE-2) is not here (B7, Zeke).
+export const B6_PENDING_REASON = "NOT PROVEN pending B6 code change (re-activate on re-hire); deployed code keeps isActive false";
+export const B6_PENDING_CHECKS = Object.freeze({ "E11-INSB2": "INS-B2", "E11-INSX2": "INS-X2", "E11-INST2": "INS-T2", "E13-INSX2": "INS-X2 (BT/RBT)" });
 // FIX PASS M5: Active-expecting legs. The pre-read file (sandbox-rounds) and why an isActive row is NOT PROVEN instead of
 // judged (pure). entry: the saved pre-read of this record; hubspotInactive: the HubSpot `inactive` --e2e-status saved.
 // always: this check is one of the leg's own checks (a pass there proves nothing either).
@@ -3443,6 +3717,8 @@ export const isInactiveValue = (v) => /^inactive$/i.test(String(v ?? "").trim())
 export function activeDowngrade({ entry, hubspotInactive, checkId }) {
   if (entry) return { always: (entry.legChecks ?? []).includes(checkId), reason: `NOT PROVEN (set-up changed): the ${entry.source} pre-read before ${entry.row} showed ${entry.found ?? "Inactive"}` };
   if (isInactiveValue(hubspotInactive)) return { always: false, reason: "NOT PROVEN (set-up changed): HubSpot `inactive` = Inactive (--e2e-status)" };
+  // B6 (Zeke 12/17): a re-hire isActive-true read. true = PASS; false = NOT PROVEN (the deployed code keeps it false), never FAIL.
+  if (Object.hasOwn(B6_PENDING_CHECKS, checkId ?? "")) return { always: false, reason: B6_PENDING_REASON };
   return null;
 }
 // The verdict of one isActive row under a downgrade (pure): "PASS" / "FAIL" when judged, "NOT PROVEN" otherwise.

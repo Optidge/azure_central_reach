@@ -2579,12 +2579,12 @@
       "BR4"
      ],
      "requirement": "Record gate: only a record with sandbox_test_field = true syncs, on the create path and the update path",
-     "howTested": "Every test Case is created with sandbox_test_field = true (read back at E2.1). No live negative record since 12/15 (R8-5)",
-     "expected": "Gate blank or false: run skipped record_gate on every source, no CentralReach call, no HubSpot write; the poller does not queue the record. Production portal with no record gate: a record with no CR ID in HubSpot is refused, reason create_gate_not_configured (fail closed until the gate re-review, Zeke 12/15; CK-26)",
+     "howTested": "Positive half: every Round 1 test Case is created with sandbox_test_field = true (read back at E2.1) and syncs (E3-W); that proves the gate lets a true record through. Negative half (Zeke 12/17, 'Yes, add both'; Round 2, plan H7): brand-new hand-made Case RG-NEG-C (NY-W values, its Guardian made first) created with sandbox_test_field left out (`--e2e-handmade --only RG-NEG-C,RG-NEG-T --write`), then Entered = Yes (push E6-RGNEG part 1), read after the 5-minute pause by e2e-check.sh E6-RGNEG-C; App Insights by the KQL in the push's MANUAL line. The poller and update-path halves stay unit-tested.",
+     "expected": "RG-NEG-C: CentralReach lookup by HubSpot ID none (no client); HubSpot last_sync_status, last_sync_at, last_sync_error and client_id_number blank (no write-back); App Insights: a record_gate skip (Sync run summary outcome skipped, reasonCode record_gate, gate create) or no run at all (the sandbox webhook flows enrol only Sandbox Test = true and the poller does not queue the record: record which); any run with outcome success or error, or a CentralReach call, is a FAIL. Gate blank or false on every source (unit): run skipped record_gate, no CentralReach call, no HubSpot write. Production portal with no record gate: a record with no CR ID in HubSpot is refused, reason create_gate_not_configured (fail closed until the gate re-review, Zeke 12/15; CK-26)",
      "round": "both",
      "source": "Run sheet R8-5 (Zeke 12/15: every record gets Sandbox Test Field = True); src/lib/syncEligibility.mjs gateProperties, createPathRefused, decide",
-     "unitOnly": true,
-     "unitTest": "src/tests/smoke/stage7RecordGateEveryPath.test.mjs:164, src/tests/smoke/stage3Poller.test.mjs:662; NOT PROVEN end-to-end"
+     "unitOnly": false,
+     "unitTest": "src/tests/smoke/stage7RecordGateEveryPath.test.mjs:164, src/tests/smoke/stage3Poller.test.mjs:662 (every source, the poller)"
     },
     {
      "id": "CK-23",
@@ -2637,12 +2637,13 @@
       "LV-10"
      ],
      "requirement": "Production with no record gate refuses the Case create path: an unlinked Case, and a Case linked only in Cosmos (no CentralReach ID in HubSpot), whatever Entered and the boxes hold; the update path is unchanged",
-     "howTested": "Not run live: the sandbox always runs with the record gate (production portal 50317927 is never written). UNIT-ONLY",
+     "howTested": "UNIT-ONLY for the sandbox (Zeke 12/17): the sandbox always runs with the record gate (production portal 50317927 is never written). Cutover check: after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST.",
      "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot write, no Cosmos write. A Case with a CentralReach ID in HubSpot still updates with centralreach_updates_only = true. NOT PROVEN end-to-end",
      "round": "both",
      "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs createPathRefused",
      "unitOnly": true,
-     "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged); NOT PROVEN end-to-end"
+     "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged); NOT PROVEN end-to-end",
+     "cutoverCheck": "after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST"
     },
     {
      "id": "CK-27",
@@ -2996,6 +2997,18 @@
     "what": "The Guardian->Case copy is Contact workflow 1954352225 (not a property sync); C3 (workflow 1931927833 trigger for UNF-C) closed by Zeke, no change.",
     "source": "Zeke 12/16 (C3: 'The workflows are set up to catch any updated field down the object'); D/referral-other-sandbox-sync-2026-12-16.md",
     "by": "12/16 C1 / C3"
+   },
+   {
+    "rowId": "CK-22",
+    "what": "Round 2 negative leg added: brand-new hand-made Case RG-NEG-C without sandbox_test_field, Entered = Yes (push E6-RGNEG part 1, check E6-RGNEG-C, plan H7): no CentralReach client, no HubSpot write-back, a record_gate skip or no run in App Insights. The positive half is every Round 1 record. No longer unit-only.",
+    "source": "Zeke 12/17: 'Yes, add both'; scripts/sandbox/e2e-plan.mjs HANDMADE RG-NEG-C, PUSHES E6-RGNEG, CHECKS E6-RGNEG-C",
+    "by": "Zeke 12/17"
+   },
+   {
+    "rowId": "CK-26",
+    "what": "UNIT-ONLY for the sandbox confirmed, with the cutover check: 'after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST' (ONE-DAY-RUN-PLAN section 11, cutover and after-run checks).",
+    "source": "Zeke 12/17",
+    "by": "Zeke 12/17"
    }
   ],
   "confirmedRows": 61
