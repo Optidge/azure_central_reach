@@ -7,7 +7,9 @@
 //   signalOnly   change signals no mapper reads (none for employees today)
 //   mustTrigger  a HubSpot workflow must trigger on these although no mapper reads them
 //   system       gate, status, link and ID properties. The integration writes most of them
-//                (BR13), so a HubSpot workflow must not trigger on them.
+//                (BR13), so a HubSpot workflow must not trigger on them. Zeke 12/18:
+//                entered_in_centralreach is one: read on every run ("No- Made Inactive" skips a
+//                linked employee) and written by the integration ("Yes - Generic", "Yes").
 //
 // `npm run check:triggers` (row 3.10) reads mapped, signalOnly and mustTrigger.
 // The create signal (Zeke 12/15: `send_to_onboarding`, EMPLOYEE_CREATE_SIGNAL_PROPERTY) is in
@@ -22,6 +24,7 @@ import {
   EMPLOYEE_CREATE_SIGNAL_PROPERTY,
   EMPLOYEE_INACTIVE_SIGNAL,
   EMPLOYEE_START_DATE_PROPERTIES,
+  ENTERED_IN_CENTRALREACH,
   HUBSPOT_EMPLOYEE_TYPES,
   TEST_RECORD_PROPERTY
 } from "../../constants/hubspot.mjs";
@@ -84,7 +87,8 @@ export const BT_RBT_PROPERTIES = Object.freeze({
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "central_reach_link_to_rt_rbt"
+    "central_reach_link_to_rt_rbt",
+    ENTERED_IN_CENTRALREACH.property
   ])
 });
 
@@ -146,7 +150,8 @@ export const BCBA_PROPERTIES = Object.freeze({
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "central_reach_record_link"
+    "central_reach_record_link",
+    ENTERED_IN_CENTRALREACH.property
   ])
 });
 

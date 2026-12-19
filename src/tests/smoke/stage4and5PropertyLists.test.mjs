@@ -400,7 +400,9 @@ test("[BR10][5.3] the employee mustTrigger, signalOnly and system lists are unch
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "test_record"
+    "test_record",
+    // Zeke 12/18: read ("No- Made Inactive" skip) and written ("Yes - Generic", "Yes").
+    "entered_in_centralreach"
   ];
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.system), sorted([...shared, "central_reach_link_to_rt_rbt"]));
   assert.deepEqual(sorted(BCBA_PROPERTIES.system), sorted([...shared, "central_reach_record_link"]));

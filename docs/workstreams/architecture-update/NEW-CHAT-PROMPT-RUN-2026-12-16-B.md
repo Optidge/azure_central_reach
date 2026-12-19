@@ -4,6 +4,95 @@ Read this file first, then `NEW-CHAT-PROMPT-RUN-2026-12-16.md` (roles, run notes
 
 Repo: /Users/zeke/Desktop/projects/client_projects/Optidge/azure_central_reach, branch architecture-update. D = docs/workstreams/architecture-update. Nothing from today after "One-day run prep (12/16)" is committed (ask Zeke at the end of each part).
 
+## State at 2026-12-19 — Round 1 complete; Round 2 next, in this same chat
+
+Goal (Zeke 12/19): compact, then run **Round 2** in this chat. Everything below this section is history; this section wins where they differ.
+
+### Where things stand
+- **Round 1: complete** (commit 75245c2). Sweep: no FAIL. Case 214 PASS / 6 NOT PROVEN / 10 NOT RUN; BCBA 124/5/4; BT/RBT 197/13/33 (D/sandbox-rounds/sweep-review/round-1-judge.md).
+- **Commits on architecture-update:** 75245c2 Round 1; 5430002 the 12/18 deactivation rule; then the No- Made Inactive rule (this section's commit). Pushed to origin/architecture-update (Zeke 12/19).
+- **Poller: OFF** since 12/17 02:41Z (step ledger E5-POLLOFF-R1).
+- **Deployed sandbox code is OLD:** neither 5430002 nor the No- Made Inactive change is deployed.
+- **Guide Docs updated 12/18-19 (Zeke's word):**
+  - Changelog Doc: a 12/18 entry plus a No- Made Inactive bullet.
+  - Requirements Doc: dated 12/18 notes in the "Entry and updates" cells of the BT/RBT tab and the BCBA tab.
+- **Pages:**
+  - Run Ledger 9db552c5-935a-4f61-855a-14bea5a4d341: last upload 1797476157-37a4; the local file is newer (rebuilt after the 12/18 changes).
+  - Matrix d6c893f0-44a0-411d-87ea-01056733ef0f: last upload 1797476159-ed46; the local file is newer.
+  - Living tracker 50db4697-…: stale (not updated at the Round 1 sweep).
+  - Questions page 999997cb-…: B7 open.
+
+### Decisions made since Round 1, and why (do not re-ask)
+1. **BT/RBTs are never deactivated by the `inactive` signal (Zeke 12/18).**
+   - Zeke: "For now never deactivate the bt's/rbt's." This matches Danny's 11/14 note in the guide.
+   - The placeholder rule is kept: a placeholder is created Inactive with no Final Confirmed Start Date 1/2, goes Active once a start date is filled, and is never deactivated after that.
+   - Why: BT/RBTs move between Cases, so a stage-driven deactivation removes people who are still working.
+   - Code: placeholderActivation.mjs `inactiveSignalCovers` / `inactiveSignalApplies`.
+2. **BCBA deactivation stays (signal → isActive false once, never re-activated).**
+   - New setting `BCBA_INACTIVE_SIGNAL_DEACTIVATE`: default true; "false" means BCBAs are never deactivated.
+   - Why: Zeke wants the option ready but off until Sara confirms. Matrix BK-18 (unit-only); cutover item "Sara to confirm".
+3. **No re-hire re-activation (Zeke 12/18; supersedes B6 of 12/17).**
+   - BT/RBTs don't need it (they are never made inactive). For BCBAs it waits for Sara.
+   - R-HIRE part 2 and the BCBA checks E11-INSB2, E11-INSX2 and E3-RHIRE-2 now expect isActive **false**.
+4. **"No- Made Inactive" = no CentralReach updates (Zeke 12/18-19).**
+   - Zeke: "Anything marked No-made inactive does not need updates in Central reach", for BT/RBT and BCBA.
+   - Code: skip reason `made_inactive` (src/lib/syncEligibility.mjs): no CentralReach call of any kind, no HubSpot write. A marked record is never activated (the QAC comment is resolved).
+   - TK-10 is reversed: the E7c3 leg now expects the skip, judged in App Insights.
+   - Why: staff mark people who should no longer be in CentralReach.
+5. **The integration writes `entered_in_centralreach` (Zeke 12/18-19).**
+   - Zeke: "Yes - Generic when their start dates are unknown. Then, when start dates are known, flip … = yes and the employee record in CentralReach to active."
+   - Code: src/lib/enteredInCentralReach.mjs. A placeholder create writes "Yes - Generic" (BT/RBT only). Activation, or a create with the start date known, writes "Yes". The value goes out with the run's final status write; if the run fails first, it is held in the link record and written on the next success.
+   - Loop safety: the property is not mapped or hashed, so the webhook its write triggers ends as a no-op.
+   - Matrix: TK-22, TK-23, BK-19 (unit-only), BK-20.
+   - Why: staff see each employee's CentralReach state on the HubSpot record.
+   - Option values, read 12/19: BT/RBT `Yes` (label "Yes - Active"), `Yes - Generic`, `No- Made Inactive`. BCBA has `Yes` only, so "Yes - Generic" is never written to a BCBA, and no BCBA can be marked "No- Made Inactive" today.
+   - Builder assumptions, not yet confirmed by Zeke:
+     - creates are unchanged;
+     - a create with the start date known writes Yes;
+     - "no updates" includes BCBA signal deactivation;
+     - the integration never writes "No- Made Inactive", and never over it;
+     - a create the signal sets Inactive writes nothing;
+     - "linked" includes a link held only in Cosmos.
+6. **Pushes go to origin/architecture-update only, never main (Zeke 12/19).** Commits still need Zeke's word.
+
+### Open for Zeke (ask only these)
+- **PENDING ZEKE edge:** a placeholder BT/RBT whose start date is filled while its `inactive` signal is on. As built it activates (`BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION = false`, placeholderActivation.mjs; test "PENDING ZEKE" in inactiveSignal.test.mjs). If Zeke says "stay Inactive", flip the constant, its test, and the INS-X1/INS-X2 BT reads.
+- **B7:** R-HIRE part 2 didn't settle because stage flow 1925711012 didn't re-enroll. Options: move the stage by hand / Zeke turns on re-enrollment / leave NOT PROVEN. Under 12/18 it expects isActive false.
+- Add "Yes - Generic" and "No- Made Inactive" options to the BCBA `entered_in_centralreach` property?
+- Do any production HubSpot workflows act when the integration writes `entered_in_centralreach` = Yes? Not checked (workflows are not re-read unless Zeke asks).
+- Sara: the BCBA never-deactivate option and BCBA re-hire.
+- **Sonnet review of the No- Made Inactive build (12/19): no HIGH defects.** npm test 2249/2249; sandbox scripts 196/196.
+  - MEDIUM 1: employeeSyncWorkflow.mjs:1825-1831 decides the write from the start-of-run read. A "No- Made Inactive" set by staff during the run (a window of seconds) is overwritten. Fix: re-read the property before the write.
+  - MEDIUM 2: an unlinked record already marked "No- Made Inactive" is still created Active (syncEligibility.mjs:159 skips linked records only; assumption (i)). Confirm with Zeke.
+  - LOW 1: a held `enteredInCentralReachPending` is not cleared while the record is skipped as made_inactive. If the mark is later removed, the old value is written.
+  - LOW 2: a BCBA placeholder never gets "Yes - Generic" (no such option on the BCBA property).
+  - LOW 3: the write overwrites a value staff set by hand, other than "No- Made Inactive".
+  - Fix MEDIUM 1 and LOW 1 before the deploy, if Zeke agrees.
+
+### Must not change
+- All the standing rules: sandbox 52311591 only; production HubSpot 50317927 GET-only; CentralReach writes only to records this run creates; no Workday ID at create; no personal data in pages; required fields never blank; PASS / FAIL / NOT PROVEN only; workflows not rechecked; Zeke's hand steps not read back.
+- Page content changes only through `node scripts/sandbox/build-matrix-v2-pages.mjs`. Upload the Run Ledger after every step. The Matrix and living tracker update once per round.
+- Commits, deploys, Azure writes and guide edits need Zeke's word. Push only to architecture-update.
+
+### Next steps for Round 2, in order
+1. **Deploy** the committed code to the sandbox Function App (Zeke's word). It must be live before any BT/RBT signal leg, the E7c3 leg, and the TK-22 / TK-23 / BK-20 reads.
+2. **Poller ON** (tell Zeke, set `AzureWebJobs.intakePoller.Disabled=false`, read it back, log it in the step ledger).
+3. **Get Zeke's answers:** B7 and the PENDING ZEKE edge.
+4. **Upload** the rebuilt Run Ledger and Matrix; update the living tracker for Round 1.
+5. **Pre-fixes before the steps that need them:**
+   - E11-ERR-A H.status fix (e2e-plan.mjs, "skipped" is not a HubSpot status) before E11.
+   - Use a distinct NY-W decoy (CK-06).
+   - Raise BCBA label 1052549 (held on all CR BCBAs, not in the matrix).
+   - Open point: SDI-C6 Case-return re-activation.
+6. **Run Round 2** per ONE-DAY-RUN-PLAN sections 7 and 8.
+   - Lane W, serial: W4 … W30, then F1.
+   - Lane H: H4, H5, H6, R-HIRE part 2 (per B7), H7, H8. H7/H8 must create and trigger RG-NEG-C/-T on the same day (US/Eastern).
+   - Lanes K (WALK), S (E7-SDI, INS-C2-T) and R (CO-W restaffing, after W16; W21 waits for it).
+   - TF-19 is proven at E4.4 (CO-W Cold → Warm).
+   - Wait 5 min after each stage update and recheck up to 20 min.
+   - After every push, put each touched record's verdict into ledger-results.json, rebuild, and upload the Run Ledger.
+7. **End of Round 2:** coverage sweep (one blind Sonnet-medium reviewer per entity, then a judge). Update the Matrix and the living tracker. Tell Zeke, then turn the poller OFF and log it. Ask about the commit.
+
 ## State at 2026-12-16 21:12 UTC — PAUSED by Zeke
 
 Zeke stepped away: "please pause after the run here. Run official W1 and W1b". **Do not start W2, the H0 resume or any later step until Zeke answers B3 and B4 (questions page) and says go.** Zeke 21:15Z: "We'll continue in this conversation until W2 and H0 are completed" — this same chat continues after a compaction; this file is the state for that (and for a new chat if one is needed later).
@@ -13,7 +102,7 @@ How to work (from today, memory has each rule):
 - After every step: `node scripts/sandbox/build-matrix-v2-pages.mjs`, then republish the Run Ledger (publish_files, slug 9db552c5-..., base = last version).
 - Questions page shows only OPEN questions; remove each once answered (record the answer here / in the plan).
 - A stopped --write create leaves earlier records: archive orphans yourself (sandbox), move the stopped set file aside, then resume with --only the keys not yet created.
-- Commit is local only on Zeke's word; never push (handoff rule).
+- Commit only on Zeke's word. ~~Never push~~ — superseded 12/19: push to origin/architecture-update only, never main.
 
 - **Poller:** on; read back false at 19:24:32Z (step ledger E5-POLLON2).
 - **W1: done** (~20:56Z). 24 records, 88 PASS / 7 FAIL. The 7 FAILs (BL6 "set by INTEGRATION 61797839 = own source") are false: the payor workflow writes through the same app (D/sandbox-rounds/w1-bl6-diagnosis-2026-12-16.md). The check is now fixed (timing-based); the reader should record BL6 as value PASS from the W1 history.

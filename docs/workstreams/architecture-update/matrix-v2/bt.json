@@ -131,7 +131,7 @@
           "round2": {
             "NY": "employee_id unchanged (no second write)",
             "CO": "employee_id unchanged (no second write)",
-            "NJ": "BT/RBT 1 (BT): at E12.3 (push E12-UNLINK, LV-10 a) the script clears employee_id and central_reach_link_to_rt_rbt; the integration finds the employee through the saved link (no create POST; 12/15: linked only in Cosmos, so in the sandbox the record gate alone lets it through, and production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685) and writes the same ContactId back because employee_id is blank: a second write in the history, by the integration. BT/RBT 2 (RBT): unchanged (one write only, read at E14)"
+            "NJ": "BT/RBT 1 (BT): at E12.3 (push E12-UNLINK, LV-10 a) the script clears employee_id and central_reach_link_to_rt_rbt; the integration finds the employee through the saved link (no create POST; 12/15: linked only in Cosmos, so in the sandbox the record gate alone lets it through, and production with no record gate refuses it, unit employeeCreateSignal.test.mjs:687) and writes the same ContactId back because employee_id is blank: a second write in the history, by the integration. BT/RBT 2 (RBT): unchanged (one write only, read at E14)"
           },
           "unitOnly": false
         },
@@ -161,7 +161,7 @@
           "round2": {
             "NY": "Unchanged",
             "CO": "Unchanged",
-            "NJ": "BT/RBT 1 (BT): cleared by the script at E12.3 (LV-10 a), then written back by the integration with the same link. BT/RBT 2 (RBT): unchanged (12/15: sandbox record gate alone; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685)"
+            "NJ": "BT/RBT 1 (BT): cleared by the script at E12.3 (LV-10 a), then written back by the integration with the same link. BT/RBT 2 (RBT): unchanged (12/15: sandbox record gate alone; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:687)"
           },
           "unitOnly": false
         },
@@ -1308,11 +1308,12 @@
             "BR12",
             "R56"
           ],
-          "requirement": "Old entered_in_centralreach values Yes - Generic and No- Made Inactive do not stop updates and never deactivate",
-          "howTested": "NY-W BT/RBT 1: entered_in_centralreach set to Yes - Generic with a home_apt edit, then No- Made Inactive with home_apt and location Colorado;New Jersey, then cleared and location restored (E7.1 c). States tested: New York, Colorado and New Jersey only (T2, Zeke 12/15).",
-          "expected": "Each update lands. NY-W BT/RBT 1 is an RBT in Colorado since U1, so with Colorado;New Jersey it holds CO Employee 1107687 + NJ Employee 1107686 and RBT CO 1107692 + RBT NJ 1132651 (plus 1052618, 1052643, 1131825); after the restore NJ Employee and RBT NJ are removed. isActive is not changed by these edits.",
+          "requirement": "Correction Zeke 12/18: a linked BT/RBT marked entered_in_centralreach = No- Made Inactive gets no CentralReach call (no update, no labels, no activation) and no HubSpot write-back: skipped made_inactive. Yes - Generic does not stop updates. Replaces the 11/14 rule (updates kept landing in both values).",
+          "howTested": "NY-W BT/RBT 1 (E7.1 c): entered_in_centralreach = Yes - Generic with a home_apt edit (E7c2); then, in its own part (stop rule 8), No- Made Inactive with home_apt E7c3 and location Colorado;New Jersey; then the entry cleared with home_apt E7c4 and the location restored. The skipped run is judged in App Insights (Sync run summary). States tested: New York, Colorado and New Jersey only (T2, Zeke 12/15).",
+          "expected": "E7c2: the update lands. E7c3: one Sync run summary with outcome skipped, reasonCode made_inactive, no crCalls, writeback not written; HubSpot last_sync_status unchanged; CentralReach keeps home_apt E7c2 and its labels (NY-W BT/RBT 1 is an RBT in Colorado since U1: CO Employee 1107687 and RBT CO 1107692 plus 1052618, 1052643, 1131825; no NJ Employee 1107686, no RBT NJ 1132651). After the clear: the update lands (home_apt E7c4), labels unchanged. isActive is not changed by these edits.",
           "round": "2",
-          "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row: 'Linked records keep sending mapped changes, including in Yes - Generic and No- Made Inactive'"
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row, 11/14: 'Linked records keep sending mapped changes, including in Yes - Generic and No- Made Inactive'; correction Zeke 12/18: 'Anything marked No-made inactive does not need updates in Central reach.' (scope: 'For BT/RBT and BCBA, skip updates for any employee marked no - made inactive')",
+          "unitTest": "src/tests/smoke/enteredInCentralReach.test.mjs:180 (the gate), :220 (no CentralReach call, no HubSpot write, summary reasonCode made_inactive), :249 (Yes - Generic still updates), :305 (a placeholder marked No- Made Inactive is not activated), :330 (an unlinked record is still created); src/tests/smoke/employeeSyncWorkflow.test.mjs:417"
         },
         {
           "id": "TK-11",
@@ -1465,12 +1466,12 @@
             "LV-10"
           ],
           "requirement": "Production with no record gate refuses the BT/RBT create path: an unlinked BT/RBT (with or without send_to_onboarding), and a BT/RBT linked only in Cosmos; the update path is unchanged",
-          "howTested": "UNIT-ONLY for the sandbox (Zeke 12/17; production portal 50317927 is never written). Cutover check: after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST. Units: src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737 (an employee with no signal refused too)",
+          "howTested": "UNIT-ONLY for the sandbox (Zeke 12/17; production portal 50317927 is never written). Cutover check: after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST. Units: src/tests/smoke/employeeCreateSignal.test.mjs:624 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737 (an employee with no signal refused too)",
           "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot or Cosmos write. A BT/RBT with employee_id filled still updates with centralreach_updates_only = true. NOT PROVEN end-to-end",
           "round": "both",
           "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs createPathRefused",
           "unitOnly": true,
-          "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622, :654, :685, :718, :737; NOT PROVEN end-to-end",
+          "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:624, :654, :685, :718, :737; NOT PROVEN end-to-end",
           "cutoverCheck": "after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST"
         },
         {
@@ -1484,6 +1485,38 @@
           "expected": "Record gate sandbox_test_field and update gate centralreach_updates_only read back; no create gate setting (present = one warning, reported, not a stop)",
           "round": "1",
           "source": "BUILD-PLAN.md decisions 77 and 78; src/lib/config.mjs; run sheet E0.2, R9-4"
+        },
+        {
+          "id": "TK-22",
+          "reqIds": [
+            "INA-T1",
+            "M05"
+          ],
+          "requirement": "Placeholder write-back (Zeke 12/18): a BT/RBT the integration creates with both start dates blank (created, then set Inactive) gets entered_in_centralreach = Yes - Generic in HubSpot, written with the run's status write-back. Never written over No- Made Inactive.",
+          "howTested": "NY-W BT/RBT 1 created with no start date (E3; M05). e2e-check.sh E3-W / E3-NYW reads entered_in_centralreach on that record. Option values read 2026-12-19 (GET, sandbox 52311591 and production 50317927): BT/RBT Yes (label Yes - Active / Active), Yes - Generic, No- Made Inactive; BCBA Yes only.",
+          "expected": "HubSpot entered_in_centralreach = Yes - Generic on NY-W BT/RBT 1 after its create; GET isActive false (M05). A create run that fails after the POST keeps the value for the next run (unit).",
+          "round": "1",
+          "unitOnly": false,
+          "unitTest": "src/tests/smoke/enteredInCentralReach.test.mjs:147 (the value per type), :164 (written only when HubSpot does not show it, never over No- Made Inactive), :262 (placeholder create, then activation, then a noop with no HubSpot write: no loop), :330 (No- Made Inactive at create is kept), :373 (the Inactive PUT fails: written on the next run)",
+          "cutoverCheck": null,
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row, 12/18 note; correction Zeke 12/18: 'for bt/rbt's and bcba's the updates - update the Enter into CentralReach field to Yes - Generic when their start dates are unknown. Then, when start dates are known, flip Entered into CentralReach = yes and the employee record in CentralReach to active.' src/lib/enteredInCentralReach.mjs"
+        },
+        {
+          "id": "TK-23",
+          "reqIds": [
+            "INA-T0",
+            "INA-T3a",
+            "INA-T3b",
+            "INA-T3c"
+          ],
+          "requirement": "Active write-back (Zeke 12/18): when the integration activates a BT/RBT placeholder (a start date filled), HubSpot entered_in_centralreach = Yes. Assumption: a BT/RBT created with a start date already filled (created Active) also gets Yes.",
+          "howTested": "NY-W BT/RBT 2 created with date 1 (E3, INA-T0): e2e-check.sh E3-W / E3-NYW. NY-W BT/RBT 1, U2-3b-T and LV-32a activated by a start date at E4.8 (INA-T3a / b / c): e2e-check.sh E4-ACT. Option values read 2026-12-19 (GET, sandbox 52311591 and production 50317927): BT/RBT Yes (label Yes - Active / Active), Yes - Generic, No- Made Inactive; BCBA Yes only.",
+          "expected": "HubSpot entered_in_centralreach = Yes on NY-W BT/RBT 2 after its create, and on NY-W BT/RBT 1, U2-3b-T and LV-32a after their activation (one PUT isActive true each). The next run with no change is a noop with no HubSpot write (unit: no loop).",
+          "round": "both",
+          "unitOnly": false,
+          "unitTest": "src/tests/smoke/enteredInCentralReach.test.mjs:262 (activation writes Yes; the run after writes nothing), :296 (a create with the start date known writes Yes), :388 (the final HubSpot write fails: Yes is written on the next run)",
+          "cutoverCheck": null,
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row, 12/18 note; correction Zeke 12/18: 'for bt/rbt's and bcba's the updates - update the Enter into CentralReach field to Yes - Generic when their start dates are unknown. Then, when start dates are known, flip Entered into CentralReach = yes and the employee record in CentralReach to active.' src/lib/enteredInCentralReach.mjs"
         }
       ]
     }
@@ -1541,7 +1574,7 @@
     },
     {
       "item": "entered_in_centralreach = Yes, then send_to_credentialing = Yes, then the creates box centralreach_creates_only as the BT/RBT create gate",
-      "why": "Replaced 12/11 by send_to_onboarding = true (workflow trigger). Since 12/15 the code reads send_to_onboarding itself with the record gate and no longer reads centralreach_creates_only (BUILD-PLAN decision 78, Zeke 2026-12-15). Test records still set send_to_credentialing = Yes because the sandbox create webhook flow's only branch needs it.",
+      "why": "Replaced 12/11 by send_to_onboarding = true (workflow trigger). Since 12/15 the code reads send_to_onboarding itself with the record gate and no longer reads centralreach_creates_only (BUILD-PLAN decision 78, Zeke 2026-12-15). Test records still set send_to_credentialing = Yes because the sandbox create webhook flow's only branch needs it. Zeke 12/18: entered_in_centralreach is read and written again, not as a create gate: No- Made Inactive skips a linked BT/RBT (TK-10); the integration writes Yes - Generic and Yes (TK-22, TK-23).",
       "source": "BT/RBT tab (t.4sus95hf6wb7), Entry and updates row 12/11; src/constants/hubspot.mjs EMPLOYEE_CREATE_SIGNAL_PROPERTY; BUILD-PLAN.md decision 78"
     },
     {
@@ -1626,7 +1659,7 @@
       {
         "rowId": "TF-03",
         "what": "HubSpot label was wrong: the sandbox label is 'Central Reach Record Link'. Round 1 now gives the link format; Round 2 NJ was wrong ('Unchanged'): cleared and written back at E12.3 on BT/RBT 1.",
-        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15 (property central_reach_link_to_rt_rbt); src/workflows/employeeSyncWorkflow.mjs:256; scripts/sandbox/e2e-plan.mjs push E12-UNLINK"
+        "source": "HubSpot sandbox 52311591, read-only GET 2026-12-15 (property central_reach_link_to_rt_rbt); src/workflows/employeeSyncWorkflow.mjs:264; scripts/sandbox/e2e-plan.mjs push E12-UNLINK"
       },
       {
         "rowId": "TF-04",
@@ -1778,19 +1811,19 @@
       {
         "rowId": "TF-02",
         "what": "Round 2 NJ (LV-10 a): found through the saved link (matrix LV-10 12/14 BT leg), plus the 12/15 create-gate note",
-        "source": "sandbox-test-matrix.md row LV-10 (12/14 BT/RBT leg, 12/15 note); src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "source": "sandbox-test-matrix.md row LV-10 (12/14 BT/RBT leg, 12/15 note); src/tests/smoke/employeeCreateSignal.test.mjs:687",
         "by": "12/15 alignment"
       },
       {
         "rowId": "TF-03",
         "what": "Round 2 NJ (LV-10 a): 12/15 create-gate note added",
-        "source": "src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "source": "src/tests/smoke/employeeCreateSignal.test.mjs:687",
         "by": "12/15 alignment"
       },
       {
         "rowId": "TK-20",
         "what": "ADDED: production with no record gate refuses the BT/RBT create path (create_gate_not_configured), UNIT-ONLY",
-        "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737",
+        "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:624 (createPathRefused), :654 (bt_rbt: create refused on every source and retry), :685 (bt_rbt linked only in Cosmos: refused), :718 (bt_rbt: update path unchanged), :737",
         "by": "12/15 alignment"
       },
       {
@@ -1887,6 +1920,24 @@
         "rowId": "TK-08",
         "what": "Expected changed: the SDI BT/RBTs stay isActive true through the Case chain and after SDI-C6 (HubSpot inactive = Inactive is still read as chain link 3).",
         "source": "Zeke 12/18: 'For now never deactivate the bt's/rbt's'; re-hire: 'We won't need this for bt's/rbt's they'll never be set inactive.' scripts/sandbox/e2e-plan.mjs CHECKS E7-SDI-2, E7-SDI-6",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "TK-10",
+        "what": "Requirement, how tested and expected rewritten: No- Made Inactive now stops the update (skipped made_inactive, judged in App Insights; CentralReach keeps home_apt E7c2 and no NJ label is added); Yes - Generic still updates; the clear sends home_apt E7c4. The E7c3 leg is its own push part (stop rule 8).",
+        "source": "correction Zeke 12/18: 'Anything marked No-made inactive does not need updates in Central reach.' (scope: 'For BT/RBT and BCBA, skip updates for any employee marked no - made inactive') scripts/sandbox/e2e-plan.mjs PUSHES E7-RULES-c (BR12)",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "TK-22",
+        "what": "New row: the integration writes entered_in_centralreach = Yes - Generic for a BT/RBT placeholder it creates (read at E3-W / E3-NYW on NY-W BT/RBT 1).",
+        "source": "correction Zeke 12/18: 'for bt/rbt's and bcba's the updates - update the Enter into CentralReach field to Yes - Generic when their start dates are unknown. Then, when start dates are known, flip Entered into CentralReach = yes and the employee record in CentralReach to active.' scripts/sandbox/e2e-plan.mjs CHECKS E3-W, E3-NYW",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "TK-23",
+        "what": "New row: the integration writes entered_in_centralreach = Yes when it activates a placeholder (E4-ACT) and, by assumption, when it creates a BT/RBT with a start date (NY-W BT/RBT 2, E3-W / E3-NYW).",
+        "source": "correction Zeke 12/18: 'for bt/rbt's and bcba's the updates - update the Enter into CentralReach field to Yes - Generic when their start dates are unknown. Then, when start dates are known, flip Entered into CentralReach = yes and the employee record in CentralReach to active.' scripts/sandbox/e2e-plan.mjs CHECKS E3-W, E3-NYW, E4-ACT",
         "by": "Zeke 12/18"
       }
     ],

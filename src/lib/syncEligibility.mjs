@@ -6,6 +6,7 @@ import {
   TEST_RECORD_PROPERTY
 } from "../constants/hubspot.mjs";
 import { PRODUCTION_PORTAL_ID } from "./config.mjs";
+import { isMadeInactive } from "./enteredInCentralReach.mjs";
 
 const EXCLUDED_STAGES = new Set(CASE_EXCLUDED_STAGE_IDS);
 
@@ -14,7 +15,9 @@ export const SKIP_REASONS = Object.freeze({
   CREATE_GATE_NOT_CONFIGURED: "create_gate_not_configured",
   TEST_RECORD: "test_record",
   EXCLUDED_STAGE: "excluded_stage",
-  ENTRY_NOT_YES: "entry_not_yes"
+  ENTRY_NOT_YES: "entry_not_yes",
+  // Zeke 12/18: a linked BCBA or BT/RBT marked entered_in_centralreach = "No- Made Inactive".
+  MADE_INACTIVE: "made_inactive"
 });
 
 export function caseEntryIsYes(value) {
@@ -130,6 +133,11 @@ export function caseSyncEligibility({
 // Same rules for BCBA and BT/RBT, except the create signal: an unlinked employee is created only
 // when send_to_onboarding is true (employeeCreateSignalIsSet); the skip reason is still
 // entry_not_yes. There is no stage exclusion for employees.
+// Zeke 12/18: "Anything marked No-made inactive does not need updates in Central reach." A linked
+// employee (a CR ID in HubSpot or in its link record) whose entered_in_centralreach is
+// "No- Made Inactive" is skipped (made_inactive): no CentralReach call of any kind and no HubSpot
+// write. Checked after the gates above, so a record they skip keeps its reason. A create (not
+// linked) is not changed by it (src/lib/enteredInCentralReach.mjs).
 export function employeeSyncEligibility({
   properties,
   linked,
@@ -138,7 +146,7 @@ export function employeeSyncEligibility({
   includeTestRecords = false,
   gates = null
 }) {
-  return decide({
+  const decision = decide({
     properties,
     linked,
     hubspotHasCrId,
@@ -148,4 +156,8 @@ export function employeeSyncEligibility({
     excludedStage: false,
     entryIsYes: employeeCreateSignalIsSet(properties)
   });
+  if (decision.eligible && linked && isMadeInactive(properties)) {
+    return { eligible: false, reason: SKIP_REASONS.MADE_INACTIVE };
+  }
+  return decision;
 }

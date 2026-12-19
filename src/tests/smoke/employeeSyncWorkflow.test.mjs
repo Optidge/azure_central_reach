@@ -412,7 +412,9 @@ test("gate lets an unlinked BT/RBT with send_to_onboarding true reach the create
   assert.equal(upsertCalled, true);
 });
 
-test("gate keeps syncing a linked BT/RBT in No- Made Inactive", async () => {
+// Zeke 12/18: "Anything marked No-made inactive does not need updates in Central reach." Replaces
+// the 11/14 rule (linked BTs in No- Made Inactive keep sending updates).
+test("gate skips a linked BT/RBT in No- Made Inactive (Zeke 12/18): made_inactive, no CentralReach call", async () => {
   let upsertCalled = false;
   const { deps } = buildDeps({
     getBtRbtRecordById: unlinkedBtRbt({
@@ -427,8 +429,9 @@ test("gate keeps syncing a linked BT/RBT in No- Made Inactive", async () => {
     }
   });
   const result = await runEmployeeSyncWorkflow({ recordId: "1", employeeType: "bt_rbt" }, deps);
-  assert.equal(upsertCalled, true);
-  assert.equal(result.status, "success");
+  assert.equal(upsertCalled, false);
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "made_inactive");
 });
 
 test("gate skips test_record = true unless test records are included", async () => {

@@ -85,6 +85,13 @@ import {
   placeholderStatusFor,
   startDateProperties
 } from "../lib/placeholderActivation.mjs";
+import {
+  enteredPendingFields,
+  enteredPendingOf,
+  enteredValueAfterCreate,
+  enteredValueAfterIsActive,
+  enteredWritebackPatch
+} from "../lib/enteredInCentralReach.mjs";
 import { createSyncRunSummary, reasonCodeOfError } from "../lib/syncRunSummary.mjs";
 import {
   FAILURE_KINDS,
@@ -109,6 +116,7 @@ import {
   BT_RBT_CHECKLIST_PROPERTY,
   EMPLOYEE_CREATE_SIGNAL_PROPERTY,
   EMPLOYEE_INACTIVE_SIGNAL,
+  ENTERED_IN_CENTRALREACH,
   HUBSPOT_EMPLOYEE_TYPES,
   TEST_RECORD_PROPERTY
 } from "../constants/hubspot.mjs";
@@ -322,9 +330,12 @@ function missingMappedProperties(employeeType, properties) {
 // before anything is mapped (rule 5.1, row 3.7). The configured gate properties (record gate and
 // update gate) are added by the worker. The create signal (Zeke 12/15: send_to_onboarding) is
 // read on every run. The CR ID property and the checklist are checked after the gate.
+// Zeke 12/18: entered_in_centralreach too ("No- Made Inactive" skips a linked employee): a key
+// not read decides nothing.
 const EMPLOYEE_GATE_AND_STATUS_PROPERTIES = Object.freeze([
   TEST_RECORD_PROPERTY,
   EMPLOYEE_CREATE_SIGNAL_PROPERTY,
+  ENTERED_IN_CENTRALREACH.property,
   "last_sync_status",
   "last_sync_error"
 ]);
@@ -518,6 +529,11 @@ export async function runEmployeeSyncWorkflow(
   // Contract P.5 (e): true once this run created the employee or linked the record to its own
   // earlier create. The catch block then saves labelsPending with the CR id.
   let ownCreateThisRun = false;
+  // Zeke 12/18: the entered_in_centralreach value this run's CentralReach step decided ("Yes - Generic"
+  // or "Yes"; null: none), and whether the final writeback has written it. A run that fails before
+  // that keeps it in the link record (enteredInCentralReachPending) for the next run.
+  let enteredThisRun = null;
+  let enteredWritten = false;
   // Danny item 4 (review N1): true once this run's link is to a create whose placeholder status was
   // saved before it had a CR ID (this run created it, or CentralReach holds its pending create ID).
   // Only then is that status bound to the CR ID, in saveLink and in the catch block.
@@ -1269,6 +1285,13 @@ export async function runEmployeeSyncWorkflow(
           // record with the same Workday ID, run after it under the same lock, finds this record
           // as a linked holder (otherHolderOfWorkday below).
           if (createdThisRun && syncResult.crContactId) {
+            // Zeke 12/18: a placeholder (no start date) is "Yes - Generic", a create with a start
+            // date "Yes"; nothing when the Inactive signal sets it Inactive right after the create.
+            enteredThisRun = enteredValueAfterCreate({
+              employeeType: normalizedEmployeeType,
+              placeholderStatus: placeholderAtCreate,
+              signalAtCreate
+            });
             await saveLink(syncResult.crContactId, externalId, { ownCreate: true });
           }
         }
@@ -1644,6 +1667,13 @@ export async function runEmployeeSyncWorkflow(
             ? inactiveSignalFieldsAfter(existingContactId)
             : placeholderFieldsAfter(placeholderActive, existingContactId)
         );
+        // Zeke 12/18: activated: "Yes"; the placeholder's Inactive step sent again: "Yes - Generic".
+        if (!signalDeactivate) {
+          enteredThisRun = enteredValueAfterIsActive({
+            employeeType: normalizedEmployeeType,
+            isActive: placeholderActive
+          });
+        }
         logger("info", "Employee isActive is set in CentralReach.", {
           workflow: "employeeSync",
           recordId: normalizedRecordId,
@@ -1780,8 +1810,8 @@ export async function runEmployeeSyncWorkflow(
       invocationId: context?.invocationId || null
     });
 
-    const writebackResult = await writeHubSpot(
-      buildWritebackPropertyPatch({
+    const writebackResult = await writeHubSpot({
+      ...buildWritebackPropertyPatch({
         employeeType: normalizedEmployeeType,
         employeeIdProperty,
         payloadHash,
@@ -1790,8 +1820,16 @@ export async function runEmployeeSyncWorkflow(
         // 12/11 (BB5 QA a): employee_id only while HubSpot held none at the start of the run.
         includeCrId: !hubspotHasContactId,
         errorMessage: successReasonOf(status, syncResult.reason)
+      }),
+      // Zeke 12/18: this run's value, else one an earlier run could not write; only when HubSpot
+      // does not show it and does not show "No- Made Inactive".
+      ...enteredWritebackPatch({
+        employeeType: normalizedEmployeeType,
+        value: enteredThisRun ?? enteredPendingOf(prior),
+        properties: hubspotProps
       })
-    );
+    });
+    enteredWritten = true;
 
     // Every CentralReach write of this run succeeded, so the run is clean and its hashes are
     // saved.
@@ -1807,6 +1845,7 @@ export async function runEmployeeSyncWorkflow(
       mappingVersion: MAPPING_VERSION,
       ...NO_PENDING_CREATE,
       ...NO_IN_PROGRESS,
+      ...enteredPendingFields(null),
       clean: true
     });
     summary.setOutcome(
@@ -1940,7 +1979,9 @@ export async function runEmployeeSyncWorkflow(
                   ...(placeholderOwnedThisRun ? { placeholderContactId: linkedContactId } : {}),
                   ...NO_PENDING_CREATE
                 }
-              : {})
+              : {}),
+            // Zeke 12/18: a value this run decided and did not write goes to the next run.
+            ...(enteredThisRun && !enteredWritten ? enteredPendingFields(enteredThisRun) : {})
           });
         }
         await saveAttempt(STATE_TYPES.FAIL, {

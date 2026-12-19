@@ -13,6 +13,9 @@
 //     BCBA is not activated.
 //   - After that the integration never touches isActive again: a cleared date, Terminated or
 //     Resigned leave it Active. An employee the integration did not create is never touched.
+//   - Zeke 12/18: the placeholder's HubSpot entered_in_centralreach is set to "Yes - Generic" at
+//     create and to "Yes" on activation (src/lib/enteredInCentralReach.mjs); a linked employee
+//     marked "No- Made Inactive" gets no CentralReach call, so it is never activated.
 //
 // The link record holds where a placeholder stands, for the CentralReach ID it was created as:
 //   placeholderStatus      DEACTIVATE_PENDING from just before the create until the isActive false
@@ -115,9 +118,12 @@ export function inactiveSignalApplies({ employeeType, properties, bcbaInactiveSi
 export const BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION = false;
 
 // No placeholder is activated while the Inactive signal applies (Zeke 12/11; 12/18: only where
-// it covers the type), nor a BT/RBT with the signal on if the pending decision above says so. QAC
-// is not decided (whether a record set to entered_in_centralreach = "No- Made Inactive" is still
-// activated); if a skip rule is decided, it goes here too, with its property added to the request.
+// it covers the type), nor a BT/RBT with the signal on if the pending decision above says so.
+// QAC, decided by Zeke 12/18 ("Anything marked No-made inactive does not need updates in Central
+// reach"): a record marked entered_in_centralreach = "No- Made Inactive" is not activated. That
+// rule is not here: the eligibility gate skips such a linked employee before any CentralReach call
+// (SKIP_REASONS.MADE_INACTIVE, src/lib/syncEligibility.mjs), so no run reaches this check for it.
+// The activation also writes entered_in_centralreach = "Yes" (src/lib/enteredInCentralReach.mjs).
 export function activationAllowed({ employeeType, properties, bcbaInactiveSignalDeactivate }) {
   if (inactiveSignalApplies({ employeeType, properties, bcbaInactiveSignalDeactivate })) {
     return false;

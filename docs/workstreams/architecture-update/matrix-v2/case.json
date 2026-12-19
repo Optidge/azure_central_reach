@@ -2642,7 +2642,7 @@
      "round": "both",
      "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/lib/syncEligibility.mjs createPathRefused",
      "unitOnly": true,
-     "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged); NOT PROVEN end-to-end",
+     "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:624 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged); NOT PROVEN end-to-end",
      "cutoverCheck": "after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST"
     },
     {
@@ -2965,7 +2965,7 @@
    {
     "rowId": "CK-26",
     "what": "ADDED: production with no record gate refuses the Case create path (create_gate_not_configured), UNIT-ONLY",
-    "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged)",
+    "source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:624 (createPathRefused), :654 (Case: create refused on every source and retry), :685 (Case linked only in Cosmos: refused), :718 (Case: update path unchanged)",
     "by": "12/15 alignment"
    },
    {

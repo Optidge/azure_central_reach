@@ -2272,10 +2272,16 @@ test("[FZ-5 a; ledger F-10, BC-R14] the Supervising 247 limit: raised on Zeke's 
   // Ledger R24: Personal Email 138069 is asserted blank on every BT/RBT (never sent).
   for (const step of ["create", "E7-RULES-a"]) assert.deepEqual(rowsOf("NYW", "bt1", step).T9, [{ type: "meta", fieldId: 138069, want: "", kind: "text", src: [] }], step);
   // Ledger R57: the "No- Made Inactive" edit changes a label source; the last BR12 edit restores it with the entry blank.
+  // Correction Zeke 12/18 (TK-10): that edit is skipped made_inactive (nothing sent, no NJ label added); the clear sends
+  // home_apt E7c4.
   const br12 = P.flatEdits("E7-RULES-c").filter((e) => e.row === "BR12");
   assert.equal(br12[1].props.location, "Colorado;New Jersey");
-  assert.match(br12[1].note, /\+ NJ Employee 1107686, \+ RBT NJ 1132651/);
+  assert.equal(br12[1].crUnchanged, true);
+  assert.match(br12[1].expectsMissing.outcome, /^skipped made_inactive/);
+  assert.match(br12[1].note, /no NJ Employee 1107686, no RBT NJ 1132651/);
   assert.deepEqual([br12[2].props[P.OLD_EMPLOYEE_ENTRY], br12[2].props.location], ["", { $before: "E7-RULES-c" }]);
+  assert.equal(br12[2].crUnchanged, undefined);
+  assert.deepEqual(br12[2].props.home_apt, { $tag: "E7c4" });
 });
 
 // ---- PHASE B (chat 11, 2026-12-14): the reviewed change sets' records, steps and guards ----
@@ -3491,4 +3497,23 @@ test("[Zeke 12/18] the re-hire and Inactive-signal reads: BCBA stays Inactive (n
   // INS-C2-T and the SDI BT/RBTs: created Active and never set Inactive (HANDMADE expectations say so).
   assert.match(P.HANDMADE["INS-C2-T"].expected, /no isActive PUT.*GET isActive = true/);
   for (const x of P.SDI_SETS) assert.match(P.HANDMADE[`${x.set}-BT`].expected, /stays Active through the Case chain \(Zeke 12\/18\)/);
+});
+
+// Correction Zeke 12/18 (TK-10, TK-22, TK-23, BK-20): entered_in_centralreach. The plan's values equal the code's
+// stored option values; the E3 creates, the E4-ACT activations and the PH-NY-B activation (leg 5) are read back.
+test("[Zeke 12/18] entered_in_centralreach: the plan values match the code; Yes - Generic / Yes read back after the creates and activations; the No- Made Inactive leg is its own part", async () => {
+  const { ENTERED_IN_CENTRALREACH } = await import("../../src/constants/hubspot.mjs");
+  assert.deepEqual([P.OLD_EMPLOYEE_ENTRY, P.ENTERED_ACTIVE, P.ENTERED_GENERIC, P.ENTERED_MADE_INACTIVE],
+    [ENTERED_IN_CENTRALREACH.property, ENTERED_IN_CENTRALREACH.ACTIVE, ENTERED_IN_CENTRALREACH.GENERIC, ENTERED_IN_CENTRALREACH.MADE_INACTIVE]);
+  const entered = (id) => P.CHECKS[id].hubspot.filter((h) => h.kind === "fields" && P.OLD_EMPLOYEE_ENTRY in h.want)
+    .map((h) => [h.want[P.OLD_EMPLOYEE_ENTRY], h.set ?? null, h.only ?? null]);
+  for (const id of ["E3-W", "E3-NYW"]) {
+    assert.deepEqual(entered(id), [["Yes - Generic", "NYW", ["bt1"]], ["Yes", "NYW", ["bt2"]]], id);
+  }
+  assert.deepEqual(entered("E4-ACT"), [["Yes", null, null]]);
+  assert.deepEqual(entered("E4-PH-5"), [["Yes", null, null]]);
+  for (const leg of P.PH_LEGS.filter((x) => x.leg !== 5 && !x.b3)) assert.deepEqual(entered(`E4-PH-${leg.leg}`), [], `leg ${leg.leg}`);
+  // Stop rule 8: the skipped leg shares its part with no other row on the NY-W BT/RBT 1.
+  const part = P.pushParts("E7-RULES-c").find((p) => p.some((e) => e.props?.[P.OLD_EMPLOYEE_ENTRY] === P.ENTERED_MADE_INACTIVE));
+  assert.deepEqual([...new Set(part.filter((e) => e.set === "NYW" && e.record === "bt1").map((e) => e.row))], ["BR12"]);
 });

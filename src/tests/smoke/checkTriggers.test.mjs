@@ -52,7 +52,7 @@ test("[BR18][3.10] the expected list is built from mapped, signalOnly and mustTr
   assert.equal(expected.bcba.includes("bcba_in_cr_checklist"), true);
 });
 
-test("[BR13][3.10] the written properties are the CR ID, the CR link and the six status properties, per object", () => {
+test("[BR13][3.10] the written properties are the CR ID, the CR link and the six status properties, per object; Zeke 12/18: and entered_in_centralreach on both employee objects", () => {
   const shared = [
     "integration_last_write",
     "last_sync_at",
@@ -63,8 +63,14 @@ test("[BR13][3.10] the written properties are the CR ID, the CR link and the six
   ];
   const written = writtenProperties();
   assert.deepEqual([...written.case].sort(), ["central_reach_link_to_client", "client_id_number", ...shared].sort());
-  assert.deepEqual([...written.bcba].sort(), ["central_reach_record_link", "employee_id", ...shared].sort());
-  assert.deepEqual([...written.btRbt].sort(), ["central_reach_link_to_rt_rbt", "employee_id", ...shared].sort());
+  assert.deepEqual(
+    [...written.bcba].sort(),
+    ["central_reach_record_link", "employee_id", "entered_in_centralreach", ...shared].sort()
+  );
+  assert.deepEqual(
+    [...written.btRbt].sort(),
+    ["central_reach_link_to_rt_rbt", "employee_id", "entered_in_centralreach", ...shared].sort()
+  );
   assert.deepEqual(written.contact, []);
 });
 

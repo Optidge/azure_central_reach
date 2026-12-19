@@ -108,7 +108,7 @@
           "round2": {
             "NY": "Unchanged (already filled; not rewritten)",
             "CO": "Unchanged (already filled; not rewritten)",
-            "NJ": "Unchanged through U1. E12.3 (LV-10 a): the script clears employee_id and the link, then one mapped edit -> the employee is found by its record ID, no create POST, employee_id written back (it was blank), success (12/15: linked only in Cosmos, so the record gate alone lets it through in the sandbox; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685)"
+            "NJ": "Unchanged through U1. E12.3 (LV-10 a): the script clears employee_id and the link, then one mapped edit -> the employee is found by its record ID, no create POST, employee_id written back (it was blank), success (12/15: linked only in Cosmos, so the record gate alone lets it through in the sandbox; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:687)"
           },
           "unitOnly": false
         },
@@ -139,7 +139,7 @@
           "round2": {
             "NY": "Unchanged",
             "CO": "Unchanged",
-            "NJ": "Unchanged through U1. E12.3 (LV-10 a): link cleared by the script, then written back by the next run (12/15: linked only in Cosmos, so the record gate alone lets it through in the sandbox; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:685)"
+            "NJ": "Unchanged through U1. E12.3 (LV-10 a): link cleared by the script, then written back by the next run (12/15: linked only in Cosmos, so the record gate alone lets it through in the sandbox; production with no record gate refuses it, unit employeeCreateSignal.test.mjs:687)"
           },
           "unitOnly": false
         },
@@ -1354,7 +1354,7 @@
           ],
           "requirement": "Duplicate and mismatch safety: a second HubSpot record with a linked employee's Workday ID is stopped before a create; Workday ID that matches neither the CR External System ID nor the record ID -> error, no update; an existing employee found by record ID is linked, not re-created.",
           "howTested": "Live, one leg: E12.3 (LV-10 a) on the NJ-W BCBA, the run's own record: employee_id and the link cleared, one mapped edit -> found by record ID and linked again, no second employee. UNIT-ONLY for the rest (only brand-new test employees, which always hold their record ID): workdayDuplicateProtection.test.mjs:71, :119, :132; stage1CreateIdentity.test.mjs:913; q070RecordIdIdentity.test.mjs:64.",
-          "expected": "LV-10 (a): no create POST, employee_id and link written back, success, still one CentralReach employee with this record ID. Units: error ANOTHER_HUBSPOT_RECORD_LINKED / 'Workday ID in HubSpot does not match the External System ID in CentralReach.'; no CentralReach write. The duplicate and mismatch cases are NOT PROVEN end-to-end. 12/15 create gate: the NJ-W BCBA is then linked only in Cosmos (no CentralReach ID in HubSpot), so it is on the create path: in the sandbox it is updated under the record gate alone (no create signal or updates box needed); in production with no record gate it is refused, create_gate_not_configured (UNIT-ONLY employeeCreateSignal.test.mjs:685).",
+          "expected": "LV-10 (a): no create POST, employee_id and link written back, success, still one CentralReach employee with this record ID. Units: error ANOTHER_HUBSPOT_RECORD_LINKED / 'Workday ID in HubSpot does not match the External System ID in CentralReach.'; no CentralReach write. The duplicate and mismatch cases are NOT PROVEN end-to-end. 12/15 create gate: the NJ-W BCBA is then linked only in Cosmos (no CentralReach ID in HubSpot), so it is on the create path: in the sandbox it is updated under the record gate alone (no create signal or updates box needed); in production with no record gate it is refused, create_gate_not_configured (UNIT-ONLY employeeCreateSignal.test.mjs:687).",
           "round": "both"
         },
         {
@@ -1466,11 +1466,11 @@
             "LV-10"
           ],
           "requirement": "Production with no record gate refuses the BCBA create path: an unlinked BCBA (with or without send_to_onboarding), and a BCBA linked only in Cosmos; the update path is unchanged.",
-          "howTested": "UNIT-ONLY for the sandbox (Zeke 12/17; production portal 50317927 is never written). Cutover check: after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST. Units: src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737 (an employee with no signal refused too).",
+          "howTested": "UNIT-ONLY for the sandbox (Zeke 12/17; production portal 50317927 is never written). Cutover check: after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST. Units: src/tests/smoke/employeeCreateSignal.test.mjs:624 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737 (an employee with no signal refused too).",
           "expected": "Skipped, reason create_gate_not_configured in the result and the log, on every source and on a retry; no CentralReach call, no HubSpot or Cosmos write. A BCBA with employee_id filled still updates with centralreach_updates_only = true. NOT PROVEN end-to-end.",
           "round": "both",
           "unitOnly": true,
-          "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:622, :654, :685, :718, :737; NOT PROVEN end-to-end",
+          "unitTest": "src/tests/smoke/employeeCreateSignal.test.mjs:624, :654, :685, :718, :737; NOT PROVEN end-to-end",
           "cutoverCheck": "after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST"
         },
         {
@@ -1509,6 +1509,35 @@
           "unitTest": "src/tests/smoke/inactiveSignal.test.mjs:180, :564, :587, :613, :649, :667; src/tests/smoke/stage3WebhookAndSettings.test.mjs:983, :1006; NOT PROVEN end-to-end",
           "cutoverCheck": "Sara to confirm; set off to never deactivate BCBAs (BCBA_INACTIVE_SIGNAL_DEACTIVATE = false; not set = on)",
           "source": "Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'; re-hire: 'For bcba's leave until Sara confirms.' src/lib/config.mjs bcbaInactiveSignalDeactivate; src/lib/placeholderActivation.mjs inactiveSignalCovers"
+        },
+        {
+          "id": "BK-19",
+          "reqIds": [
+            "BR12"
+          ],
+          "requirement": "Correction Zeke 12/18 ('For BT/RBT and BCBA, skip updates for any employee marked no - made inactive'): a linked BCBA marked entered_in_centralreach = No- Made Inactive gets no CentralReach call of any kind (no update, no activation, no Inactive-signal PUT) and no HubSpot write-back: skipped made_inactive. Assumption: this includes the Inactive signal (BK-04).",
+          "howTested": "UNIT-ONLY: the BCBA property 'Enter BCBA in CentralReach' has only the option Yes (read 2026-12-19, sandbox 52311591 and production 50317927), so no BCBA can be marked No- Made Inactive and no live leg can set it. Cutover check: if United Care adds the option to the BCBA property, mark one test BCBA and read App Insights.",
+          "expected": "One Sync run summary with outcome skipped, reasonCode made_inactive, no crCalls, no HubSpot write; a placeholder BCBA so marked is not activated by a valid ucaba_email_address; with the Inactive signal on, no isActive false is sent.",
+          "round": "both",
+          "unitOnly": true,
+          "unitTest": "src/tests/smoke/enteredInCentralReach.test.mjs:180 (the gate), :220, :305, :330 (both types), :349 (BCBA with the Inactive signal: no isActive false); NOT PROVEN end-to-end",
+          "cutoverCheck": "the BCBA property has no No- Made Inactive option; if United Care adds it, one marked test BCBA logs skipped made_inactive and makes no CentralReach call",
+          "source": "BCBA tab (t.3gj6iuph8o4i), Entry and updates row, 12/18 note; correction Zeke 12/18: 'Anything marked No-made inactive does not need updates in Central reach.' (scope: 'For BT/RBT and BCBA, skip updates for any employee marked no - made inactive')"
+        },
+        {
+          "id": "BK-20",
+          "reqIds": [
+            "INA-B3",
+            "INA-B0"
+          ],
+          "requirement": "Active write-back (Zeke 12/18): when the integration activates a BCBA placeholder (a valid ucaba_email_address), HubSpot entered_in_centralreach = Yes; assumption: a BCBA created Active (valid UCA at create) gets Yes too. Yes - Generic is NOT written to a BCBA placeholder: the BCBA property has no such option (read 2026-12-19, sandbox and production; HubSpot would refuse the write), so it stays as it was until the option exists (src/constants/hubspot.mjs ENTERED_IN_CENTRALREACH_WRITABLE).",
+          "howTested": "PH-NY-B activated at E4.9 leg 5 (INA-B3): e2e-check.sh E4-PH-5 reads entered_in_centralreach. The Yes - Generic half is UNIT-ONLY (no option). Option values read 2026-12-19 (GET, sandbox 52311591 and production 50317927): BT/RBT Yes (label Yes - Active / Active), Yes - Generic, No- Made Inactive; BCBA Yes only.",
+          "expected": "HubSpot entered_in_centralreach = Yes on PH-NY-B after leg 5 (one PUT isActive true + primaryEmail, GET true). A BCBA placeholder create writes no entered_in_centralreach value (unit).",
+          "round": "2",
+          "unitOnly": false,
+          "unitTest": "src/tests/smoke/enteredInCentralReach.test.mjs:114 (BCBA writable values: Yes only), :147, :262 (BCBA placeholder: nothing at create, Yes at activation, no loop), :296 (created Active: Yes), :363 (created with the Inactive signal: nothing)",
+          "cutoverCheck": "if United Care adds Yes - Generic to the BCBA property, add it to ENTERED_IN_CENTRALREACH_WRITABLE (src/constants/hubspot.mjs) and test a BCBA placeholder create",
+          "source": "BCBA tab (t.3gj6iuph8o4i), Entry and updates row, 12/18 note; correction Zeke 12/18: 'for bt/rbt's and bcba's the updates - update the Enter into CentralReach field to Yes - Generic when their start dates are unknown. Then, when start dates are known, flip Entered into CentralReach = yes and the employee record in CentralReach to active.' src/lib/enteredInCentralReach.mjs"
         }
       ]
     }
@@ -1556,7 +1585,7 @@
     },
     {
       "item": "entered_in_centralreach (Enter BCBA in CentralReach)",
-      "why": "No longer read for an employee (create signal moved to send_to_credentialing 12/04, then send_to_onboarding 12/11).",
+      "why": "No longer read for an employee (create signal moved to send_to_credentialing 12/04, then send_to_onboarding 12/11). Zeke 12/18: read and written again, not as a create signal: No- Made Inactive skips a linked BCBA (BK-19, no such BCBA option today); the integration writes Yes on activation (BK-20).",
       "source": "BCBA tab · Entry and updates 12/04, 12/11"
     },
     {
@@ -1567,7 +1596,7 @@
     {
       "item": "centralreach_creates_only (creates box) and row REENROL",
       "why": "Code no longer reads the creates box (Zeke 12/15, BUILD-PLAN decision 78); REENROL has no live check any more. Still needed in HubSpot: the promote list 1496 requires it before the updates box is ticked (BK-14). The Doc still describes the box as the create gate (see openQuestions). REENROL is REMOVED 12/15 (matrix row REENROL; run sheet R9-4).",
-      "source": "src/constants/hubspot.mjs:59-67; src/lib/syncEligibility.mjs:28-34; scripts/sandbox/e2e-plan.mjs:97-100; BUILD-PLAN.md decision 78; sandbox list 1496 (read 2026-12-15)"
+      "source": "src/constants/hubspot.mjs:86-93; src/lib/syncEligibility.mjs:34-39; scripts/sandbox/e2e-plan.mjs:97-100; BUILD-PLAN.md decision 78; sandbox list 1496 (read 2026-12-15)"
     },
     {
       "item": "bcba_informed_start_date",
@@ -1819,19 +1848,19 @@
       {
         "rowId": "BK-06",
         "what": "LV-10 (a) under the 12/15 create gate: sandbox Cosmos-only link updated under the record gate alone; production with no record gate refused",
-        "why/source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "why/source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:687",
         "by": "12/15 alignment"
       },
       {
         "rowId": "BF-03",
         "what": "Round 2 NJ (LV-10 a): 12/15 create-gate note added (sandbox record gate alone; production refused)",
-        "why/source": "src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "why/source": "src/tests/smoke/employeeCreateSignal.test.mjs:687",
         "by": "12/15 alignment"
       },
       {
         "rowId": "BF-04",
         "what": "Round 2 NJ (LV-10 a): 12/15 create-gate note added (sandbox record gate alone; production refused)",
-        "why/source": "src/tests/smoke/employeeCreateSignal.test.mjs:685",
+        "why/source": "src/tests/smoke/employeeCreateSignal.test.mjs:687",
         "by": "12/15 alignment"
       },
       {
@@ -1843,7 +1872,7 @@
       {
         "rowId": "BK-15",
         "what": "ADDED: production with no record gate refuses the BCBA create path (create_gate_not_configured), UNIT-ONLY",
-        "why/source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:622 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737",
+        "why/source": "BUILD-PLAN.md decision 78 (Zeke 2026-12-15 Messages 6, 7, 9: 'Sandbox Test = True plus the employee's own create trigger'; 'keep the update gate, and then we will re-review before launching into production'); src/tests/smoke/employeeCreateSignal.test.mjs:624 (createPathRefused), :654 (bcba: create refused on every source and retry), :685 (bcba linked only in Cosmos: refused), :718 (bcba: update path unchanged), :737",
         "by": "12/15 alignment"
       },
       {
@@ -1952,6 +1981,18 @@
         "rowId": "BK-18",
         "what": "New row: the app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE (default on). UNIT-ONLY in the sandbox (the setting stays on); cutover check: Sara to confirm; set off to never deactivate BCBAs.",
         "source": "Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'; re-hire: 'For bcba's leave until Sara confirms.' src/lib/config.mjs",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "BK-19",
+        "what": "New row: a linked BCBA marked No- Made Inactive is skipped (made_inactive). UNIT-ONLY: the BCBA property has no such option (read 2026-12-19).",
+        "source": "correction Zeke 12/18: 'Anything marked No-made inactive does not need updates in Central reach.' (scope: 'For BT/RBT and BCBA, skip updates for any employee marked no - made inactive') src/lib/syncEligibility.mjs",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "BK-20",
+        "what": "New row: the integration writes entered_in_centralreach = Yes on a BCBA activation (E4-PH-5) and on a create with a valid UCA (assumption); no Yes - Generic for a BCBA (no such option).",
+        "source": "correction Zeke 12/18: 'for bt/rbt's and bcba's the updates - update the Enter into CentralReach field to Yes - Generic when their start dates are unknown. Then, when start dates are known, flip Entered into CentralReach = yes and the employee record in CentralReach to active.' scripts/sandbox/e2e-plan.mjs CHECKS E4-PH-5",
         "by": "Zeke 12/18"
       }
     ],

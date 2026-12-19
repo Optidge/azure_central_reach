@@ -149,7 +149,9 @@ test("[P.1] BT/RBT and BCBA: gate, status, link and ID properties are in system"
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "test_record"
+    "test_record",
+    // Zeke 12/18: read ("No- Made Inactive" skip) and written ("Yes - Generic", "Yes").
+    "entered_in_centralreach"
   ];
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.system), sorted([...shared, "central_reach_link_to_rt_rbt"]));
   assert.deepEqual(sorted(BCBA_PROPERTIES.system), sorted([...shared, "central_reach_record_link"]));

@@ -45,6 +45,33 @@ export const EMPLOYEE_INACTIVE_SIGNAL = Object.freeze({
   value: "Inactive"
 });
 
+// Zeke 12/18: the BCBA and BT/RBT property `entered_in_centralreach` (BT/RBT "Entered in Central
+// Reach", BCBA "Enter BCBA in CentralReach"). Stored option values, read 12/19 in sandbox 52311591
+// and production 50317927:
+//   BT/RBT: "Yes" (label "Yes - Active" / "Active"), "Yes - Generic", "No- Made Inactive".
+//   BCBA:   "Yes" only. "Yes - Generic" and "No- Made Inactive" are not options of the BCBA
+//           property, so the integration does not write "Yes - Generic" to a BCBA
+//           (ENTERED_IN_CENTRALREACH_WRITABLE below) and no BCBA can hold "No- Made Inactive" today.
+// "No- Made Inactive": a linked employee gets no CentralReach call (src/lib/syncEligibility.mjs).
+// "Yes - Generic" / "Yes": written by the integration for a placeholder it creates and for its
+// activation (src/lib/enteredInCentralReach.mjs). The integration never writes "No- Made Inactive".
+export const ENTERED_IN_CENTRALREACH = Object.freeze({
+  property: "entered_in_centralreach",
+  ACTIVE: "Yes",
+  GENERIC: "Yes - Generic",
+  MADE_INACTIVE: "No- Made Inactive"
+});
+
+// The values the integration may write, per employee type: only options the property holds.
+// Add "Yes - Generic" to the BCBA list once the BCBA property has that option.
+export const ENTERED_IN_CENTRALREACH_WRITABLE = Object.freeze({
+  [HUBSPOT_EMPLOYEE_TYPES.BT_RBT]: Object.freeze([
+    ENTERED_IN_CENTRALREACH.ACTIVE,
+    ENTERED_IN_CENTRALREACH.GENERIC
+  ]),
+  [HUBSPOT_EMPLOYEE_TYPES.BCBA]: Object.freeze([ENTERED_IN_CENTRALREACH.ACTIVE])
+});
+
 // Guide Requirement 2: skip a Case in these Client Pipeline stages for create and update,
 // regardless of Active status or CR ID. Same ids in production 50317927 and sandbox 52311591
 // (sandbox read 2026-11-16).

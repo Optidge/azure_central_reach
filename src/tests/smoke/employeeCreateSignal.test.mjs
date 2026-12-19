@@ -166,11 +166,13 @@ test("[BR1][12/15] the employee create signal is the one constant send_to_onboar
   }
 });
 
+// Zeke 12/18: entered_in_centralreach is requested again, as a system property (the
+// "No- Made Inactive" skip and the Yes - Generic / Yes write-back), never as a create signal.
 test("[BR1][12/15] both employee types request send_to_onboarding from HubSpot, and the Case enter_in_central_reach; none requests the creates box or send_to_credentialing", () => {
   for (const type of ["bt_rbt", "bcba"]) {
     const names = employeeRequestProperties(type);
     assert.equal(names.includes("send_to_onboarding"), true, type);
-    for (const notRead of [CREATES_BOX, "send_to_credentialing", "entered_in_centralreach"]) {
+    for (const notRead of [CREATES_BOX, "send_to_credentialing"]) {
       assert.equal(names.includes(notRead), false, `${type} ${notRead}`);
     }
   }

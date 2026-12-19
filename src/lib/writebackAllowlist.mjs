@@ -12,10 +12,13 @@ const CLIENT_WRITEBACK_PROPERTIES = [
   "central_reach_link_to_client"
 ];
 
+// Zeke 12/18: entered_in_centralreach ("Yes - Generic" for a placeholder the integration creates,
+// "Yes" once it is Active; src/lib/enteredInCentralReach.mjs decides the value and the type).
 const EMPLOYEE_WRITEBACK_PROPERTIES = [
   ...SHARED_WRITEBACK_PROPERTIES,
   "central_reach_link_to_rt_rbt",
-  "central_reach_record_link"
+  "central_reach_record_link",
+  "entered_in_centralreach"
 ];
 
 export function filterWritebackProperties(properties, { kind, idProperty } = {}) {

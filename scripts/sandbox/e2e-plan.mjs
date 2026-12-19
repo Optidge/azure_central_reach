@@ -68,9 +68,17 @@ export const REPLACED_EMPLOYEE_ENTRY = "send_to_credentialing";
 export const EMPLOYEE_CREDENTIALING_YES = "Yes";
 // The properties one employee create (or its later trigger edit) writes together (ledger SH-01, R01).
 export const EMPLOYEE_ENTRY_PROPS = Object.freeze({ send_to_onboarding: EMPLOYEE_ENTRY_YES, [REPLACED_EMPLOYEE_ENTRY]: EMPLOYEE_CREDENTIALING_YES });
-// The employees' old create signal. 12/04: no longer read by the integration; the BR12 row sets it to show that it
-// does not stop an update (X04-2, which showed it does not create, was removed by the 12/11 pruning).
+// The employees' old create signal. 12/04: no longer read as a create signal (X04-2, which showed it does not create,
+// was removed by the 12/11 pruning). Zeke 12/18 (src/lib/enteredInCentralReach.mjs): read again as a status. A linked
+// employee marked "No- Made Inactive" gets no CentralReach call (skipped made_inactive; BR12 / TK-10 sets it on the NY-W
+// BT/RBT 1); "Yes - Generic" still updates. The integration writes "Yes - Generic" when it creates a BT/RBT placeholder
+// (TK-22) and "Yes" when it activates a placeholder or creates an employee with its start date known (TK-23, BK-20).
+// The BCBA property holds only "Yes" (sandbox and production read 12/19): no BCBA gets "Yes - Generic" or can be marked
+// "No- Made Inactive" (BK-19 UNIT-ONLY).
 export const OLD_EMPLOYEE_ENTRY = "entered_in_centralreach";
+export const ENTERED_GENERIC = "Yes - Generic";
+export const ENTERED_ACTIVE = "Yes";
+export const ENTERED_MADE_INACTIVE = "No- Made Inactive";
 export const CHECKLIST = Object.freeze({ bcba: "bcba_in_cr_checklist", bt: "btrbt_in_cr_checklist" });
 // 12/04 (rule 5.4, Q-070): ticking this option never causes an error or a waiting outcome; while CentralReach
 // holds the record ID (or the Workday ID is blank) it adds a Q-070 info log line and the run is a success.
@@ -107,7 +115,7 @@ export const STAGE_UPDATE_PROPERTIES = Object.freeze([...new Set([...Object.valu
   OLD_EMPLOYEE_ENTRY, "inactive", "case_status", ...EMPLOYEE_ACTIVATION_PROPERTIES])]);
 export const isStageUpdateEdit = (e) => (e?.batch ?? [e]).some((m) => Boolean(m?.entry || m?.movesTo ||
   Object.keys(m?.props ?? {}).some((k) => STAGE_UPDATE_PROPERTIES.includes(k))));
-// src/constants/hubspot.mjs:27-32 (CASE_EXCLUDED_STAGE_IDS): a Case there is skipped (C-5, CU-5).
+// src/constants/hubspot.mjs:75-83 (CASE_EXCLUDED_STAGE_IDS): a Case there is skipped (C-5, CU-5).
 export const EXCLUDED_CASE_STAGES = Object.freeze(["1383894301", "1383894303", "1383894302", "1332962645"]);
 export const TEST_MARKER = "Azure Test";
 // Zeke 2026-12-16: "We're starting with brand new records today. Disregard any records built from this time stamp of
@@ -194,7 +202,7 @@ export const GATE = Object.freeze({
   // Shuffle, else Warm), 1925723767 (Case created, +1 minute: Warm), 1925710600 (list-based, no segment gate: Warm) and
   // 1925715724 (Sent Application: Warm) write it. "Active" is the label of the stored value Warm.
   caseStatusSetByWorkflow: "onStageMove",
-  // G0-15 stage IDs. Pre-filled only where the repo holds the ID (cleanup: src/constants/hubspot.mjs:27-32;
+  // G0-15 stage IDs. Pre-filled only where the repo holds the ID (cleanup: src/constants/hubspot.mjs:75-83;
   // Resigned: sandbox-test-matrix.md X01-1); the preflight compares them. "none": the pipeline has none.
   stages: {
     // Live read 2026-11-25 and sandbox read 2026-12-04 (32 stages, none named Cold): the pipeline has no Cold stage: "none".
@@ -1034,8 +1042,8 @@ export function createRecordGateProblems(object, props = {}, { recordGateNegativ
 }
 // 12/15 (Zeke: "Leave centralreach_updates_only and Sandbox Test = True for cases please include enter_in_central_reach =
 // Yes"): a Case meant to sync carries enter_in_central_reach with Yes, in its create body or in the Entered edit that
-// creates it (src caseEntryIsYes: the ";"-split value holds "Yes"). src/lib/syncEligibility.mjs:81 applies the entry rule
-// only to an unlinked Case (the create path); a linked Case keeps syncing whatever the value (:88, :69-73).
+// creates it (src caseEntryIsYes: the ";"-split value holds "Yes"). src/lib/syncEligibility.mjs:105 applies the entry rule
+// only to an unlinked Case (the create path); a linked Case keeps syncing whatever the value (:112, :113-131).
 // CASE_ENTRY_OPEN: the Case records and legs that set it to blank or a non-Yes value, kept for Zeke to decide (not removed).
 export const caseEntryIsYes = (value) => String(value ?? "").split(";").map((x) => x.trim()).includes(ENTRY_YES);
 export const CASE_ENTRY_OPEN = Object.freeze({
@@ -1620,8 +1628,8 @@ export const PH_LEGS = Object.freeze([
   { leg: 3, row: "INA-B4", props: { email: phEmail("4") }, primaryEmail: phEmail("4"), note: "primaryEmail = the new `email` (UCA blank); isActive false" },
   // Zeke 12/16 (B3): UNIT-ONLY (b3: the E4-PH part prints b3Line and writes nothing; CHECKS E4-PH-4 prints it NOT RUN).
   { leg: 4, row: "INA-B3c", props: { ucaba_email_address: "azure-test-not-an-email" }, skip: true, b3: true, note: "noop + skip note (unreadable ucaba_email_address); isActive false" },
-  { leg: 5, row: "INA-B3", props: { ucaba_email_address: PH_UCA_LEG5 }, primaryEmail: PH_UCA_STORED, active: true,
-    note: "ONE PUT: isActive true + primaryEmail = the UCA trimmed and lower-cased; isActive true" },
+  { leg: 5, row: "INA-B3", props: { ucaba_email_address: PH_UCA_LEG5 }, primaryEmail: PH_UCA_STORED, active: true, enteredAfter: ENTERED_ACTIVE,
+    note: "ONE PUT: isActive true + primaryEmail = the UCA trimmed and lower-cased; isActive true; entered_in_centralreach = Yes (BK-20, Zeke 12/18)" },
   { leg: 6, row: "EMAIL-CASE", props: { ucaba_email_address: PH_UCA_LEG6 }, noop: true, active: true, note: "same address (case and a trailing space): noop, primaryEmail unchanged" },
   { leg: 7, row: "INA-B5", props: { email: phEmail("7") }, noop: true, active: true, note: "noop: primaryEmail stays the UCA; isActive true" },
   { leg: 8, row: "INA-X1 HARD GATE", props: { ucaba_email_address: "", medicaid_id__ny: { $tag: "E49-8" } }, active: true,
@@ -2189,17 +2197,26 @@ function buildPushes() {
       ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaPaused"), medicaid_id__co: tag("E7c1") }, "OBJ-021, BCBA-003, N-03", { activePreRead: { pre: "N-03", legChecks: ["E7-RULES"] } }),
       ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E7c2") }, "OBJ-021, BCBA-003, N-03", { waitSeconds: 300 }),
       ed("NYW", "bcba", { [STAGE_PROPERTY.bcba]: before("E7-RULES-c") }, "OBJ-021", { waitSeconds: 300 }),
-      // U-38: 12/11 pruning: Send to Onboarding is no longer cleared (no tick / untick tests); the home_apt update stays. BR12: the old
-      // entered_in_centralreach statuses (no longer read) neither stop the updates nor deactivate anyone.
+      // U-38: 12/11 pruning: Send to Onboarding is no longer cleared (no tick / untick tests); the home_apt update stays.
+      // BR12 / TK-10 (correction Zeke 12/18: "Anything marked No-made inactive does not need updates in Central reach"):
+      // "Yes - Generic" does not stop an update; "No- Made Inactive" does (skipped made_inactive, nothing sent, nothing
+      // written to HubSpot); cleared again, the next run sends what HubSpot holds.
       ed("NYW", "bt1", { home_apt: tag("E7c1") }, "U-38"),
-      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "Yes - Generic", home_apt: tag("E7c2") }, "BR12", { waitSeconds: 300 }),
-      // Ledger R57 (pruning row 8): the "No- Made Inactive" edit also changes a label source (location Colorado -> Colorado;
-      // New Jersey): the update lands and the labels follow (CO Employee 1107687 kept, NJ Employee 1107686 added; RBT CO
-      // 1107692 kept, RBT NJ 1132651 added; TL1 / TL3 from the model). The last BR12 edit puts the location back and ends with
-      // the entry blank (R101: no activation leg while the record holds "No- Made Inactive").
-      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "No- Made Inactive", home_apt: tag("E7c3"), location: "Colorado;New Jersey" }, "BR12", { waitSeconds: 300,
-        note: "update lands; labels follow the new location: + NJ Employee 1107686, + RBT NJ 1132651; CO labels kept; nothing deactivated" }),
-      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "", location: before("E7-RULES-c") }, "BR12", { waitSeconds: 300 }),
+      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: ENTERED_GENERIC, home_apt: tag("E7c2") }, "BR12", { waitSeconds: 300 }),
+      // Ledger R57 (pruning row 8) kept the label source in this edit (location Colorado -> Colorado;New Jersey). Zeke 12/18:
+      // the run is skipped made_inactive, so CentralReach keeps home_apt E7c2 and the CO labels, and no NJ label is added.
+      // The last BR12 edit clears the entry, puts the location back and sends home_apt E7c4 (the update lands again; R101: no
+      // activation leg while the record holds "No- Made Inactive").
+      // Stop rule 8: the skipped leg is its own part (one failure cause per record per part).
+      manual("BR12 / TK-10 (Zeke 12/18): wait until the NY-W BT/RBT 1 \"Yes - Generic\" run (home_apt E7c2) shows last_sync_status success in HubSpot; " +
+        "then the next part marks it \"No- Made Inactive\". Its run is judged in App Insights: one `Sync run summary.` with outcome skipped, " +
+        "reasonCode made_inactive, no crCalls, writeback written false (Zeke reads it; the run ledger gives the UTC window and KQL); the E7-RULES check reads home_apt E7c4 after the clear."),
+      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: ENTERED_MADE_INACTIVE, home_apt: tag("E7c3"), location: "Colorado;New Jersey" }, "BR12", { waitSeconds: 300,
+        crUnchanged: true,
+        expectsMissing: { fields: [OLD_EMPLOYEE_ENTRY], outcome: "skipped made_inactive (Zeke 12/18): no CentralReach call, no HubSpot write-back" },
+        note: "skipped made_inactive: CentralReach keeps home_apt E7c2 and the CO labels (no NJ Employee 1107686, no RBT NJ 1132651); last_sync_status unchanged; nothing deactivated" }),
+      ed("NYW", "bt1", { [OLD_EMPLOYEE_ENTRY]: "", home_apt: tag("E7c4"), location: before("E7-RULES-c") }, "BR12", { waitSeconds: 300,
+        note: "entry cleared: the update lands (home_apt E7c4); labels as before E7c3" }),
       // NJ-19 / NJ-9 (the NJ-B BCBA / BT/RBT 1 Contact city): held in HELD-RECORD-FIRST (record first).
       // Needs the NJ-B Case in CentralReach: runs only after E5-BACKUP passed (12/15: the E5.3 a webhook create).
       ed("NJB", "deal", { location_city: "Newark U2-6" }, "U2-6"),
@@ -2919,7 +2936,10 @@ const H = Object.freeze({
   // (one read per call, saved); PASS when the minute-15 and minute-30 values are equal.
   loopReads: (row) => ({ kind: "loopReads", property: "hs_lastmodifieddate", row }),
   // Zeke 12/16 (R-HIRE): HubSpot properties judged by exact value (`want`: name -> value; --e2e-status reads them).
-  fields: (want, row) => ({ kind: "fields", want, row }),
+  // Zeke 12/18: `scope` ({ set, only }) limits it to some records of the check, as judge() does for every kind.
+  fields: (want, row, scope = {}) => ({ kind: "fields", want, row, ...scope }),
+  // Zeke 12/18 (TK-22, TK-23, BK-20): the entered_in_centralreach value the integration wrote.
+  entered: (want, row, scope = {}) => ({ kind: "fields", want: { [OLD_EMPLOYEE_ENTRY]: want }, row, ...scope }),
   // Zeke 12/16 (R-HIRE): the CR ID written once and unchanged since (crIdOnceProblems): no second POST re-linked it.
   crIdOnce: (row) => ({ kind: "crIdOnce", row })
 });
@@ -2959,14 +2979,21 @@ export function statusReasonProblems(props, { value, reason, linked = false }, c
 // 12/04 (rule 9): the last_sync_error a second record with a linked record's Workday ID gets.
 export const ANOTHER_HUBSPOT_RECORD_LINKED_TEXT = "Another HubSpot record is already linked to this CentralReach employee.";
 const W_ALL = recordsOf(W_SETS);
+// Zeke 12/18: the entered_in_centralreach values the E3 creates write (TK-22, TK-23).
+const E3_ENTERED = Object.freeze([
+  H.entered(ENTERED_GENERIC, "TK-22 (placeholder create)", { set: "NYW", only: ["bt1"] }),
+  H.entered(ENTERED_ACTIVE, "TK-23 (create with date 1)", { set: "NYW", only: ["bt2"] })
+]);
 // E3-HM by record (12/16): the refused creates, and the Cases created in their planned excluded (Cleanup) stages.
 export const E3_HM_ERROR = Object.freeze(["CO-30", "Q8-4b-T", "DOB-B", "DOB-T"]);
 export const E3_HM_EXCLUDED = Object.freeze(["X01-4", "X01-4b", "X01-4c", "X01-4d"]);
 export const CHECKS = Object.freeze({
   // 12/15: the LV-41 creates-box read and the REENROL create-after-tick judge are removed (no create gate box).
-  "E3-W": { step: "create", records: W_ALL, hubspot: [H.promote, H.createStatus], kql: { since: "3h" } },
+  // Zeke 12/18 (E3_ENTERED): the NY-W BT/RBT 1 placeholder holds "Yes - Generic" (TK-22), the NY-W BT/RBT 2 created
+  // with date 1 holds "Yes" (TK-23).
+  "E3-W": { step: "create", records: W_ALL, hubspot: [H.promote, H.createStatus, ...E3_ENTERED], kql: { since: "3h" } },
   // E3-NYW: the E3 check on the four NY-W records only (12/16: a Round 1 read, not a smoke gate).
-  "E3-NYW": { step: "create", records: recordsOf(["NYW"]), hubspot: [H.promote, H.createStatus], kql: { since: "3h" } },
+  "E3-NYW": { step: "create", records: recordsOf(["NYW"]), hubspot: [H.promote, H.createStatus, ...E3_ENTERED], kql: { since: "3h" } },
   "E3-HM": { step: "E3-ENTER-HM", records: [...[...E3_HM_ERROR.slice(0, 1), ...E3_HM_EXCLUDED, ...E3_HM_ERROR.slice(1)].map((k) => HM(k)),
     HM("LV-32a", "exists")],
     // 12/16 (by record): the integration writes nothing to HubSpot for an excluded stage (src/functions/clientSyncWorkflow.mjs
@@ -2991,7 +3018,8 @@ export const CHECKS = Object.freeze({
     // Zeke 12/16 (B3): PH-CO-B has a blank UCA (no skip sentence); INA-B1m is printed NOT RUN (UNIT-ONLY).
     hubspot: [{ ...H.status("success"), only: ["PH-NY-B", "PH-CO-B"] }, { ...H.status("error"), only: [...PHASE_B_NEGATIVES] }], kql: { since: "2h" },
     notRun: b3NotRun("E3-PH") },
-  "E4-ACT": { step: "E4-ACT", records: [R("NYW", "bt1"), hmActive("U2-3b-T", true), hmActive("LV-32a", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E4-ACT": { step: "E4-ACT", records: [R("NYW", "bt1"), hmActive("U2-3b-T", true), hmActive("LV-32a", true)],
+    hubspot: [H.status("success"), H.entered(ENTERED_ACTIVE, "TK-23 (INA-T3a / b / c)")], kql: { since: "1h" } },
   // FIX PASS M5: the pre-reads before an Active-expecting leg. CentralReach isActive (want true: else NOT PROVEN, set-up
   // changed, recorded in e2e-preread.json for the leg's checks; want "record": created Inactive, recorded only) and HubSpot `inactive`.
   // REBIND M8: renamed so a step wildcard (E4-ACT*, E7-RULES*, E11-TERM*) never runs a pre-read after the leg.
@@ -3027,7 +3055,8 @@ export const CHECKS = Object.freeze({
   // Zeke 12/16 (B3): a b3 leg (INA-B3c) reads nothing; its check prints the row NOT RUN (UNIT-ONLY).
   ...Object.fromEntries(PH_LEGS.map((leg) => [`E4-PH-${leg.leg}`, leg.b3 ? { step: "E4-PH", records: [], hubspot: [], kql: null, notRun: b3NotRun(`E4-PH-${leg.leg}`) }
     : { step: "E4-PH", records: [hmActive("PH-NY-B", Boolean(leg.active),
-    leg.primaryEmail ? { primaryEmail: leg.primaryEmail } : {})], hubspot: [leg.skip ? H.skipNote(null, "PH-NY-B") : H.status("success")], kql: { since: "30m" } }])), // FIX PASS (SHOULD-FIX 4): the skip leg judged by its note
+    leg.primaryEmail ? { primaryEmail: leg.primaryEmail } : {})], hubspot: [leg.skip ? H.skipNote(null, "PH-NY-B") : H.status("success"),
+    ...(leg.enteredAfter ? [H.entered(leg.enteredAfter, `BK-20 (${leg.row})`)] : [])], kql: { since: "30m" } }])), // FIX PASS (SHOULD-FIX 4): the skip leg judged by its note
   "E7-SDI-1": { step: "E7-SDI", records: SDI_SETS.flatMap((x) => [hmActive(`${x.set}-BCBA`, true), hmActive(`${x.set}-BT`, true)]), hubspot: [H.status("success")], kql: { since: "1h" } },
   // Zeke 12/16 (NOT_REAL_PATH): INS-C1 is not a real path: both reads print it NOT RUN and read nothing.
   "E3-SIGCB-PRE": { step: "E3-ENTER-HM", records: [], hubspot: [], kql: null, notRun: notRealPathNotRun("E3-SIGCB-PRE") },
