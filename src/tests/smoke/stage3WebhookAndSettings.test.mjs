@@ -19,6 +19,7 @@ import { runContactFanOutWorkflow } from "../../workflows/contactFanOutWorkflow.
 import { useStateContainer } from "../../lib/cosmosState.mjs";
 import {
   PRODUCTION_GATE_PROPERTIES,
+  bcbaInactiveSignalDeactivate,
   getConfig,
   getIntakePollerConfig,
   validateConfig,
@@ -971,5 +972,51 @@ test("[BR4][3.12][12/15] a left-over SYNC_CREATE_GATE_PROPERTY logs one warning 
   } finally {
     console.warn = realWarn;
     resetRetiredCreateGateWarning();
+  }
+});
+
+// Zeke 12/18: "For the bcba's include an option to also never deactivate bcba's once Sara
+// confirms." Not set or true: on (the 12/11 rule, the default); false: off. Any other value is
+// refused by the workers (they read it), never guessed; the poller does not read it.
+const BCBA_SIGNAL = "BCBA_INACTIVE_SIGNAL_DEACTIVATE";
+
+test("[BR12][Danny-4] Zeke 12/18 BCBA_INACTIVE_SIGNAL_DEACTIVATE: not set, blank or true is on; false is off (any case, trimmed); the employee create flags are unchanged", () => {
+  const cases = [
+    [undefined, true],
+    ["", true],
+    ["true", true],
+    [" TRUE ", true],
+    ["false", false],
+    [" False ", false]
+  ];
+  for (const [value, expected] of cases) {
+    withEnv({ ...ENV, ...withoutRetired(), [BCBA_SIGNAL]: value }, () => {
+      assert.equal(validateConfig().isValid, true, String(value));
+      const { features } = getConfig();
+      assert.deepEqual(
+        features,
+        { allowEmployeeCreate: false, putOnlyMode: true, bcbaInactiveSignalDeactivate: expected },
+        String(value)
+      );
+      assert.equal(bcbaInactiveSignalDeactivate({ [BCBA_SIGNAL]: value }), expected, String(value));
+    });
+  }
+});
+
+test("[BR12][Danny-4] Zeke 12/18 BCBA_INACTIVE_SIGNAL_DEACTIVATE with any other value: the workers refuse the configuration and name it; the poller still loads", () => {
+  for (const value of ["yes", "no", "on", "off", "0", "1", "flase", "none"]) {
+    withEnv({ ...ENV, ...withoutRetired(), [BCBA_SIGNAL]: value }, () => {
+      const worker = validateConfig();
+      assert.equal(worker.isValid, false, value);
+      assert.deepEqual(worker.invalid, [BCBA_SIGNAL], value);
+      assert.throws(() => getConfig(), new RegExp(`Invalid variables: ${BCBA_SIGNAL}`), value);
+      assert.throws(
+        () => bcbaInactiveSignalDeactivate({ [BCBA_SIGNAL]: value }),
+        new RegExp(`Invalid configuration: ${BCBA_SIGNAL}`),
+        value
+      );
+      assert.equal(validateIntakePollerConfig().isValid, true, value);
+      assert.doesNotThrow(() => getIntakePollerConfig(), value);
+    });
   }
 });

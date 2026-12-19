@@ -1322,9 +1322,9 @@
             "BR12",
             "FLOW-B"
           ],
-          "requirement": "Inactive signal: when the BCBA's inactive property = Inactive (HubSpot workflow: every linked Case Paused, Disqualified, Discharged or Closed Lost; also the Make Inactive flow on BCBA stages), the integration sets the employee Inactive once. B6 (Zeke 12/17): when the signal clears on a re-hire (back to Hired or Hiring In Process after Disqualified, Resigned or Terminated) it sets the employee Active again; a code change and deploy after this run. Paused and Hired BCBA stages keep syncing.",
-          "howTested": "SDI BCBAs from the Case set (E7.S), PH-NY-B to Terminated (E11.1b), PH-CO-B placeholder, UCA blank (E11.1b; created at H0b, B3 Zeke 12/16); NY-W BCBA to Paused then Hired (E7.1 c); W-set BCBAs recorded after each Cold Case event. Flows read 2026-12-15: Make Inactive 1925691739 (BCBA stage Disqualified 1275697163, Terminated 1344955697, Resigned 1344955696 -> inactive = Inactive) and Make Active After Inactive 1925730618 are on. inactive is not a trigger of update flow 1929929369: a change of inactive alone (every Case-driven SDI leg) sends no webhook; the stage-driven legs get a webhook from hs_pipeline_stage, which can run before the flow has set inactive. First source recorded; the PUT may come only with the poller or the 08:00 UTC sweep. INS-C1 (SIG-C-B created in Disqualified, the signal on at create, E3.3 parts 4 and 5) is NOT RUN: not a real path (Zeke 12/16: a BCBA or BT/RBT is never created in HubSpot in an inactive stage); SIG-C-B archived 12/16 (its CentralReach employee left as is); the create-with-signal half is unit-only (src/tests/smoke/inactiveSignal.test.mjs:282). B6 (Zeke 12/17): the INS-B2 read (PH-NY-B back to Hired) and the INS-X2 read (PH-CO-B back to Hired, valid UCA set) are their own checks, e2e-check.sh E11-INSB2 and E11-INSX2 (push E11-TERM parts 5 and 8; plan H6).",
-          "expected": "One PUT isActive false; CentralReach GET isActive false; B6 (Zeke 12/17): after the signal clears on a re-hire (INS-B2, INS-X2) CentralReach GET isActive true (re-activated); with the deployed code (src/lib/placeholderActivation.mjs:26, never re-activates) a false read there prints \"NOT PROVEN pending B6 code change (re-activate on re-hire); deployed code keeps isActive false\", not FAIL; a Case returning to an Active stage never sends isActive true (not changed by B6); one Inactive Case of two keeps the BCBA Active; Paused / Hired: updates land, isActive stays true.",
+          "requirement": "Inactive signal: when the BCBA's inactive property = Inactive (HubSpot workflow: every linked Case Paused, Disqualified, Discharged or Closed Lost; also the Make Inactive flow on BCBA stages), the integration sets the employee Inactive once and never sets it Active again (Zeke 12/18, re-hire: 'For bcba's leave until Sara confirms'; B6 of 12/17 is not built). The app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE (default on) can turn this off once Sara confirms (BK-18). Paused and Hired BCBA stages keep syncing.",
+          "howTested": "SDI BCBAs from the Case set (E7.S), PH-NY-B to Terminated (E11.1b), PH-CO-B placeholder, UCA blank (E11.1b; created at H0b, B3 Zeke 12/16); NY-W BCBA to Paused then Hired (E7.1 c); W-set BCBAs recorded after each Cold Case event. Flows read 2026-12-15: Make Inactive 1925691739 (BCBA stage Disqualified 1275697163, Terminated 1344955697, Resigned 1344955696 -> inactive = Inactive) and Make Active After Inactive 1925730618 are on. inactive is not a trigger of update flow 1929929369: a change of inactive alone (every Case-driven SDI leg) sends no webhook; the stage-driven legs get a webhook from hs_pipeline_stage, which can run before the flow has set inactive. First source recorded; the PUT may come only with the poller or the 08:00 UTC sweep. INS-C1 (SIG-C-B created in Disqualified, the signal on at create, E3.3 parts 4 and 5) is NOT RUN: not a real path (Zeke 12/16: a BCBA or BT/RBT is never created in HubSpot in an inactive stage); SIG-C-B archived 12/16 (its CentralReach employee left as is); the create-with-signal half is unit-only (src/tests/smoke/inactiveSignal.test.mjs:341). The INS-B2 read (PH-NY-B back to Hired) and the INS-X2 read (PH-CO-B back to Hired, valid UCA set) are their own checks, e2e-check.sh E11-INSB2 and E11-INSX2 (push E11-TERM parts 5 and 8; plan H6). The sandbox runs with BCBA_INACTIVE_SIGNAL_DEACTIVATE not set (on).",
+          "expected": "One PUT isActive false; CentralReach GET isActive false; after the signal clears on a re-hire (INS-B2, INS-X2) GET isActive stays false (no re-activation; re-hire pending Sara, Zeke 12/18); a Case returning to an Active stage never sends isActive true; one Inactive Case of two keeps the BCBA Active; Paused / Hired: updates land, isActive stays true.",
           "round": "both"
         },
         {
@@ -1490,11 +1490,25 @@
             "R-HIRE",
             "BR12"
           ],
-          "requirement": "Re-hire (Zeke 12/16: 'A Disqualified record can be re-hired, send this'): a BCBA already in CentralReach moved to Disqualified is set Inactive (flow 1925691739 sets inactive = Inactive -> isActive false); Send to Onboarding then moves it to Hiring In Process (flow 1925711012) and clears inactive (flow 1925730618) -> isActive true again, on the same CentralReach employee (no second POST).",
-          "howTested": "Push E3-RHIRE (plan step R-HIRE) on CR-400-B (hs 69136877098, CentralReach 5429404; created in CentralReach by accident at E3.4, CR-400 candidate 1; no later leg uses it). Part 1: hs_pipeline_stage Disqualified 1275697163, 5-minute settle, then e2e-check.sh E3-RHIRE-1. Part 2: send_to_onboarding true (with send_to_credentialing Yes), settle, then e2e-check.sh E3-RHIRE-2. Each check reads HubSpot (inactive, last_sync_status, employee_id history, inactive history) and the CentralReach GET isActive; Zeke reads the App Insights KQL for the POST count. CONFLICT (open, Zeke 12/16): BK-04 expected and INS-B2 / INS-X2 say clearing inactive never sends isActive true, and the code does not re-activate (src/tests/smoke/inactiveSignal.test.mjs:194, :232, :270); with the deployed code part 2's isActive true FAILS.",
-          "expected": "Part 1: inactive = Inactive (by flow 1925691739); CentralReach GET isActive false; last_sync_status success; employee_id unchanged. Part 2: hs_pipeline_stage Hiring In Process 1275697158; inactive blank (cleared by flow 1925730618); CentralReach GET isActive true; last_sync_status success; employee_id written once and unchanged (the same CentralReach employee, no second POST).",
+          "requirement": "Re-hire (Zeke 12/16: 'A Disqualified record can be re-hired, send this'): a BCBA already in CentralReach moved to Disqualified is set Inactive (flow 1925691739 sets inactive = Inactive -> isActive false); Send to Onboarding then moves it to Hiring In Process (flow 1925711012) and clears inactive (flow 1925730618), on the same CentralReach employee (no second POST). Zeke 12/18 ('For bcba's leave until Sara confirms'): no re-activation, so it stays Inactive.",
+          "howTested": "Push E3-RHIRE (plan step R-HIRE) on CR-400-B (hs 69136877098, CentralReach 5429404; created in CentralReach by accident at E3.4, CR-400 candidate 1; no later leg uses it). Part 1: hs_pipeline_stage Disqualified 1275697163, 5-minute settle, then e2e-check.sh E3-RHIRE-1. Part 2: send_to_onboarding true (with send_to_credentialing Yes), settle, then e2e-check.sh E3-RHIRE-2. Each check reads HubSpot (inactive, last_sync_status, employee_id history, inactive history) and the CentralReach GET isActive; Zeke reads the App Insights KQL for the POST count. The 12/16 conflict with BK-04 is settled by Zeke 12/18: no re-activation code until Sara confirms, so part 2 expects isActive false (src/tests/smoke/inactiveSignal.test.mjs:291, :324, :341: never re-activated).",
+          "expected": "Part 1: inactive = Inactive (by flow 1925691739); CentralReach GET isActive false; last_sync_status success; employee_id unchanged. Part 2: hs_pipeline_stage Hiring In Process 1275697158; inactive blank (cleared by flow 1925730618); CentralReach GET isActive false (stays Inactive; re-hire pending Sara, Zeke 12/18); last_sync_status success; employee_id written once and unchanged (the same CentralReach employee, no second POST).",
           "round": "2",
-          "source": "Zeke 12/16 ruling 3 (re-hire), relayed by the orchestrator; scripts/sandbox/e2e-plan.mjs PUSHES E3-RHIRE, CHECKS E3-RHIRE-1 / E3-RHIRE-2"
+          "source": "Zeke 12/16 ruling 3 (re-hire), relayed by the orchestrator; scripts/sandbox/e2e-plan.mjs PUSHES E3-RHIRE, CHECKS E3-RHIRE-1 / E3-RHIRE-2; Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'; re-hire: 'For bcba's leave until Sara confirms.'"
+        },
+        {
+          "id": "BK-18",
+          "reqIds": [
+            "BR12"
+          ],
+          "requirement": "Option to never deactivate BCBAs for the Inactive signal (Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'): app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE. Not set, blank or true: the signal sets a BCBA Inactive once (BK-04, the default). false: the integration never sets a BCBA Inactive for the signal, and the signal no longer holds back its activation by the United Care email (the BK-03 placeholder rule alone). Any other value refuses the queue workers' configuration.",
+          "howTested": "UNIT-ONLY for the sandbox: the setting stays not set (on) in the sandbox, so every live BCBA leg runs BK-04. Cutover check: Sara confirms; to never deactivate BCBAs, set BCBA_INACTIVE_SIGNAL_DEACTIVATE = false in the Function App and read the setting back. Units: src/tests/smoke/inactiveSignal.test.mjs:180 (the rule), :564, :587, :613, :649, :667 (BCBA with the setting false: no isActive false PUT on an update or a create; activation by a valid UCA with the signal on); src/tests/smoke/stage3WebhookAndSettings.test.mjs:983, :1006 (values, default, validation).",
+          "expected": "Setting false: no PUT isActive false for the signal on a create or an update; a placeholder BCBA with the signal on is activated by a valid ucaba_email_address; no INACTIVE_SIGNAL_* log code. Setting not set or true: BK-04 unchanged. Any other value: every queue worker run fails at configuration validation naming the setting, before any HubSpot or CentralReach call; the poller still runs. NOT PROVEN end-to-end.",
+          "round": "both",
+          "unitOnly": true,
+          "unitTest": "src/tests/smoke/inactiveSignal.test.mjs:180, :564, :587, :613, :649, :667; src/tests/smoke/stage3WebhookAndSettings.test.mjs:983, :1006; NOT PROVEN end-to-end",
+          "cutoverCheck": "Sara to confirm; set off to never deactivate BCBAs (BCBA_INACTIVE_SIGNAL_DEACTIVATE = false; not set = on)",
+          "source": "Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'; re-hire: 'For bcba's leave until Sara confirms.' src/lib/config.mjs bcbaInactiveSignalDeactivate; src/lib/placeholderActivation.mjs inactiveSignalCovers"
         }
       ]
     }
@@ -1921,6 +1935,24 @@
         "what": "Marked UNIT-ONLY for the sandbox (unitOnly true) with the cutover check: 'after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST' (ONE-DAY-RUN-PLAN section 11, cutover and after-run checks).",
         "source": "Zeke 12/17",
         "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "BK-04",
+        "what": "The 12/17 B6 expectation is reverted: after the signal clears on a re-hire (INS-B2 on PH-NY-B, INS-X2 on PH-CO-B) GET isActive stays false (no re-activation; re-hire pending Sara). Checks E11-INSB2 / E11-INSX2 now want false and are judged PASS / FAIL (B6_PENDING removed). The unit line reference is updated (:282 -> :341). Points to the new setting row BK-18.",
+        "source": "Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'; re-hire: 'For bcba's leave until Sara confirms.' scripts/sandbox/e2e-plan.mjs CHECKS E11-INSB2, E11-INSX2",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "BK-17",
+        "what": "R-HIRE part 2 now expects CentralReach isActive false (stays Inactive); the 12/16 conflict note is replaced by the 12/18 ruling. Check E3-RHIRE-2 wants false.",
+        "source": "Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'; re-hire: 'For bcba's leave until Sara confirms.' scripts/sandbox/e2e-plan.mjs CHECKS E3-RHIRE-2",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "BK-18",
+        "what": "New row: the app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE (default on). UNIT-ONLY in the sandbox (the setting stays on); cutover check: Sara to confirm; set off to never deactivate BCBAs.",
+        "source": "Zeke 12/18: 'For the bcba's include an option to also never deactivate bcba's once Sara confirms'; re-hire: 'For bcba's leave until Sara confirms.' src/lib/config.mjs",
+        "by": "Zeke 12/18"
       }
     ],
     "confirmedRows": 30

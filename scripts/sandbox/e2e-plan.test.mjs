@@ -2301,12 +2301,14 @@ test("[PHASE B] every Active / Inactive verdict is a CentralReach GET of isActiv
   assert.equal(hmWant("E4-ACT", "U2-3b-T"), "true", "INA-T3b / INA-X1");
   assert.equal(hmWant("E4-ACT", "LV-32a"), "true", "INA-T3c");
   assert.equal(hmWant("E11-R89", "U2-3b-T"), "true", "R89-H / R89-P");
-  assert.equal(hmWant("E11-ERR-A", "U2-3b-T"), "false", "U-35 = INS-T1");
-  assert.equal(hmWant("E11-RESTORE-A", "U2-3b-T"), "false", "X01-1 (a): an edit while Terminated");
+  // Zeke 12/18 ("For now never deactivate the bt's/rbt's"): U2-3b-T is never set Inactive for the signal.
+  assert.equal(hmWant("E11-ERR-A", "U2-3b-T"), "true", "U-35 = INS-T1: Terminated, the signal on, still Active");
+  assert.equal(hmWant("E11-RESTORE-A", "U2-3b-T"), "true", "X01-1 (a): an edit while Terminated, still Active");
   assert.equal(hmWant("E11-TERM", "PH-NY-B"), "false", "U-28 / X01-1");
-  // B6 (Zeke 12/17): INS-T2 and INS-B2 are read by their own checks, isActive true (re-activated).
-  assert.equal(hmWant("E11-INST2", "U2-3b-T"), "true", "INS-T2: re-activated (B6)");
-  assert.equal(hmWant("E11-INSB2", "PH-NY-B"), "true", "INS-B2: re-activated (B6)");
+  // INS-T2 and INS-B2 are read by their own checks. Zeke 12/18: the BT/RBT reads true (never deactivated); the BCBA
+  // stays Inactive (no re-activation; re-hire pending Sara).
+  assert.equal(hmWant("E11-INST2", "U2-3b-T"), "true", "INS-T2: never deactivated (Zeke 12/18)");
+  assert.equal(hmWant("E11-INSB2", "PH-NY-B"), "false", "INS-B2: stays Inactive (Zeke 12/18)");
   for (const step of ["E4-ACT", "E11-R89", "E11-ERR-A", "E11-RESTORE-A", "E13-T6BLANK"]) {
     assert.equal(activeRow("COW", "bt1", step).want, "false", `COW-T an Inactive placeholder all run (${step}; R2-3, MC-T, U-34)`);
     assert.equal(activeRow("NJW", "bt2", step).want, "false", `NJW-T2 an Inactive placeholder all run (${step}; T6-BLANK)`);
@@ -2405,10 +2407,15 @@ test("[PHASE B] E7.S stage-driven Inactive: SDI sets, INS-C1 / INS-C2-T, the mov
   assert.equal(P.STAGES.bcbaDisqualified, "1275697163");
   assert.equal(P.STAGES.btDisqualified, "1263175081");
   assert.ok(P.CHECKS["E7-SDI-1"].records.every((r) => r.expect.core.isActive === "true"));
-  assert.ok(P.CHECKS["E7-SDI-INS"].records.every((r) => r.expect.core.isActive === "false"));
+  // Zeke 12/18 ("For now never deactivate the bt's/rbt's"): INS-C2-T and every SDI BT/RBT stay Active; the BCBAs go Inactive.
+  assert.ok(P.CHECKS["E7-SDI-INS"].records.every((r) => r.expect.core.isActive === "true"), "INS-C2: the signal at create sends no isActive false");
   assert.ok(P.CHECKS["E7-SDI-5a"].records.every((r) => r.expect.core.isActive === "true"), "SDI-B5 / SDI-T5 (a): one Case still active");
-  assert.ok(P.CHECKS["E7-SDI-2"].records.filter((r) => r.expect).every((r) => r.expect.core.isActive === "false"), "SDI-C0 chain");
-  assert.ok(P.CHECKS["E7-SDI-6"].records.filter((r) => r.expect).every((r) => r.expect.core.isActive === "false"), "SDI-C6: never re-activated by a stage");
+  const wantBy = (check) => P.CHECKS[check].records.filter((r) => r.expect).map((r) => [P.HANDMADE[r.handmade].object, r.expect.core.isActive]);
+  for (const check of ["E7-SDI-2", "E7-SDI-6"]) {
+    const wants = wantBy(check);
+    assert.ok(wants.some(([o]) => o === "bcba") && wants.some(([o]) => o === "bt"), check);
+    for (const [object, want] of wants) assert.equal(want, object === "bt" ? "true" : "false", `${check} ${object}: SDI-C0 chain / SDI-C6`);
+  }
   assert.equal(P.RUN_ORDER.indexOf("E7-SDI"), P.RUN_ORDER.indexOf("E7-2D-RESTORE") + 1, "after E7.2b and E7.2d (FIX PASS M3)");
 });
 
@@ -2506,7 +2513,8 @@ test("[12/15 Zeke Q12-3] PH-NJ-B and INS-X1 / INS-X2 are no longer PENDING ZEKE:
   assert.equal(P.handmadeProps("PH-NJ-B").send_to_onboarding, undefined, "no trigger at create: Entered at E5.3 a");
   assert.deepEqual(C.handmadePendingRefusals(["PH-NJ-B", "PH-NY-B"]), []);
   // A record or edit that still carried pendingZeke is refused without any flag.
-  // B6 (Zeke 12/17): INS-X2 (BT/RBT) is its own push E13-INSX2 right after E13-SIG, read by its own check (isActive true).
+  // INS-X2 (BT/RBT) is its own push E13-INSX2 right after E13-SIG, read by its own check (isActive true: Zeke 12/18, the
+  // start date at INS-X1 activated the placeholder and the signal never sets a BT/RBT Inactive).
   const sig = [...P.flatEdits("E13-SIG"), ...P.flatEdits("E13-INSX2")].filter((e) => !e.manual);
   assert.ok(sig.every((e) => e.set === "NJW" && e.record === "bt1" && !e.pendingZeke), "INS-X1 / INS-X2 on the NJ-W BT/RBT 1");
   assert.deepEqual(sig.map((e) => e.row), ["INS-X1 (BT/RBT, set-up)", "INS-X1 (BT/RBT)", "INS-X2 (BT/RBT)"]);
@@ -2517,8 +2525,9 @@ test("[12/15 Zeke Q12-3] PH-NJ-B and INS-X1 / INS-X2 are no longer PENDING ZEKE:
   const parts = P.pushParts("E13-SIG");
   assert.equal(parts.length, 2);
   assert.match(parts[0].at(-1).manual, /--e2e-status E13-SIG-INA.*then part 2/);
-  assert.match(parts[1].at(-1).manual, /e2e-check\.sh E13-SIG` \(INS-X1: isActive false\); then push E13-INSX2/);
-  assert.match(P.pushParts("E13-INSX2")[0].at(-1).manual, /e2e-check\.sh E13-INSX2` \(INS-X2: isActive true/);
+  assert.match(parts[1].at(-1).manual, /e2e-check\.sh E13-SIG` \(INS-X1: isActive true\); then push E13-INSX2/);
+  assert.match(P.pushParts("E13-INSX2")[0].at(-1).manual, /e2e-check\.sh E13-INSX2` \(INS-X2: isActive true\)/);
+  assert.doesNotMatch(JSON.stringify([...P.pushParts("E13-SIG"), ...P.pushParts("E13-INSX2")]), /B6:|B6 code change|re-activat/, "no B6 wording left");
   assert.deepEqual(sig[0].activePreRead, { pre: "INS-X1 (NJW-T)", check: "E13-PRE-SIG", legChecks: ["E13-SIG", "E13-INSX2"], recordOnly: true, crOnly: true });
   const { pushPartPlan: plan13 } = await import("./create-test-records.mjs");
   assert.match(plan13("E13-SIG", 1, { allowed: new Set(), log: { entries: [] }, su9: null }).lines.join("\n"), /run `e2e-check\.sh E13-PRE-SIG` first/);
@@ -2535,8 +2544,10 @@ test("[12/15 Zeke Q12-3] PH-NJ-B and INS-X1 / INS-X2 are no longer PENDING ZEKE:
   assert.equal(P.activeVerdict(true, "false", d), "NOT PROVEN");
   assert.equal(P.activeVerdict(true, "false", null), "PASS");
   assert.equal(P.activeVerdict(false, "false", null), "FAIL");
-  assert.equal(P.activeAt("NJW", "bt1", "E13-SIG"), false, "NJW-T stays false through INS-X1");
-  assert.equal(P.activeAt("NJW", "bt1", "E13-INSX2"), true, "B6: INS-X2 re-activates NJW-T");
+  // Zeke 12/18: the INS-X1 start date activates NJW-T although the signal is on; it stays Active at INS-X2.
+  assert.equal(P.activeAt("NJW", "bt1", "E13-T6RESTORE"), false, "NJW-T an Inactive placeholder before E13-SIG");
+  assert.equal(P.activeAt("NJW", "bt1", "E13-SIG"), true, "INS-X1: the start date activates NJW-T (the signal never holds a BT/RBT)");
+  assert.equal(P.activeAt("NJW", "bt1", "E13-INSX2"), true, "INS-X2: stays Active");
   assert.ok(P.activeDowngrade({ entry, checkId: "E13-INSX2" }).always, "a set-up change also makes the INS-X2 read NOT PROVEN");
   const gate = P.preReadGate({ at: "2026-12-16T10:00:00Z", verdict: "RECORDED" }, "2026-12-16T09:00:00Z", pre.row);
   assert.deepEqual(gate, {}, "a fresh RECORDED pre-read lets the leg run");
@@ -2762,7 +2773,7 @@ test("[Zeke 12/16] INS-C1 is not a real path: E3.3 parts 4 and 5 and both reads 
   assert.match(archiveRefusals("PH-CO-B", "77", "").join(), /not a negative test record/);
 });
 
-test("[Zeke 12/16] R-HIRE on CR-400-B: Disqualified, then Send to Onboarding; Inactive, then Active again with the same employee_id", () => {
+test("[Zeke 12/16] R-HIRE on CR-400-B: Disqualified, then Send to Onboarding; Inactive, and (Zeke 12/18) still Inactive with the same employee_id", () => {
   const parts = P.pushParts("E3-RHIRE");
   assert.equal(P.PUSHES["E3-RHIRE"].step, "R-HIRE");
   assert.equal(parts.length, 2);
@@ -2784,7 +2795,9 @@ test("[Zeke 12/16] R-HIRE on CR-400-B: Disqualified, then Send to Onboarding; In
   const c1 = P.CHECKS["E3-RHIRE-1"];
   const c2 = P.CHECKS["E3-RHIRE-2"];
   assert.deepEqual(c1.records, [{ handmade: "CR-400-B", cr: "exists", expect: { core: { isActive: "false" } } }]);
-  assert.deepEqual(c2.records, [{ handmade: "CR-400-B", cr: "exists", expect: { core: { isActive: "true" } } }]);
+  // Zeke 12/18 (re-hire re-activation: "For bcba's leave until Sara confirms"): part 2 stays Inactive.
+  assert.deepEqual(c2.records, [{ handmade: "CR-400-B", cr: "exists", expect: { core: { isActive: "false" } } }]);
+  assert.match(parts[1].at(-1).manual, /CentralReach isActive false \(stays Inactive: no re-activation, re-hire pending Sara, Zeke 12\/18\)/);
   const kinds = (c) => c.hubspot.map((h) => [h.kind, h.want ?? h.values ?? h.workflow ?? null]);
   assert.deepEqual(kinds(c1), [["inactive", "Inactive"], ["status", ["success"]], ["crIdOnce", null], ["historyRecord", "1925691739"]]);
   assert.deepEqual(kinds(c2), [["fields", { hs_pipeline_stage: "1275697158" }], ["inactive", ""], ["status", ["success"]], ["crIdOnce", null], ["historyRecord", "1925730618"]]);
@@ -3444,31 +3457,38 @@ test("[Zeke 12/17 CK-22, TK-02] record-gate negatives: one narrow create-guard a
   }
 });
 
-test("[Zeke 12/17 B6] re-hire reads expect isActive true; with the deployed code a false read is NOT PROVEN (pending B6), never FAIL", () => {
-  assert.deepEqual(Object.keys(P.B6_PENDING_CHECKS).sort(), ["E11-INSB2", "E11-INST2", "E11-INSX2", "E13-INSX2"]);
-  assert.equal(P.B6_PENDING_REASON, "NOT PROVEN pending B6 code change (re-activate on re-hire); deployed code keeps isActive false");
+test("[Zeke 12/18] the re-hire and Inactive-signal reads: BCBA stays Inactive (no re-activation, B6 never built); BT/RBT never set Inactive; every read judged PASS / FAIL", () => {
+  // B6 is gone: no pending allowance and no NOT PROVEN for a re-hire read.
+  assert.equal(P.B6_PENDING_CHECKS, undefined);
+  assert.equal(P.B6_PENDING_REASON, undefined);
   const want = (id) => P.CHECKS[id].records.map((r) => (r.expect ? r.expect.core.isActive : String(P.activeAt(r.set, r.record, P.CHECKS[id].step))));
-  for (const id of Object.keys(P.B6_PENDING_CHECKS)) {
-    assert.deepEqual(want(id), ["true"], id);
-    const d = P.activeDowngrade({ checkId: id });
-    assert.deepEqual(d, { always: false, reason: P.B6_PENDING_REASON }, id);
-    assert.equal(P.activeVerdict(true, "true", d), "PASS", `${id}: true = PASS`);
-    assert.equal(P.activeVerdict(false, "true", d), "NOT PROVEN", `${id}: false = NOT PROVEN`);
-    // A set-up change still wins (its own reason).
-    assert.match(P.activeDowngrade({ checkId: id, hubspotInactive: "Inactive" }).reason, /set-up changed/);
+  // BCBA (signal ON by default, BCBA_INACTIVE_SIGNAL_DEACTIVATE not set): INS-B2, INS-X2, R-HIRE part 2 stay false.
+  for (const id of ["E11-INSB2", "E11-INSX2", "E3-RHIRE-2", "E11-PH", "E11-TERM"]) assert.deepEqual([...new Set(want(id))], ["false"], id);
+  // BT/RBT: INS-T2, INS-X1 / INS-X2 (BT/RBT) and the U2-3b-T reads while Terminated are true.
+  for (const id of ["E11-INST2", "E13-SIG", "E13-INSX2"]) assert.deepEqual(want(id), ["true"], id);
+  const u23 = (id) => P.CHECKS[id].records.find((r) => r.handmade === "U2-3b-T").expect.core.isActive;
+  for (const id of ["E11-ERR-A", "E11-RESTORE-A", "E11-INST2"]) assert.equal(u23(id), "true", `${id}: U2-3b-T never deactivated`);
+  // Judged: with no pre-read, no downgrade; a BT/RBT holding HubSpot `inactive` = Inactive is judged too.
+  for (const id of ["E11-INSB2", "E11-INSX2", "E11-INST2", "E13-INSX2", "E3-RHIRE-2"]) {
+    assert.equal(P.activeDowngrade({ checkId: id }), null, id);
+    assert.equal(P.activeVerdict(false, "true", P.activeDowngrade({ checkId: id })), "FAIL", id);
   }
-  // Only those reads: the other INS reads keep false and FAIL on true.
-  for (const id of ["E11-TERM", "E11-PH", "E11-RESTORE-A", "E13-SIG", "E3-RHIRE-1", "E3-RHIRE-2"]) assert.equal(P.activeDowngrade({ checkId: id }), null, id);
-  assert.equal(want("E11-PH")[0], "false", "INS-X1 (1) / (2) stay false");
-  assert.equal(P.activeAt("NJW", "bt1", "E13-SIG"), false, "INS-X1 (BT/RBT) stays false");
-  // Each leg's MANUAL line names its own check.
+  assert.equal(P.activeDowngrade({ checkId: "E11-INST2", hubspotInactive: "Inactive", object: "bt" }), null, "BT/RBT: the signal is no set-up change");
+  assert.match(P.activeDowngrade({ checkId: "E11-INSB2", hubspotInactive: "Inactive", object: "bcba" }).reason, /set-up changed/, "BCBA: still a set-up change");
+  assert.match(P.activeDowngrade({ checkId: "E3-W", hubspotInactive: "Inactive" }).reason, /set-up changed/, "no object given: as before");
+  // A pre-read set-up change still wins on the BT/RBT.
+  const entry = P.preReadEntry({ push: "E13-PRE-SIG", row: "INS-X1 (NJW-T)", source: "CentralReach isActive", legChecks: ["E13-SIG", "E13-INSX2"], found: "isActive \"true\", not false" });
+  assert.ok(P.activeDowngrade({ entry, checkId: "E13-INSX2", object: "bt" }).always);
+  // Each leg's MANUAL line names its own check and the new expectation; no B6 wording is left in any push.
   const manualOf = (push, row) => { const e = P.flatEdits(push); const i = e.findIndex((x) => x.row === row); return e.slice(i).find((x) => x.manual).manual; };
-  assert.match(manualOf("E11-TERM", "INS-B2"), /e2e-check\.sh E11-INSB2` \(INS-B2: isActive true/);
-  assert.match(manualOf("E11-TERM", "INS-X2"), /e2e-check\.sh E11-INSX2` \(INS-X2: isActive true/);
-  assert.match(manualOf("E11-RESTORE-A", "INS-T2"), /e2e-check\.sh E11-INST2` \(INS-T2: isActive true/);
-  assert.match(manualOf("E13-INSX2", "INS-X2 (BT/RBT)"), /e2e-check\.sh E13-INSX2` \(INS-X2: isActive true/);
+  assert.match(manualOf("E11-TERM", "INS-B2"), /e2e-check\.sh E11-INSB2` \(INS-B2: isActive false, stays Inactive; re-hire pending Sara\)/);
+  assert.match(manualOf("E11-TERM", "INS-X2"), /e2e-check\.sh E11-INSX2` \(INS-X2: isActive false, stays Inactive; re-hire pending Sara\)/);
+  assert.match(manualOf("E11-RESTORE-A", "INS-T2"), /e2e-check\.sh E11-INST2` \(INS-T2: isActive true, never deactivated\)/);
+  assert.match(manualOf("E13-INSX2", "INS-X2 (BT/RBT)"), /e2e-check\.sh E13-INSX2` \(INS-X2: isActive true\)/);
+  for (const id of P.RUN_ORDER) assert.doesNotMatch(JSON.stringify(P.pushParts(id)), /B6:|B6 code change|re-activated\)/, id);
   // The U-28 pre-read covers INS-B2 too (a set-up change there makes the INS-B2 read NOT PROVEN).
   assert.deepEqual(P.CHECKS["E11-PRE-TERM"].records[0].pre.legChecks, ["E11-TERM", "E11-INSB2"]);
-  // R-HIRE part 2 is untouched (B7 pending): it still expects true with no B6 allowance.
-  assert.equal(P.CHECKS["E3-RHIRE-2"].records[0].expect.core.isActive, "true");
+  // INS-C2-T and the SDI BT/RBTs: created Active and never set Inactive (HANDMADE expectations say so).
+  assert.match(P.HANDMADE["INS-C2-T"].expected, /no isActive PUT.*GET isActive = true/);
+  for (const x of P.SDI_SETS) assert.match(P.HANDMADE[`${x.set}-BT`].expected, /stays Active through the Case chain \(Zeke 12\/18\)/);
 });

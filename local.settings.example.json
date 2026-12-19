@@ -17,6 +17,7 @@
     "SYNC_UPDATE_GATE_PROPERTY": "centralreach_updates_only",
     "ALLOW_EMPLOYEE_CREATE": "false",
     "PUT_ONLY_MODE": "true",
+    "BCBA_INACTIVE_SIGNAL_DEACTIVATE": "true",
     "HUBSPOT_CR_CONTACT_ID_PROPERTY": "change_me_property_name",
     "HS_BT_RBT_OBJECT_TYPE_ID": "2-72890325",
     "LEASE_TTL_SECONDS": "660",

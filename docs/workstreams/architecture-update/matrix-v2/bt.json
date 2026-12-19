@@ -740,8 +740,8 @@
             "field": "isActive",
             "where": "Employee core field (PUT after the create)"
           },
-          "rule": "Both start dates blank at create: POST, then one PUT isActive false (placeholder). A date filled at create: stays Active, no PUT. Filling either date later: one PUT isActive true, once. A cleared date never deactivates. inactive = Inactive sets the employee Inactive once; B6 (Zeke 12/17): a re-hire after the signal clears sets it Active again (code change after this run). Verdicts come from a CentralReach GET of isActive.",
-          "source": "BT/RBT tab (t.4sus95hf6wb7), section 6 Trigger / status row, 12/11 Danny item 4 and 12/11 Zeke Inactive notes",
+          "rule": "Both start dates blank at create: POST, then one PUT isActive false (placeholder). A date filled at create: stays Active, no PUT. Filling either date later: one PUT isActive true, once. A cleared date never deactivates. Zeke 12/18 ('For now never deactivate the bt's/rbt's'): inactive = Inactive never sets a BT/RBT Inactive and never holds its activation back; a create or an update with the signal on follows the placeholder rule alone; no re-hire re-activation is needed. Verdicts come from a CentralReach GET of isActive. PENDING ZEKE: a placeholder not yet activated whose signal is on when its start date is filled is assumed to be activated (src/lib/placeholderActivation.mjs BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION = false); if Zeke rules otherwise, INS-X1 and INS-X2 expect false.",
+          "source": "BT/RBT tab (t.4sus95hf6wb7), section 6 Trigger / status row, 12/11 Danny item 4 and 12/11 Zeke Inactive notes; Zeke 12/18 (BT/RBT never set Inactive for the signal)",
           "round1": {
             "NY": "BT/RBT 1 (BT): no dates -> Inactive (M05 HARD GATE: GET isActive false). BT/RBT 2 (RBT): date 1 at create -> Active, no PUT",
             "CO": "BT/RBT 1 (BT): no dates -> Inactive. BT/RBT 2 (RBT): date 2 at create -> Active, no PUT",
@@ -750,7 +750,7 @@
           "round2": {
             "NY": "BT/RBT 1 (BT): stays Inactive through the U1 edits (INA-T2); date 1 filled at E4.8 -> one PUT true, a second edit sends no second PUT (INA-T3a). BT/RBT 2 (RBT): Active. After the NY-W Case goes Cold (E7.1 d) both are recorded, not judged (W-CHAIN-T)",
             "CO": "BT/RBT 1 (BT): stays Inactive (no date is set). BT/RBT 2 (RBT): Active until the CO-W Case is written Cold at E4.4, then recorded, not judged (W-CHAIN-T)",
-            "NJ": "BT/RBT 1 (BT): stays Inactive; at E13.3 a Disqualified stage (flow 1925715567 sets inactive) and then a start date still leave it Inactive (INS-X1); moved to Hiring In Process with an edit (INS-X2, push E13-INSX2) it is re-activated: GET isActive true (B6, Zeke 12/17; NOT PROVEN while the deployed code keeps it false). BT/RBT 2 (RBT): no start date is ever set: Inactive all run"
+            "NJ": "BT/RBT 1 (BT): stays Inactive until E13.3; there a Disqualified stage (flow 1925715567 sets inactive) and then a start date: one PUT isActive true, the signal does not hold it back (INS-X1, Zeke 12/18); moved to Hiring In Process with an edit (INS-X2, push E13-INSX2) it stays Active: GET isActive true. BT/RBT 2 (RBT): no start date is ever set: Inactive all run"
           },
           "unitOnly": false
         }
@@ -1265,11 +1265,11 @@
             "U-35",
             "R100"
           ],
-          "requirement": "Inactive signal: inactive = Inactive sets the employee Inactive once; B6 (Zeke 12/17): when the signal clears on a re-hire (back to Hired or Hiring In Process after Disqualified, Resigned or Terminated) the integration sets the employee Active again (a code change and deploy after this run)",
-          "howTested": "Hand-made U2-3b-T moved to Terminated with a home_apt edit at E11.1 (U-35, INS-T1; flow 1925715567 sets inactive), then to Hired at the E11.1 restore (INS-T2; flow 1925710999 clears it); NJ-W BT/RBT 1 moved to Disqualified, then given a start date, then moved back with an edit at E13.3 (INS-X1, INS-X2); INS-C2-T made Terminated before its create at E7.S (INS-C2). The INS-C2 and INS-X1 legs read inactive = Inactive in HubSpot before their next step (status reads E7-SDI-INSPRE, E13-SIG-INA). The refresh flow 1931820080 has no trigger on inactive (sandbox GET 2026-12-15): the run comes from the stage-move webhook (hs_pipeline_stage) or the poller; record the first source (see open question). B6 (Zeke 12/17): the INS-T2 read is its own check, e2e-check.sh E11-INST2 (E11-RESTORE-A part 3); the INS-X2 leg is its own push and check, E13-INSX2 (after E13-SIG).",
-          "expected": "One PUT isActive false; a date filled while the signal is on leaves GET isActive false (INS-X1); B6 (Zeke 12/17): after the signal clears on a re-hire (INS-T2: Terminated -> Hired; INS-X2: Disqualified -> Hiring In Process, a start date set) GET isActive true (re-activated); with the deployed code (src/lib/placeholderActivation.mjs:26, never re-activates) a false read there prints \"NOT PROVEN pending B6 code change (re-activate on re-hire); deployed code keeps isActive false\", not FAIL; a create with the signal on sends POST then PUT false.",
+          "requirement": "Inactive signal on a BT/RBT (Zeke 12/18: 'For now never deactivate the bt's/rbt's'): inactive = Inactive never sets the BT/RBT Inactive in CentralReach, on a create or an update, and does not hold back its placeholder activation (TK-06); no re-activation on re-hire is needed ('We won't need this for bt's/rbt's they'll never be set inactive'). Replaces the 12/11 rule (set Inactive once) and B6 (12/17, never built).",
+          "howTested": "Hand-made U2-3b-T (Active) moved to Terminated with a home_apt edit at E11.1 (U-35, INS-T1; flow 1925715567 sets inactive), edited while Terminated at the E11.1 restore (X01-1 (a)), then moved to Hired (INS-T2, its own check e2e-check.sh E11-INST2; flow 1925710999 clears inactive); NJ-W BT/RBT 1 (an Inactive placeholder) moved to Disqualified, then given a start date (INS-X1, check E13-SIG), then moved to Hiring In Process with an edit (INS-X2, push and check E13-INSX2); INS-C2-T (date 1 filled) made Terminated before its create at E7.S (INS-C2). The INS-C2 and INS-X1 legs read inactive = Inactive in HubSpot before their next step (status reads E7-SDI-INSPRE, E13-SIG-INA). The refresh flow 1931820080 has no trigger on inactive (sandbox GET 2026-12-15): the run comes from the stage-move webhook (hs_pipeline_stage) or the poller; record the first source. Units: src/tests/smoke/inactiveSignal.test.mjs:564, :587, :613, :649, :667 (no isActive false on an update or a create; the placeholder activates with the signal on).",
+          "expected": "No isActive false is sent for the signal. U2-3b-T: GET isActive true at U-35 / INS-T1, X01-1 (a) and INS-T2. INS-X1: the start date with the signal on sends one PUT isActive true (GET true). INS-X2: GET true. INS-C2: one POST and no isActive PUT (date 1 at create); GET true. Each read is judged PASS / FAIL: HubSpot inactive = Inactive is no set-up change for a BT/RBT (e2e-plan.mjs activeDowngrade). PENDING ZEKE: a placeholder not yet activated whose signal is on when its start date is filled is assumed to be activated (src/lib/placeholderActivation.mjs BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION = false); if Zeke rules otherwise, INS-X1 and INS-X2 expect false.",
           "round": "2",
-          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row, 12/11 Zeke: 'sets the employee Inactive in CentralReach once, and never sets them Active again'"
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row, 12/11 Zeke: 'sets the employee Inactive in CentralReach once, and never sets them Active again'; Zeke 12/18: 'For now never deactivate the bt's/rbt's'; re-hire: 'We won't need this for bt's/rbt's they'll never be set inactive.'"
         },
         {
           "id": "TK-08",
@@ -1282,11 +1282,11 @@
             "SDI-T5",
             "SDI-CHAIN"
           ],
-          "requirement": "Stage-driven Inactive: every linked Case at Paused, Disqualified, Discharged or Closed Lost makes the BT/RBT Inactive",
+          "requirement": "Stage-driven Inactive signal: every linked Case at Paused, Disqualified, Discharged or Closed Lost sets the BT/RBT's inactive = Inactive in HubSpot; Zeke 12/18: the BT/RBT stays Active in CentralReach",
           "howTested": "Case-set BT/RBT records (SDI-PAU, SDI-DISQ, SDI-DIS, SDI-CL, SDI-2C) with their Cases moved by script; the chain Case stage -> case_status -> BT/RBT inactive -> CentralReach is read link by link.",
-          "expected": "HubSpot inactive = Inactive, then CentralReach GET isActive false; with two Cases it stays Active until both are Inactive; a Case back to Ongoing never re-activates. Any missing chain link is NOT PROVEN. The BT/RBT's own stage does not move in this chain and the refresh flow 1931820080 has no trigger on inactive, so the integration run comes from the poller: read at about 10 and about 20 minutes after the last Case move (run sheet E7.S); record the first source.",
+          "expected": "HubSpot inactive = Inactive (chain link 3); CentralReach GET isActive stays true on every SDI BT/RBT (SDI-T1 to SDI-T5) and after the SDI-PAU Case is back on Ongoing (SDI-T2R): the signal never sets a BT/RBT Inactive (Zeke 12/18). Any missing HubSpot chain link is NOT PROVEN. The BT/RBT's own stage does not move in this chain and the refresh flow 1931820080 has no trigger on inactive: read at about 10 and about 20 minutes after the last Case move (run sheet E7.S); record the first source.",
           "round": "2",
-          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row, 12/11 Zeke: 'When every Case linked to this employee is at Paused, Disqualified, Discharged or Closed Lost'"
+          "source": "BT/RBT tab (t.4sus95hf6wb7), Exclusions row, 12/11 Zeke: 'When every Case linked to this employee is at Paused, Disqualified, Discharged or Closed Lost'; Zeke 12/18: 'For now never deactivate the bt's/rbt's'; re-hire: 'We won't need this for bt's/rbt's they'll never be set inactive.'"
         },
         {
           "id": "TK-09",
@@ -1870,6 +1870,24 @@
         "what": "Marked UNIT-ONLY for the sandbox (unitOnly true) with the cutover check: 'after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST' (ONE-DAY-RUN-PLAN section 11, cutover and after-run checks).",
         "source": "Zeke 12/17",
         "by": "Zeke 12/17"
+      },
+      {
+        "rowId": "TF-21",
+        "what": "Rule and Round 2 NJ: the Inactive signal never sets a BT/RBT Inactive and never holds back its activation; at INS-X1 the start date activates NJ-W BT/RBT 1 (GET true), INS-X2 keeps it true. The B6 re-activation text is removed. The INS-X1 activation with the signal on is PENDING ZEKE (assumed activate).",
+        "source": "Zeke 12/18: 'For now never deactivate the bt's/rbt's'; re-hire: 'We won't need this for bt's/rbt's they'll never be set inactive.' src/lib/placeholderActivation.mjs inactiveSignalCovers; scripts/sandbox/e2e-plan.mjs ACTIVE_TIMELINE NJW bt1",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "TK-07",
+        "what": "Requirement, how tested and expected rewritten: no isActive false for the signal on a BT/RBT (create or update); U2-3b-T reads true at U-35 / INS-T1, X01-1 (a), INS-T2; INS-X1 / INS-X2 read true; INS-C2 one POST, GET true. The B6 NOT PROVEN allowance (B6_PENDING) is removed: every read judged PASS / FAIL. The INS-X1 activation with the signal on is PENDING ZEKE (assumed activate).",
+        "source": "Zeke 12/18: 'For now never deactivate the bt's/rbt's'; re-hire: 'We won't need this for bt's/rbt's they'll never be set inactive.' scripts/sandbox/e2e-plan.mjs CHECKS E11-ERR-A, E11-RESTORE-A, E11-INST2, E13-SIG, E13-INSX2, E7-SDI-INS",
+        "by": "Zeke 12/18"
+      },
+      {
+        "rowId": "TK-08",
+        "what": "Expected changed: the SDI BT/RBTs stay isActive true through the Case chain and after SDI-C6 (HubSpot inactive = Inactive is still read as chain link 3).",
+        "source": "Zeke 12/18: 'For now never deactivate the bt's/rbt's'; re-hire: 'We won't need this for bt's/rbt's they'll never be set inactive.' scripts/sandbox/e2e-plan.mjs CHECKS E7-SDI-2, E7-SDI-6",
+        "by": "Zeke 12/18"
       }
     ],
     "confirmedRows": 16

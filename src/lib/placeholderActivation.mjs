@@ -9,7 +9,8 @@
 //     email ("The email needs to be valid."). A BCBA without one is created from `email` and set
 //     Inactive; once it holds a valid one, the same PUT that sends isActive true carries the new
 //     primary email (it is a mapped field). A malformed one activates nothing and switches
-//     nothing. With the Inactive signal on, the email still changes but the BCBA is not activated.
+//     nothing. With the Inactive signal on (and covering BCBAs), the email still changes but the
+//     BCBA is not activated.
 //   - After that the integration never touches isActive again: a cleared date, Terminated or
 //     Resigned leave it Active. An employee the integration did not create is never touched.
 //
@@ -21,15 +22,32 @@
 // isActive is sent in the PUT body only. It is never in the mapped payload, the hashes or
 // MAPPING_VERSION, so no other employee is sent a PUT because of it.
 //
-// The Inactive signal (Zeke 12/11, S6): a linked employee whose HubSpot `inactive` = Inactive is
-// set Inactive in CentralReach (PUT isActive false), once, in the same run, before labels. Once
-// the integration has done that it never re-activates the employee: the signal cleared or a start
-// date filled leave it Inactive (the signal beats the placeholder activation above). A create run
-// with the signal on sends the PUT right after the POST. Without the signal nothing changes: a
-// cleared date or a stage move with `inactive` blank still never deactivates (QY a).
+// The Inactive signal (Zeke 12/11, S6; scope changed by Zeke 12/18): a linked employee whose
+// HubSpot `inactive` = Inactive is set Inactive in CentralReach (PUT isActive false), once, in the
+// same run, before labels, when its type is covered (inactiveSignalCovers below). Zeke 12/18:
+//   BT/RBT: "For now never deactivate the bt's/rbt's." No PUT isActive false for the signal, on
+//     a create run or an update run. Zeke confirmed the timeline: created Inactive as a placeholder
+//     (no Final Confirmed Start Date 1/2), a start date filled sets it Active, and the integration
+//     never deactivates it after that. PENDING ZEKE: a placeholder not yet activated whose signal is
+//     on when its start date is filled. Assumed: it is activated (the signal is ignored for a
+//     BT/RBT). That decision is one constant, BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION below
+//     (false = activate), pinned by one test. Re-hire: "We won't need this for bt's/rbt's
+//     they'll never be set inactive."
+//   BCBA: unchanged by default. "For the bcba's include an option to also never deactivate bcba's
+//     once Sara confirms": the app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE (src/lib/config.mjs;
+//     default true). True: the signal sets the BCBA Inactive once, blocks its activation by the
+//     United Care email, and it is never re-activated (re-hire: "For bcba's leave until Sara
+//     confirms"; no re-activation code). False: the BCBA is treated as a BT/RBT is above.
+//   The placeholder rule is unchanged ("Keep as is").
+// Once the integration has set an employee Inactive for the signal it never re-activates it: the
+// signal cleared or a start date filled leave it Inactive (the signal beats the placeholder
+// activation above). This holds for a BT/RBT set Inactive before 12/18 too (its link record holds
+// the marker and no placeholder status). A create run with the signal on sends the PUT right
+// after the POST. Without the signal nothing changes: a cleared date or a stage move with
+// `inactive` blank still never deactivates (QY a).
 //   inactiveSignalContactId   the CR ID the integration set Inactive for the signal. null: never.
-// Scope: every linked employee the sync processes. In the sandbox the update flows' test-list
-// gates keep it to test records; the production scope is on the cutover list (no switch here).
+// Scope: every linked employee of a covered type the sync processes. In the sandbox the update
+// flows' test-list gates keep it to test records; the production scope is on the cutover list.
 import {
   EMPLOYEE_INACTIVE_SIGNAL,
   EMPLOYEE_START_DATE_PROPERTIES,
@@ -75,11 +93,40 @@ export function hasInactiveSignal(properties) {
   );
 }
 
-// No placeholder is activated while the Inactive signal is on (Zeke 12/11). QAC is not decided
-// (whether a record set to entered_in_centralreach = "No- Made Inactive" is still activated); if
-// a skip rule is decided, it goes here too, with its property added to the request.
-export function activationAllowed(properties) {
-  return !hasInactiveSignal(properties);
+// Zeke 12/18: the employee types the Inactive signal sets Inactive. BT/RBT never. BCBA unless
+// bcbaInactiveSignalDeactivate is false (app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE, config.mjs
+// features; not given = true, the 12/11 behaviour).
+export function inactiveSignalCovers(employeeType, { bcbaInactiveSignalDeactivate } = {}) {
+  return employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA && bcbaInactiveSignalDeactivate !== false;
+}
+
+// True when the signal is on and covers this employee's type: the only case it decides anything.
+export function inactiveSignalApplies({ employeeType, properties, bcbaInactiveSignalDeactivate }) {
+  return (
+    inactiveSignalCovers(employeeType, { bcbaInactiveSignalDeactivate }) &&
+    hasInactiveSignal(properties)
+  );
+}
+
+// PENDING ZEKE (12/18): a BT/RBT placeholder not yet activated whose Inactive signal is on when its
+// start date is filled. false (the assumption): it is activated, the signal is ignored for a
+// BT/RBT. true: it stays Inactive while the signal is on (still never deactivated by it). Flip it
+// here only; the test "PENDING ZEKE" in src/tests/smoke/inactiveSignal.test.mjs pins the value.
+export const BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION = false;
+
+// No placeholder is activated while the Inactive signal applies (Zeke 12/11; 12/18: only where
+// it covers the type), nor a BT/RBT with the signal on if the pending decision above says so. QAC
+// is not decided (whether a record set to entered_in_centralreach = "No- Made Inactive" is still
+// activated); if a skip rule is decided, it goes here too, with its property added to the request.
+export function activationAllowed({ employeeType, properties, bcbaInactiveSignalDeactivate }) {
+  if (inactiveSignalApplies({ employeeType, properties, bcbaInactiveSignalDeactivate })) {
+    return false;
+  }
+  const btRbtHeld =
+    BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION &&
+    employeeType === HUBSPOT_EMPLOYEE_TYPES.BT_RBT &&
+    hasInactiveSignal(properties);
+  return !btRbtHeld;
 }
 
 // The status saved with the pending create, before the POST (QX a: a filled date means no
@@ -115,11 +162,19 @@ export function holdsPendingCreate(linkData, crExternalSystemId) {
 }
 
 // The isActive this run sends: true, false, or null (not sent; CentralReach keeps what it holds).
-export function placeholderIsActive({ status, employeeType, properties }) {
+export function placeholderIsActive({
+  status,
+  employeeType,
+  properties,
+  bcbaInactiveSignalDeactivate
+}) {
   if (!Object.values(PLACEHOLDER_STATUS).includes(status)) {
     return null;
   }
-  if (hasConfirmedStartDate(employeeType, properties) && activationAllowed(properties)) {
+  if (
+    hasConfirmedStartDate(employeeType, properties) &&
+    activationAllowed({ employeeType, properties, bcbaInactiveSignalDeactivate })
+  ) {
     return true;
   }
   return status === PLACEHOLDER_STATUS.DEACTIVATE_PENDING ? false : null;
@@ -146,18 +201,25 @@ export function placeholderFailureCode(isActive) {
   return isActive === true ? "PLACEHOLDER_ACTIVATE_FAILED" : "PLACEHOLDER_DEACTIVATE_FAILED";
 }
 
-// --- The Inactive signal (Zeke 12/11, S6) ---
+// --- The Inactive signal (Zeke 12/11, S6; 12/18: BCBA only, behind a setting) ---
 
 export const INACTIVE_SIGNAL_CODES = Object.freeze({
   DEACTIVATED: "INACTIVE_SIGNAL_DEACTIVATED",
   DEACTIVATE_FAILED: "INACTIVE_SIGNAL_DEACTIVATE_FAILED"
 });
 
-// True when this run must send isActive false for the signal to this CR ID: the signal is on and
-// the integration has not yet set this employee Inactive for it. Once it has, nothing more is sent.
-export function inactiveSignalDue({ properties, linkData, contactId }) {
+// True when this run must send isActive false for the signal to this CR ID: the signal applies
+// (on, and its type covered) and the integration has not yet set this employee Inactive for it.
+// Once it has, nothing more is sent.
+export function inactiveSignalDue({
+  employeeType,
+  properties,
+  linkData,
+  contactId,
+  bcbaInactiveSignalDeactivate
+}) {
   const id = String(contactId ?? "").trim();
-  if (!id || !hasInactiveSignal(properties)) {
+  if (!id || !inactiveSignalApplies({ employeeType, properties, bcbaInactiveSignalDeactivate })) {
     return false;
   }
   return String(linkData?.inactiveSignalContactId ?? "").trim() !== id;

@@ -22,6 +22,10 @@
  * needs the record gate and the object's create signal (Case enter_in_central_reach = Yes; BCBA
  * and BT/RBT send_to_onboarding = true). In production with no record gate the create path is
  * refused (syncEligibility.createPathRefused) until the production gate re-review.
+ * Optional, read here: BCBA_INACTIVE_SIGNAL_DEACTIVATE (Zeke 12/18), whether the Inactive signal
+ * sets a BCBA Inactive in CentralReach. true or not set: yes (the 12/11 rule); false: never. Any
+ * other value is invalid configuration for the queue workers (validateConfig, getConfig); the
+ * poller does not read it. BT/RBT are never set Inactive for the signal.
  * See README.md → Configuration Notes for optional keys that are read elsewhere in src/.
  */
 import { safeLog } from "./safeLog.mjs";
@@ -462,6 +466,37 @@ export function employeeCreateFeatures({ allowEmployeeCreate = "", putOnlyMode =
   };
 }
 
+// Zeke 12/18: "For the bcba's include an option to also never deactivate bcba's once Sara
+// confirms." BCBA_INACTIVE_SIGNAL_DEACTIVATE: `true` or not set (blank) = the Inactive signal sets
+// a BCBA Inactive once (default, the 12/11 rule); `false` = never. Matched in any case, trimmed.
+// Any other value is invalid configuration: every queue worker run fails before any HubSpot or
+// CentralReach call, naming the setting, so a typo never picks a side. The poller does not read
+// it. BT/RBT are never set Inactive for the signal, whatever this holds
+// (src/lib/placeholderActivation.mjs).
+export const BCBA_INACTIVE_SIGNAL_DEACTIVATE_ENV_NAME = "BCBA_INACTIVE_SIGNAL_DEACTIVATE";
+
+function bcbaInactiveSignalDeactivateValue(env) {
+  const raw = settingValue(env[BCBA_INACTIVE_SIGNAL_DEACTIVATE_ENV_NAME]).toLowerCase();
+  if (raw === "" || raw === "true") {
+    return true;
+  }
+  return raw === "false" ? false : null;
+}
+
+function invalidBcbaSignalEnvNames(env) {
+  return bcbaInactiveSignalDeactivateValue(env) === null
+    ? [BCBA_INACTIVE_SIGNAL_DEACTIVATE_ENV_NAME]
+    : [];
+}
+
+export function bcbaInactiveSignalDeactivate(env = process.env) {
+  const value = bcbaInactiveSignalDeactivateValue(env);
+  if (value === null) {
+    throw invalidConfiguration(BCBA_INACTIVE_SIGNAL_DEACTIVATE_ENV_NAME);
+  }
+  return value;
+}
+
 function isPlaceholderValue(value) {
   if (!value) {
     return false;
@@ -497,7 +532,7 @@ function requiredEnvNames(names, env) {
     : names;
 }
 
-function validateEnvNames(requiredNames) {
+function validateEnvNames(requiredNames, extraInvalidNames = []) {
   const missing = [];
   const placeholders = [];
 
@@ -517,7 +552,8 @@ function validateEnvNames(requiredNames) {
   const invalid = [
     ...invalidPortalEnvNames(process.env),
     ...invalidLeaseEnvNames(process.env),
-    ...invalidGateEnvNames(process.env)
+    ...invalidGateEnvNames(process.env),
+    ...extraInvalidNames
   ];
 
   return {
@@ -544,8 +580,10 @@ function assertValidConfiguration(validation) {
   throw new Error(`Configuration validation failed. ${details}`);
 }
 
+// The workers also check the settings only they read (BCBA_INACTIVE_SIGNAL_DEACTIVATE); the
+// poller does not read it, so it does not refuse to run over it.
 export function validateConfig() {
-  return validateEnvNames(REQUIRED_ENV_NAMES);
+  return validateEnvNames(REQUIRED_ENV_NAMES, invalidBcbaSignalEnvNames(process.env));
 }
 
 export function validateIntakePollerConfig() {
@@ -634,9 +672,12 @@ export function getConfig() {
       clientSyncQueueName: getRequiredEnv("CLIENT_SYNC_QUEUE_NAME"),
       employeeSyncQueueName: getRequiredEnv("EMPLOYEE_SYNC_QUEUE_NAME")
     },
-    features: employeeCreateFeatures({
-      allowEmployeeCreate: process.env.ALLOW_EMPLOYEE_CREATE,
-      putOnlyMode: process.env.PUT_ONLY_MODE
-    })
+    features: {
+      ...employeeCreateFeatures({
+        allowEmployeeCreate: process.env.ALLOW_EMPLOYEE_CREATE,
+        putOnlyMode: process.env.PUT_ONLY_MODE
+      }),
+      bcbaInactiveSignalDeactivate: bcbaInactiveSignalDeactivate()
+    }
   };
 }

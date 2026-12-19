@@ -630,7 +630,8 @@ async function e2eCheck(checkId) {
       // Case that HubSpot holds otherwise: NOT RUN (recorded), as the row says.
       const csGate = P.caseStatusGate(check, r, held[`${r.set}.${r.record}`]);
       if (csGate) { report("NOT RUN", csGate.row, csGate.text, where); continue; }
-      const activeDowngrade = P.activeDowngrade({ entry: preReads[`${r.set}.${r.record}`], hubspotInactive: held[`${r.set}.${r.record}`]?.inactive, checkId });
+      const activeDowngrade = P.activeDowngrade({ entry: preReads[`${r.set}.${r.record}`], hubspotInactive: held[`${r.set}.${r.record}`]?.inactive, checkId,
+        object: P.objectOfRecord(r.record) });
       await checkRecord({ kind: KIND[r.record], hsId, externalId, rows, unmapped: unmappedFor(r), where,
         decoys: decoyNeedles(set.round, roundFile.decoys)[r.record] ?? [], activeDowngrade });
       continue;
@@ -674,7 +675,7 @@ async function e2eCheck(checkId) {
       // M5 blanks: CR keeps the primary email (kept = the record's original email; record first, Zeke 2026-11-25); Meta cleared.
       if (crId && marker && r.expect) {
         const row = P.HANDMADE[key]?.row ?? key;
-        const hmDowngrade = P.activeDowngrade({ entry: preReads[`HM.${key}`], hubspotInactive: held[`HM.${key}`]?.inactive, checkId });
+        const hmDowngrade = P.activeDowngrade({ entry: preReads[`HM.${key}`], hubspotInactive: held[`HM.${key}`]?.inactive, checkId, object });
         for (const [field, wanted] of Object.entries(r.expect.core ?? {})) {
           // 12/02 Zeke (Q-058): a BCBA's primary email comes from `ucaba_email_address`; a BT/RBT's from `email`.
           const want = wanted === "kept" ? P.handmadeProps(key)[object === "bcba" ? "ucaba_email_address" : "email"] ?? "" : wanted;

@@ -100,7 +100,8 @@ export function withPipeline(object, props = {}) {
 // Entered, Inactive, case_status, or a trigger write a workflow turns into a stage move (movesTo). After each one the push
 // pauses SETTLE_FIRST_WAIT_MS before its next edit. Send to Onboarding with Send to Credentialing in one body is ONE
 // stage update (the create trigger pair, R7-B1). Review 12/15: the employee start-date properties are status moves too
-// (src/constants/hubspot.mjs EMPLOYEE_START_DATE_PROPERTIES: filling one sets a placeholder Active, INS-X1 sets isActive false).
+// (src/constants/hubspot.mjs EMPLOYEE_START_DATE_PROPERTIES: filling one sets a placeholder Active; Zeke 12/18: on a BT/RBT
+// also with the Inactive signal on, INS-X1; on a BCBA the signal keeps it false, INS-X1 (2)).
 export const EMPLOYEE_ACTIVATION_PROPERTIES = Object.freeze(["final_confirmed_start_date_1", "final_confirmed_start_date_2", "ucaba_email_address"]);
 export const STAGE_UPDATE_PROPERTIES = Object.freeze([...new Set([...Object.values(STAGE_PROPERTY), ...Object.values(ENTRY), REPLACED_EMPLOYEE_ENTRY,
   OLD_EMPLOYEE_ENTRY, "inactive", "case_status", ...EMPLOYEE_ACTIVATION_PROPERTIES])]);
@@ -1312,7 +1313,8 @@ function sdiRecords() {
       extra: { final_confirmed_start_date_1: "2027-01-04", ...(sdi.set === "SDI-PAU" ? Object.fromEntries(WORK_ADDRESS_PROPERTIES.map((x) => [x, ""])) : {}) },
       // SDI-DISQ BT/RBT (M02): the Contact phone `12345` add-on is NOT BUILT (the script writes no employee Contact phone;
       // record first): M02 is UNIT-ONLY on this record (q8SkipBadField.test.mjs:294), the row's own fallback.
-      expected: `${sdi.btRow}: created Active (date 1 filled, CentralReach GET isActive = true)` };
+      // Zeke 12/18 ("For now never deactivate the bt's/rbt's"): the Case chain sets its `inactive`, never its isActive.
+      expected: `${sdi.btRow}: created Active (date 1 filled, CentralReach GET isActive = true); stays Active through the Case chain (Zeke 12/18)` };
   }
   return out;
 }
@@ -1513,8 +1515,10 @@ export const HANDMADE = Object.freeze({
     withdrawn: NOT_REAL_PATH_REASON,
     expected: "INS-C1: one POST, then one PUT isActive false (INACTIVE_SIGNAL_DEACTIVATED); CentralReach GET isActive = false" },
   // INS-C2 (BT/RBT text wins, ruling 8): created WITHOUT the pair; API to Terminated 1299798140; `inactive` read; then the pair.
+  // Zeke 12/18 ("For now never deactivate the bt's/rbt's"): the signal on at create sends no isActive false; date 1 is
+  // filled, so the placeholder rule sends none either: one POST, Active.
   "INS-C2-T": { set: "COW", object: "bt", letter: "INSC2", row: "INS-C2", proves: ["T2"], extra: { final_confirmed_start_date_1: "2027-01-04" },
-    expected: "INS-C2: POST, then GET + PUT isActive false once; CentralReach GET isActive = false" }
+    expected: "INS-C2: one POST, no isActive PUT (the signal never sets a BT/RBT Inactive, Zeke 12/18; date 1 filled); CentralReach GET isActive = true" }
 });
 // The hijack-guard fields the walk Case is created without (stage-walk plan 2.1 / 2.4, H1-H4, H8).
 export const WALK_C_BLANKS = Object.freeze(Object.entries(HANDMADE["WALK-C"].extra).filter(([, v]) => v === "").map(([k]) => k));
@@ -1589,10 +1593,12 @@ function handmadePropsWithGate(key) {
 // archived right after its check (an error is not retried but stays in the daily sweep). --e2e-archive archives only
 // these, only when the HubSpot record holds no CentralReach ID, and only with --write (create-test-records.mjs).
 export const SDI_CASE_NOTE = Object.freeze({
-  paused: "Paused 1344955718: In-Active Client + Paused 1052650, no staffing label; linked employees Inactive by the stage flow",
-  disqualified: "Disqualified 1136629070: In-Active Client, no staffing label; linked employees Inactive by the stage flow",
-  discharged: "Discharged 1315313037: In-Active Client + Discharged 1052647, no staffing label; linked employees Inactive by the stage flow",
-  closedLost: "Closed Lost: In-Active Client, no staffing label; linked employees Inactive by the stage flow"
+  // Zeke 12/18: the stage flow sets `inactive` = Inactive on both linked employees; only the BCBA is then set Inactive in
+  // CentralReach ("For now never deactivate the bt's/rbt's").
+  paused: "Paused 1344955718: In-Active Client + Paused 1052650, no staffing label; linked BCBA Inactive by the stage flow (the BT/RBT stays Active, Zeke 12/18)",
+  disqualified: "Disqualified 1136629070: In-Active Client, no staffing label; linked BCBA Inactive by the stage flow (the BT/RBT stays Active, Zeke 12/18)",
+  discharged: "Discharged 1315313037: In-Active Client + Discharged 1052647, no staffing label; linked BCBA Inactive by the stage flow (the BT/RBT stays Active, Zeke 12/18)",
+  closedLost: "Closed Lost: In-Active Client, no staffing label; linked BCBA Inactive by the stage flow (the BT/RBT stays Active, Zeke 12/18)"
 });
 export const PH_CO_VALID_UCA = `zeke+bcba_hm_phco_uca_azure_test_${setById("COW").round}${EMAIL_AT}`;
 export const FIRST_THREE_DAYS_TRIGGER = "Success BT/RBT1";
@@ -1934,18 +1940,17 @@ function buildPushes() {
     // by stop rule 2), Active, updates box ticked, and read by no later leg. Part 1: BCBA Disqualified; flow 1925691739
     // ("BCBA - Make Inactive") sets `inactive` = Inactive and the integration sets isActive false. Part 2: Send to
     // Onboarding (the trigger pair); flow 1925711012 moves the stage to Hiring In Process 1275697158 and flow 1925730618
-    // clears `inactive`: expected isActive true again, success, and the same employee_id (no second POST).
-    // CONFLICT (reported 12/16, open for Zeke): BK-04 ("clearing inactive ... never sends isActive true"), INS-B2 / INS-X2
-    // and src (inactiveSignal.test.mjs: the integration never re-activates) expect isActive to stay false once the
-    // signal cleared, so with the deployed code the part 2 isActive true read FAILS until the code changes.
+    // clears `inactive`: success and the same employee_id (no second POST). Zeke 12/18 (re-hire re-activation: "For bcba's
+    // leave until Sara confirms"): no re-activation code, so part 2 expects isActive false (stays Inactive).
     // The same-day rule (triggerSameDayProblem) refuses part 2 after midnight US/Eastern of CR-400-B's create day.
     "E3-RHIRE": { step: "R-HIRE", edits: [
       hm("CR-400-B", { [STAGE_PROPERTY.bcba]: stage("bcbaDisqualified") }, "R-HIRE (1)", { note: "flow 1925691739 sets `inactive` = Inactive; one PUT isActive false" }),
       manual("Read `e2e-check.sh E3-RHIRE-1` (R-HIRE (1) on CR-400-B: `inactive` = Inactive, set by flow 1925691739; CentralReach isActive false; last_sync_status success; " +
         "employee_id unchanged). If `inactive` is still blank, read again; never write it. Then part 2."),
       hm("CR-400-B", { ...EMPLOYEE_ENTRY_PROPS }, "R-HIRE (2)", { note: "Send to Onboarding: flow 1925711012 -> Hiring In Process 1275697158, flow 1925730618 clears `inactive`; " +
-        "expected one update (no POST), isActive true, the same employee_id" }),
-      manual("Read `e2e-check.sh E3-RHIRE-2` (R-HIRE (2) on CR-400-B: stage Hiring In Process 1275697158; `inactive` blank, cleared by flow 1925730618; CentralReach isActive true; " +
+        "expected one update (no POST), isActive false (stays Inactive; re-hire pending Sara, Zeke 12/18), the same employee_id" }),
+      manual("Read `e2e-check.sh E3-RHIRE-2` (R-HIRE (2) on CR-400-B: stage Hiring In Process 1275697158; `inactive` blank, cleared by flow 1925730618; CentralReach isActive false " +
+        "(stays Inactive: no re-activation, re-hire pending Sara, Zeke 12/18); " +
         "last_sync_status success; employee_id unchanged, the same CentralReach employee: no second POST). Zeke reads the App Insights KQL for the POST count.")
     ] },
     // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E3-LV30 (E3.6) and HM-LV30 removed (LV-30 UNIT-ONLY).
@@ -2287,14 +2292,15 @@ function buildPushes() {
       manual("Read `--e2e-status E7-SDI-INSPRE` (INS-C2-T `inactive` = Inactive, flow 1925715567 in its history); if blank, wait and read again, never write it. " +
         "Read `e2e-check.sh E7-SDI-1`: every SDI employee isActive true (INA-B0, SDI BT/RBTs with date 1). Then part 2."),
       hmEntered("INS-C2-T"),
-      manual("Read `e2e-check.sh E7-SDI-INS` (INS-C2: one POST, then one PUT isActive false; GET false). Then part 3."),
+      manual("Read `e2e-check.sh E7-SDI-INS` (INS-C2: one POST, no isActive PUT; GET true: the signal never sets a BT/RBT Inactive, Zeke 12/18). Then part 3."),
       ...SDI_SETS.flatMap((x) => x.cases.map((c, i) => [c, x.to[i], x.caseRow + (x.cases.length > 1 ? ` (${"ab"[i]})` : "")]))
         .flatMap(([c, to, row], n, all) => [hm(c, { dealstage: stage(to) }, row, { note: SDI_CASE_NOTE[to] }),
           ...(row.startsWith("SDI-C5 (a)") ? [manual("Read `e2e-check.sh E7-SDI-5a`: the SDI-2C BCBA and BT/RBT still isActive true (one Case still active). Then the (b) move.")] : [])]),
-      manual("SDI-C0 chain: read `e2e-check.sh E7-SDI-2` at about 10 minutes and again at about 20 minutes after the last move (dealstage, case_status Cold, the employees' `inactive` = Inactive, CentralReach isActive false). Then part 5."),
-      hm("SDI-PAU", { dealstage: stage("ongoing") }, "SDI-C6", { note: "back on Ongoing: the employees stay isActive false (never re-activated by a stage)" }),
+      manual("SDI-C0 chain: read `e2e-check.sh E7-SDI-2` at about 10 minutes and again at about 20 minutes after the last move (dealstage, case_status Cold, the employees' `inactive` = Inactive, " +
+        "CentralReach isActive false on each BCBA and true on each BT/RBT: the signal never sets a BT/RBT Inactive, Zeke 12/18). Then part 5."),
+      hm("SDI-PAU", { dealstage: stage("ongoing") }, "SDI-C6", { note: "back on Ongoing: the BCBA stays isActive false (never re-activated by a stage); the BT/RBT stays true (never deactivated, Zeke 12/18)" }),
       hm("SDI-PAU-BCBA", { medicaid_id__ny: tag("E7S") }, "SDI-B6", { waitSeconds: 300, note: "a mapped edit lands; isActive still false" }),
-      hm("SDI-PAU-BT", { home_apt: tag("E7S") }, "SDI-T2R", { note: "a mapped edit lands; isActive still false" }),
+      hm("SDI-PAU-BT", { home_apt: tag("E7S") }, "SDI-T2R", { note: "a mapped edit lands; isActive still true (never deactivated, Zeke 12/18)" }),
       manual("Read `e2e-check.sh E7-SDI-6` (SDI-C6, SDI-B6, SDI-T2R).")
     ] },
     "E7-RELABEL": { step: "E7.3", edits: [{ set: "NYW", record: "deal", row: "X01-2, BR17, STF-025, STF-052",
@@ -2377,7 +2383,7 @@ function buildPushes() {
       ed("COW", "bt2", { test_record: "true", home_apt: tag("E11") }, "U-29", { ...chainPre("E11-ERR-A"), crUnchanged: true, expectsMissing: { fields: ["test_record"], outcome: "skipped test_record" } }),
       ed("COW", "bcba", { test_record: "true" }, "U-29", { crUnchanged: true, expectsMissing: { fields: ["test_record"], outcome: "skipped test_record" } }),
       ed("COW", "deal", { test_record: "true", important_information: tag("E11") }, "U-29b", { crUnchanged: true, expectsMissing: { fields: ["test_record"], outcome: "skipped test_record" } }),
-      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btTerminated"), home_apt: tag("E11") }, "U-35, INS-T1", { note: "isActive false (CentralReach GET); REBIND ruling 2: on U2-3b-T" }),
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btTerminated"), home_apt: tag("E11") }, "U-35, INS-T1", { note: "update sent; isActive stays true (CentralReach GET; the signal never sets a BT/RBT Inactive, Zeke 12/18); REBIND ruling 2: on U2-3b-T" }),
       manual("Read the skip runs (C8 on the NJ-W Case, B9 on the NJ-W BCBA: status success, last_sync_error names the property, CentralReach keeps its value); then the next part writes one good edit on each of them while the bad value is still there."),
       caseTag("NJW", "E11p", "C8 paired good edit"),
       ed("NJW", "bcba", { medicaid_id__nj: tag("E11p") }, "B9 paired good edit"),
@@ -2394,11 +2400,11 @@ function buildPushes() {
       ed("COW", "bcba", { test_record: "" }, "restore U-29", { expectsMissing: { fields: ["test_record"], outcome: "the restore clears it" } }),
       ed("COW", "deal", { test_record: "" }, "restore U-29b", { expectsMissing: { fields: ["test_record"], outcome: "the restore clears it" } }),
       // PHASE B (BT/RBT review): X01-1 (a) an edit while Terminated, then INS-T2 Hired (flow 1925710999 clears `inactive`), then X01-1 (b).
-      hm("U2-3b-T", { home_apt: tag("E11ta") }, "X01-1 (a)", { note: "an edit in Terminated: update sent, isActive false" }),
-      manual("Read `e2e-check.sh E11-RESTORE-A` (X01-1 (a): isActive false). Then part 3."),
-      // B6 (Zeke 12/17): INS-T2 expects isActive true (re-activated); its own check E11-INST2 prints NOT PROVEN (B6_PENDING_REASON) on false.
-      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btHired"), home_apt: tag("E11t2") }, "INS-T2", { note: "flow 1925710999 clears `inactive`; B6: isActive true (re-activated)" }),
-      manual("Read `e2e-check.sh E11-INST2` (INS-T2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change). Then part 4."),
+      // Zeke 12/18 ("For now never deactivate the bt's/rbt's"): U2-3b-T is never set Inactive, so it reads isActive true throughout.
+      hm("U2-3b-T", { home_apt: tag("E11ta") }, "X01-1 (a)", { note: "an edit in Terminated: update sent, isActive true (never deactivated, Zeke 12/18)" }),
+      manual("Read `e2e-check.sh E11-RESTORE-A` (X01-1 (a): isActive true). Then part 3."),
+      hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btHired"), home_apt: tag("E11t2") }, "INS-T2", { note: "flow 1925710999 clears `inactive`; isActive true (never deactivated, Zeke 12/18)" }),
+      manual("Read `e2e-check.sh E11-INST2` (INS-T2: isActive true, never deactivated). Then part 4."),
       hm("U2-3b-T", { [STAGE_PROPERTY.bt]: stage("btResigned"), home_apt: tag("E11r") }, "X01-1 (b), X07b-2")
     ] },
     // Ruling a (R4-9): U-28 after E11-RESTORE-A (test_record blank again), so its run is not skipped. Order: the
@@ -2415,17 +2421,17 @@ function buildPushes() {
       hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: stage("bcbaResigned"), medicaid_id__co: tag("E11r") }, "X01-1, X07b-2", { waitSeconds: 300 }),
       // PHASE B (BCBA review E11.1b): INS-B2 after U-28 / X01-1; INS-X1 / INS-X2 on PH-CO-B.
       manual("Read `e2e-check.sh E11-TERM` (X01-1); then part 5."),
-      // B6 (Zeke 12/17): INS-B2 and INS-X2 expect isActive true (re-activated); their checks E11-INSB2 / E11-INSX2 print
-      // NOT PROVEN (B6_PENDING_REASON) on false.
+      // Zeke 12/18 (re-hire re-activation: "For bcba's leave until Sara confirms"): INS-B2 and INS-X2 expect isActive false
+      // (no re-activation); each is read by its own check, E11-INSB2 / E11-INSX2.
       hm("PH-NY-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11h") }, "INS-B2", { waitSeconds: 300,
-        note: "the flow clears `inactive`; B6: isActive true (re-activated)" }),
-      manual("Read `e2e-check.sh E11-INSB2` (INS-B2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change); then part 6."),
+        note: "the flow clears `inactive`; the integration never re-activates: isActive false (re-hire pending Sara, Zeke 12/18)" }),
+      manual("Read `e2e-check.sh E11-INSB2` (INS-B2: isActive false, stays Inactive; re-hire pending Sara); then part 6."),
       hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaDisqualified"), medicaid_id__co: tag("E11x1") }, "INS-X1 (1)", { note: "ONE PUT with the edit and isActive false" }),
       manual("Read `e2e-check.sh E11-PH` (INS-X1 (1): one PUT, isActive false); then part 7."),
       hm("PH-CO-B", { ucaba_email_address: PH_CO_VALID_UCA }, "INS-X1 (2)", { note: "ONE PUT: primaryEmail = the UCA, isActive false" }),
       manual("Read `e2e-check.sh E11-PH` (INS-X1 (2)); then part 8."),
-      hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11x2") }, "INS-X2", { note: "B6: isActive true (re-activated; the valid UCA is set)" }),
-      manual("Read `e2e-check.sh E11-INSX2` (INS-X2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change).")
+      hm("PH-CO-B", { [STAGE_PROPERTY.bcba]: stage("bcbaHired"), medicaid_id__co: tag("E11x2") }, "INS-X2", { note: "isActive false: never re-activated, although the valid UCA is set (re-hire pending Sara, Zeke 12/18)" }),
+      manual("Read `e2e-check.sh E11-INSX2` (INS-X2: isActive false, stays Inactive; re-hire pending Sara).")
     ] },
     "E11-ERR-B": { step: "E11.2", edits: [
       // RR-1 (ruling 11): U-25 is ONLY the "blank `workday_id` never clears 148668" leg: no checklist tick (no set-up needs one).
@@ -2619,15 +2625,18 @@ function buildPushes() {
       // INS-X1 / INS-X2 isActive rows are NOT PROVEN (set-up changed), not FAIL; the legs still run.
       ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btDisqualified") }, "INS-X1 (BT/RBT, set-up)", { activePreRead: E13_SIG_PRE }),
       manual("Read `--e2e-status E13-SIG-INA` (the NJ-W BT/RBT 1 `inactive` = Inactive, flow 1925715567 in its history; else STOP); then part 2."),
-      ed("NJW", "bt1", { final_confirmed_start_date_1: START_DATE_VALUE }, "INS-X1 (BT/RBT)", { note: "a start date in a Make Inactive stage: isActive false" }),
-      manual("Read `e2e-check.sh E13-SIG` (INS-X1: isActive false); then push E13-INSX2.")
+      // Zeke 12/18 ("For now never deactivate the bt's/rbt's"; placeholder rule "Keep as is"): the signal does not hold a
+      // BT/RBT Inactive, so the start date activates the placeholder: one PUT isActive true (ACTIVE_TIMELINE NJW bt1).
+      // PENDING ZEKE (this exact edge: a placeholder with the signal on when its start date is filled): assumed activate,
+      // src/lib/placeholderActivation.mjs BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION. If flipped, INS-X1 / INS-X2 expect false.
+      ed("NJW", "bt1", { final_confirmed_start_date_1: START_DATE_VALUE }, "INS-X1 (BT/RBT)", { note: "a start date with the signal on: one PUT isActive true (placeholder rule; the signal never holds a BT/RBT Inactive, Zeke 12/18)" }),
+      manual("Read `e2e-check.sh E13-SIG` (INS-X1: isActive true); then push E13-INSX2.")
     ] },
-    // B6 (Zeke 12/17): INS-X2 (BT/RBT), the E13.3 part 3 leg, is its own push so its read (check E13-INSX2, ACTIVE_TIMELINE
-    // NJW bt1 true from here) can expect isActive true (re-activated: the signal cleared, a start date set) while the INS-X1
-    // read of E13-SIG keeps false. A false read prints NOT PROVEN (B6_PENDING_REASON), not FAIL.
+    // INS-X2 (BT/RBT), the E13.3 part 3 leg, its own push and check (E13-INSX2): back to Hiring In Process with an edit; the
+    // employee activated at INS-X1 stays Active (Zeke 12/18: never deactivated by the signal).
     "E13-INSX2": { step: "E13.3 (INS-X2)", edits: [
-      ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess"), home_apt: tag("E13s") }, "INS-X2 (BT/RBT)", { note: "B6: isActive true (re-activated)" }),
-      manual("Read `e2e-check.sh E13-INSX2` (INS-X2: isActive true, re-activated; false = NOT PROVEN pending the B6 code change).")
+      ed("NJW", "bt1", { [STAGE_PROPERTY.bt]: stage("btHiringInProcess"), home_apt: tag("E13s") }, "INS-X2 (BT/RBT)", { note: "update sent; isActive stays true (Zeke 12/18)" }),
+      manual("Read `e2e-check.sh E13-INSX2` (INS-X2: isActive true).")
     ] },
     // FIX PASS M1 (12/14 matrix / run sheet R7-C20, R7-C22, R7-C23, R7-T3, R7-B12, R7-B20): E15-P2 (E15.1) and the LV-15 record removed (R7-C20, R7-C22; LV-15 REMOVED; no tick hand step).
     // Record first (Zeke 2026-11-25): every leg that changed an employee value on the script's employee Contact and
@@ -2966,10 +2975,11 @@ export const CHECKS = Object.freeze({
     hubspot: [{ ...H.status("error"), only: [...E3_HM_ERROR] }, { ...H.status("blank"), only: [...E3_HM_EXCLUDED] },
       { ...H.status("success"), only: ["LV-32a"] }], kql: { since: "2h" }, notRun: requiredNotRun("E3-HM") },
   "E3-CR400": { step: "E3-CR400", records: ["CR-400-B", "CR-400-T", "CR-400-B2", "CR-400-T2"].map((k) => HM(k)), hubspot: [H.status("error")], kql: { since: "2h" } },
-  // Zeke 12/16 (R-HIRE on CR-400-B): part 1 Disqualified (Inactive), part 2 Send to Onboarding (re-hired: Active again).
+  // Zeke 12/16 (R-HIRE on CR-400-B): part 1 Disqualified (Inactive), part 2 Send to Onboarding (re-hired). Zeke 12/18: no
+  // re-activation ("For bcba's leave until Sara confirms"): part 2 expects isActive false.
   "E3-RHIRE-1": { step: "E3-RHIRE", records: [hmActive("CR-400-B", false)],
     hubspot: [H.inactive("Inactive"), H.status("success"), H.crIdOnce("R-HIRE (1)"), H.historyRecord(["inactive"], "1925691739", "R-HIRE (1)")], kql: { since: "1h" } },
-  "E3-RHIRE-2": { step: "E3-RHIRE", records: [hmActive("CR-400-B", true)],
+  "E3-RHIRE-2": { step: "E3-RHIRE", records: [hmActive("CR-400-B", false)],
     hubspot: [H.fields({ [STAGE_PROPERTY.bcba]: STAGES.bcbaHiringInProcess }, "R-HIRE (2)"), H.inactive(""), H.status("success"), H.crIdOnce("R-HIRE (2)"),
       H.historyRecord(["inactive"], "1925730618", "R-HIRE (2)")], kql: { since: "1h" } },
   // Coverage fix 12/11 (must-fix 6 b): the create with an unreadable optional value (one CentralReach employee).
@@ -3022,26 +3032,29 @@ export const CHECKS = Object.freeze({
   // Zeke 12/16 (NOT_REAL_PATH): INS-C1 is not a real path: both reads print it NOT RUN and read nothing.
   "E3-SIGCB-PRE": { step: "E3-ENTER-HM", records: [], hubspot: [], kql: null, notRun: notRealPathNotRun("E3-SIGCB-PRE") },
   "E3-SIGCB": { step: "E3-ENTER-HM", records: [], hubspot: [], kql: null, notRun: notRealPathNotRun("E3-SIGCB") },
-  "E7-SDI-INS": { step: "E7-SDI", records: [hmActive("INS-C2-T", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  // Zeke 12/18: INS-C2-T (date 1, the signal on at create) is created Active and never set Inactive.
+  "E7-SDI-INS": { step: "E7-SDI", records: [hmActive("INS-C2-T", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
   // REBIND SHOULD-FIX 7: INS-C2 set-up, scripted: INS-C2-T `inactive` = Inactive after the Terminated move, and flow 1925715567 in its history.
   "E7-SDI-INSPRE": { step: "E7-SDI", records: [HM("INS-C2-T", "exists")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-C2")], kql: null },
   "E7-SDI-5a": { step: "E7-SDI", records: [hmActive("SDI-2C-BCBA", true), hmActive("SDI-2C-BT", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E7-SDI-2": { step: "E7-SDI", records: [...SDI_SETS.flatMap((x) => x.cases.map((c) => HM(c, "exists"))),
-    ...SDI_SETS.flatMap((x) => [hmActive(`${x.set}-BCBA`, false), hmActive(`${x.set}-BT`, false)])],
+    // Zeke 12/18: each BCBA isActive false; each BT/RBT stays true (the signal never sets a BT/RBT Inactive).
+    ...SDI_SETS.flatMap((x) => [hmActive(`${x.set}-BCBA`, false), hmActive(`${x.set}-BT`, true)])],
     // REBIND SHOULD-FIX 7: SDI-C0 link 3, each linked employee's HubSpot `inactive` = Inactive, judged; who wrote it is RECORDED
     // from the property history (the matrix: which workflow writes link 3 is NOT PROVEN, recorded).
     hubspot: [H.status("success"), H.inactive("Inactive", SDI_EMPLOYEES), H.historyRecord(["inactive"], "(recorded from the history)", "SDI-C0 link 3", SDI_EMPLOYEES)], kql: { since: "1h" } },
-  "E7-SDI-6": { step: "E7-SDI", records: [HM("SDI-PAU", "exists"), hmActive("SDI-PAU-BCBA", false), hmActive("SDI-PAU-BT", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  "E7-SDI-6": { step: "E7-SDI", records: [HM("SDI-PAU", "exists"), hmActive("SDI-PAU-BCBA", false), hmActive("SDI-PAU-BT", true)], hubspot: [H.status("success")], kql: { since: "1h" } }, // Zeke 12/18: BT/RBT true
   "E11-R89": { step: "E11-R89", records: [hmActive("U2-3b-T", true)], hubspot: [H.status("success"), H.inactive("")], kql: { since: "1h" } }, // REBIND ruling 2; SHOULD-FIX 7: `inactive` blank judged
   "E11-PH": { step: "E11-TERM", records: [hmActive("PH-CO-B", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
-  // B6 (Zeke 12/17): the re-hire reads, isActive true (re-activated); false = NOT PROVEN (B6_PENDING_CHECKS), never FAIL.
-  // The other assertions are those of the check the read used before (E11-TERM, E11-PH, E11-RESTORE-A, E13-SIG): status success.
-  "E11-INSB2": { step: "E11-TERM", records: [hmActive("PH-NY-B", true)], hubspot: [{ ...H.status("success"), only: ["PH-NY-B"] }], kql: { since: "1h" } },
-  "E11-INSX2": { step: "E11-TERM", records: [hmActive("PH-CO-B", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
+  // The re-hire reads, each its own check (the other assertions are those of the check the read used before: status
+  // success). Zeke 12/18: BCBA INS-B2 / INS-X2 stay Inactive (no re-activation; re-hire pending Sara); the BT/RBT INS-T2
+  // reads true because a BT/RBT is never set Inactive for the signal.
+  "E11-INSB2": { step: "E11-TERM", records: [hmActive("PH-NY-B", false)], hubspot: [{ ...H.status("success"), only: ["PH-NY-B"] }], kql: { since: "1h" } },
+  "E11-INSX2": { step: "E11-TERM", records: [hmActive("PH-CO-B", false)], hubspot: [H.status("success")], kql: { since: "1h" } },
   "E11-INST2": { step: "E11-RESTORE-A", records: [hmActive("U2-3b-T", true)], hubspot: [H.status("success")], kql: { since: "1h" } },
   // 12/15 (Zeke Q12-3; matrix INS-X1, INS-X2; run sheet R7-T6): on the NJ-W BT/RBT 1 (NJW-T), not on NJ-B.
   "E13-SIG": { step: "E13-SIG", records: [R("NJW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } },
-  "E13-INSX2": { step: "E13-INSX2", records: [R("NJW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } }, // B6 (Zeke 12/17)
+  "E13-INSX2": { step: "E13-INSX2", records: [R("NJW", "bt1")], hubspot: [H.status("success")], kql: { since: "1h" } }, // isActive true (ACTIVE_TIMELINE)
   // REBIND SHOULD-FIX 7: E13-SIG part 2, scripted: the NJ-W BT/RBT 1 `inactive` = Inactive after the Disqualified move (flow 1925715567).
   "E13-SIG-INA": { step: "E13-SIG", records: [R("NJW", "bt1")], hubspot: [H.inactive("Inactive"), H.historyRecord(["inactive"], "1925715567", "INS-X1 (BT/RBT)")], kql: null },
   // 12/15 (applier log OPEN 2): the E13.3 pre-read, CentralReach GET isActive of NJW-T (read only, counted); not false = the
@@ -3082,8 +3095,9 @@ export const CHECKS = Object.freeze({
   "E9-SWEEP": { step: "E8-FZ2", records: [R("NYW", "deal"), R("NJW", "deal"), R("COW", "bt2"), R("COW", "bt1"), R("NJW", "bt1"), R("NYW", "bcba")], hubspot: [H.status("success", "error")], kql: { since: "30h" }, notRun: requiredNotRun("E9-SWEEP") },
   "E9-0500": { step: "E8-FZ2", records: recordsOf(W_SETS, ["deal"]), hubspot: [H.workflowSource("staffing_status", "dailyCounter")], kql: { since: "6h" } },
   "E10-NJ20": { step: "E10-NJ20", records: [R("NJB", "deal")], hubspot: [H.status("success")], kql: { since: "1h" } },
-  "E11-ERR-A": { step: "E11-ERR-A", records: [R("NYW", "bcba"), R("NYW", "bt1"), R("NYW", "deal"), R("NJW", "deal"), R("NJW", "bcba"), R("NJW", "bt1"), R("COW", "bt2"), R("COW", "bcba"), R("COW", "deal"), hmActive("U2-3b-T", false)], hubspot: [H.status("skipped", "success"), H.skipNote("NJW", "deal"), H.skipNote("NJW", "bcba"), H.skipNote("NJW", "bt1")], kql: { since: "2h" }, notRun: requiredNotRun("E11-ERR-A") },
-  "E11-RESTORE-A": { step: "E11-RESTORE-A", records: [...recordsOf(["NYW", "NJW", "COW"]), hmActive("U2-3b-T", false)], hubspot: [H.status("success")], kql: { since: "2h" } },
+  "E11-ERR-A": { step: "E11-ERR-A", records: [R("NYW", "bcba"), R("NYW", "bt1"), R("NYW", "deal"), R("NJW", "deal"), R("NJW", "bcba"), R("NJW", "bt1"), R("COW", "bt2"), R("COW", "bcba"), R("COW", "deal"), hmActive("U2-3b-T", true)], hubspot: [H.status("skipped", "success"), H.skipNote("NJW", "deal"), H.skipNote("NJW", "bcba"), H.skipNote("NJW", "bt1")], kql: { since: "2h" }, notRun: requiredNotRun("E11-ERR-A") },
+  // Zeke 12/18: U2-3b-T (U-35 / INS-T1, X01-1 (a)) is never set Inactive for the signal: isActive true.
+  "E11-RESTORE-A": { step: "E11-RESTORE-A", records: [...recordsOf(["NYW", "NJW", "COW"]), hmActive("U2-3b-T", true)], hubspot: [H.status("success")], kql: { since: "2h" } },
   "E11-TERM": { step: "E11-TERM", records: [hmActive("PH-NY-B", false)], hubspot: [{ ...H.status("success"), only: ["PH-NY-B"] }], kql: { since: "1h" } }, // REBIND ruling 3
   // Q8 skip rows (BCBA-110, BT-084, CASE-045, BCBA-098, CASE-050, CASE-112): success plus the skip sentence on each record.
   // G0-18 false (12/16): a dropped leg's record and skip note leave the check; its row is printed NOT RUN (notRun).
@@ -3688,8 +3702,9 @@ export const ACTIVE_TIMELINE = Object.freeze({
   // REBIND (rulings 1 to 3): COW-T and NJW-T2 stay Inactive placeholders all run; U-28 runs on PH-NY-B (the CO-W BCBA keeps its chain).
   COW: { bcba: [["create", true], ["E4-LB13", "chain"]],
     bt1: [["create", false]], bt2: [["create", true], ["E4-LB13", "chain"]] },
-  // B6 (Zeke 12/17): NJW-T re-activated at INS-X2 (push E13-INSX2; read false = NOT PROVEN pending the code change).
-  NJW: { bcba: [["create", true], ["E4-U1W", "chain"]], bt1: [["create", false], ["E13-INSX2", true]], bt2: [["create", false]] },
+  // Zeke 12/18: NJW-T, an Inactive placeholder, is activated by the INS-X1 start date (push E13-SIG part 2) although the
+  // signal is on (the signal never holds a BT/RBT Inactive), and stays Active at INS-X2 (E13-INSX2).
+  NJW: { bcba: [["create", true], ["E4-U1W", "chain"]], bt1: [["create", false], ["E13-SIG", true]], bt2: [["create", false]] },
   NJB: { bcba: [["create", true]], bt1: [["create", false]], bt2: [["create", false]] }
 });
 const W_CHAIN_SKIP = "W-CHAIN-B (BCBA review): a W-set Case was written Cold before this step; the linked BCBA's isActive is recorded, not judged";
@@ -3701,24 +3716,19 @@ export function activeAt(setId, record, target) {
   return value;
 }
 export const isActiveRow = (want, src = []) => ({ type: "core", field: "isActive", want: String(want), kind: "ci", src });
-// B6 (Zeke 12/17: "Re-hire re-activates: change the code and the BK-04 / TK-07 / INS-B2 / INS-X2 / INS-T2 expectations
-// (R-HIRE expects true; a code change and deploy, after this run)"). After the Inactive signal clears (back to Hired or
-// Hiring In Process after Disqualified, Resigned or Terminated) CentralReach isActive is expected true (re-activated). The
-// deployed code still follows the 12/11 rule (src/lib/placeholderActivation.mjs:26: never re-activates), so these reads,
-// each in its own check, print NOT PROVEN with B6_PENDING_REASON when they read false (activeDowngrade) and PASS on true.
-// The code change is a cutover item (ONE-DAY-RUN-PLAN section 11). R-HIRE part 2 (E3-RHIRE-2) is not here (B7, Zeke).
-export const B6_PENDING_REASON = "NOT PROVEN pending B6 code change (re-activate on re-hire); deployed code keeps isActive false";
-export const B6_PENDING_CHECKS = Object.freeze({ "E11-INSB2": "INS-B2", "E11-INSX2": "INS-X2", "E11-INST2": "INS-T2", "E13-INSX2": "INS-X2 (BT/RBT)" });
+// Zeke 12/18 replaces B6 (12/17, re-hire re-activates; never built): "For now never deactivate the bt's/rbt's"; BCBA
+// re-hire "leave until Sara confirms". So no re-hire read is pending a code change: the BCBA reads (INS-B2, INS-X2,
+// R-HIRE part 2) expect isActive false, the BT/RBT reads (INS-T2, INS-X2 (BT/RBT)) true, and each is judged PASS / FAIL.
 // FIX PASS M5: Active-expecting legs. The pre-read file (sandbox-rounds) and why an isActive row is NOT PROVEN instead of
 // judged (pure). entry: the saved pre-read of this record; hubspotInactive: the HubSpot `inactive` --e2e-status saved.
 // always: this check is one of the leg's own checks (a pass there proves nothing either).
 export const PREREAD_FILE = "e2e-preread.json";
 export const isInactiveValue = (v) => /^inactive$/i.test(String(v ?? "").trim());
-export function activeDowngrade({ entry, hubspotInactive, checkId }) {
+// object: the record's object ("bcba", "bt", "deal"). Zeke 12/18: the signal never sets a BT/RBT Inactive, so HubSpot
+// `inactive` = Inactive is no set-up change for a BT/RBT's isActive (it is judged); for a BCBA it still is.
+export function activeDowngrade({ entry, hubspotInactive, checkId, object = null }) {
   if (entry) return { always: (entry.legChecks ?? []).includes(checkId), reason: `NOT PROVEN (set-up changed): the ${entry.source} pre-read before ${entry.row} showed ${entry.found ?? "Inactive"}` };
-  if (isInactiveValue(hubspotInactive)) return { always: false, reason: "NOT PROVEN (set-up changed): HubSpot `inactive` = Inactive (--e2e-status)" };
-  // B6 (Zeke 12/17): a re-hire isActive-true read. true = PASS; false = NOT PROVEN (the deployed code keeps it false), never FAIL.
-  if (Object.hasOwn(B6_PENDING_CHECKS, checkId ?? "")) return { always: false, reason: B6_PENDING_REASON };
+  if (object !== "bt" && isInactiveValue(hubspotInactive)) return { always: false, reason: "NOT PROVEN (set-up changed): HubSpot `inactive` = Inactive (--e2e-status)" };
   return null;
 }
 // The verdict of one isActive row under a downgrade (pure): "PASS" / "FAIL" when judged, "NOT PROVEN" otherwise.

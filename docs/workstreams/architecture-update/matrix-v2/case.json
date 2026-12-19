@@ -2424,9 +2424,9 @@
       "SDI-C5",
       "SDI-C6"
      ],
-     "requirement": "Inactive chain: when every Case linked to a BCBA or BT/RBT sits in Paused, Disqualified, Discharged or Closed Lost, the employee goes Inactive in CentralReach; it is never set Active again by a Case moving back",
+     "requirement": "Inactive chain: when every Case linked to a BCBA or BT/RBT sits in Paused, Disqualified, Discharged or Closed Lost, the employee's inactive = Inactive in HubSpot; the BCBA goes Inactive in CentralReach and is never set Active again by a Case moving back; Zeke 12/18: a BT/RBT stays Active in CentralReach",
      "howTested": "E7.S on brand-new sets SDI-PAU, SDI-DISQ, SDI-DIS, SDI-CL and SDI-2C (two Cases): API dealstage moves SDI-C1 to SDI-C5; chain reads about 10 minutes after each move and again 10 minutes later (SDI-C0); SDI-C6 moves the SDI-PAU Case back to Ongoing",
-     "expected": "Case Cold by flow 1925703301 -> employee inactive = Inactive -> CentralReach isActive false; SDI-2C: only once both Cases are in one of the four stages; SDI-C6: employees stay isActive false; any missing link NOT PROVEN",
+     "expected": "Case Cold by flow 1925703301 -> employee inactive = Inactive -> CentralReach isActive false on the BCBA, true on the BT/RBT (Zeke 12/18: never deactivate a BT/RBT); SDI-2C: the BCBA only once both Cases are in one of the four stages; SDI-C6: the BCBA stays isActive false, the BT/RBT true; any missing link NOT PROVEN",
      "round": "2",
      "source": "Changelog D-2026-12-11-11; BCBA tab Trigger row and BT/RBT tab Trigger / status row (12/11); run sheet R7-C16",
      "unitOnly": false
@@ -3009,6 +3009,12 @@
     "what": "UNIT-ONLY for the sandbox confirmed, with the cutover check: 'after go-live, a read-only production App Insights query shows an unlinked create attempt logs a refusal and makes no CentralReach POST' (ONE-DAY-RUN-PLAN section 11, cutover and after-run checks).",
     "source": "Zeke 12/17",
     "by": "Zeke 12/17"
+   },
+   {
+    "rowId": "CK-11",
+    "what": "Requirement and expected: the chain's last link is CentralReach isActive false on the BCBA only; the BT/RBT stays true (SDI-T1 to SDI-T5, SDI-T2R).",
+    "source": "Zeke 12/18: 'For now never deactivate the bt's/rbt's'; re-hire: 'We won't need this for bt's/rbt's they'll never be set inactive.' scripts/sandbox/e2e-plan.mjs CHECKS E7-SDI-2, E7-SDI-6",
+    "by": "Zeke 12/18"
    }
   ],
   "confirmedRows": 61

@@ -72,8 +72,8 @@ import {
   INACTIVE_SIGNAL_CODES,
   NO_PLACEHOLDER,
   PLACEHOLDER_STATUS,
-  hasInactiveSignal,
   holdsPendingCreate,
+  inactiveSignalApplies,
   inactiveSignalDue,
   inactiveSignalFieldsAfter,
   placeholderCreateFields,
@@ -894,8 +894,15 @@ export async function runEmployeeSyncWorkflow(
     let createdThisRun = false;
     // Danny item 4: the placeholder status this run's create saved (null: none, or no create).
     let placeholderAtCreate = null;
-    // Zeke 12/11: the Inactive signal was on when this run's create was sent.
+    // Zeke 12/11: the Inactive signal applied when this run's create was sent.
     let signalAtCreate = false;
+    // Zeke 12/18: what decides whether the Inactive signal applies to this record (its type, its
+    // `inactive` value and the BCBA_INACTIVE_SIGNAL_DEACTIVATE setting; src/lib/config.mjs).
+    const signalRule = {
+      employeeType: normalizedEmployeeType,
+      properties: hubspotProps,
+      bcbaInactiveSignalDeactivate: config.features?.bcbaInactiveSignalDeactivate
+    };
     // True when this run linked the record to its own earlier create (rule 5.3).
     let linkedToOwnCreate = false;
     // Danny item 4 (review B2-S3, B2-S4, N1): true only when the CentralReach employee holds the ID
@@ -1207,7 +1214,8 @@ export async function runEmployeeSyncWorkflow(
           // Danny item 4 (QX a): no start date at create, so the employee is set Inactive after it.
           placeholderAtCreate = placeholderStatusAtCreate(normalizedEmployeeType, hubspotProps);
           // Zeke 12/11: the Inactive signal already on at create sets it Inactive after it too.
-          signalAtCreate = hasInactiveSignal(hubspotProps);
+          // Zeke 12/18: BCBA only, and only while BCBA_INACTIVE_SIGNAL_DEACTIVATE is on.
+          signalAtCreate = inactiveSignalApplies(signalRule);
           if (createAllowed) {
             // Rows 2.3, 2.4 and 3.15: the ID about to be used is saved with the time, and the
             // record is marked in progress, before the create is sent. If this save fails, no
@@ -1333,15 +1341,17 @@ export async function runEmployeeSyncWorkflow(
         : placeholderIsActive({
             status: placeholderStatusFor(prior, existingContactId, { ownCreate }),
             employeeType: normalizedEmployeeType,
-            properties: hubspotProps
+            properties: hubspotProps,
+            bcbaInactiveSignalDeactivate: signalRule.bcbaInactiveSignalDeactivate
           });
     let placeholderActive = placeholderActiveFor(crHoldsPendingCreate);
     // Zeke 12/11: a linked employee whose HubSpot record carries the Inactive signal is set
     // Inactive once (any linked employee, not only one the integration created). It goes in this
     // run's PUT instead of a placeholder isActive. A create run has already sent its own.
+    // Zeke 12/18: BCBA only (BT/RBT never), and only while BCBA_INACTIVE_SIGNAL_DEACTIVATE is on.
     const signalDeactivate =
       !createdThisRun &&
-      inactiveSignalDue({ properties: hubspotProps, linkData: prior, contactId: existingContactId });
+      inactiveSignalDue({ ...signalRule, linkData: prior, contactId: existingContactId });
 
     // Rows 2.2 and 3.7: the saved hashes count only for the CR id they were synced to and for
     // the current mapping version. Otherwise every field is treated as changed.

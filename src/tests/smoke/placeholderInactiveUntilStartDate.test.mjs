@@ -159,7 +159,10 @@ test("[BR12][Danny-4] the decision: Inactive at create without a date; Active on
   assert.equal(placeholderStatusFor(beforeId, "9001"), null);
   assert.equal(placeholderStatusFor(beforeId, "9001", { ownCreate: true }), DEACTIVATE_PENDING);
   // QAC is not decided: the seam allows every activation today.
-  assert.equal(activationAllowed({ entered_in_centralreach: "No- Made Inactive" }), true);
+  assert.equal(
+    activationAllowed({ employeeType: "bt_rbt", properties: { entered_in_centralreach: "No- Made Inactive" } }),
+    true
+  );
 });
 
 // --- The worker, end to end against the fakes ---
