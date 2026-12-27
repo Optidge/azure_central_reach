@@ -61,7 +61,7 @@ const TYPES = [
       stage3Bcba({
         employee_id: "",
         email: "pat@example.com",
-        ucaba_email_address: "pat@example.com",
+        ucaba_email_address: "pat@unitedcareaba.com",
         ...properties
       }),
     linked: (cr, properties) => linkedBcba(cr, properties)

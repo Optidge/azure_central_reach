@@ -213,9 +213,9 @@ const EMPLOYEE_SIDES = [
     run: runBcba,
     record: (properties) => stage3Bcba(properties),
     createRecord: (properties) =>
-      stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", ...properties }),
+      stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@unitedcareaba.com", ...properties }),
     props: { phone: "employee_phone", state: "state_home", gender: "gender_new", email: "ucaba_email_address", dob: "date_of_birth" },
-    good: { employee_phone: "2125550104", state_home: "CO", gender_new: "Male", ucaba_email_address: "pat@uca.example" }
+    good: { employee_phone: "2125550104", state_home: "CO", gender_new: "Male", ucaba_email_address: "pat@unitedcareaba.com" }
   }
 ];
 
@@ -273,17 +273,20 @@ for (const side of EMPLOYEE_SIDES) {
     }
   });
 
-  test(`[Q8][${side.id}][1.4][1.10] ${side.label} create: an unreadable primary email or date of birth still fails the create as today: error, no POST, the reason names the property`, async () => {
+  test(`[Q8][${side.id}][1.4][1.10] ${side.label} create: an unreadable primary email or date of birth creates nothing: error naming the property (a BCBA email: skipped, no create signal)`, async () => {
     for (const [property, value, , reason] of [
       [side.props.email, BAD.email, null, `Unreadable value: ${side.props.email}`],
       [side.props.dob, BAD.textDate, null, `Unreadable date: ${side.props.dob}`]
     ]) {
       const { cr } = setup();
-      // Zeke 12/14: a BCBA create with a bad ucaba_email_address is created from a filled `email`
-      // (placeholderInactiveUntilStartDate.test.mjs); with `email` blank it still fails as before.
-      const noFallback = property === "ucaba_email_address" ? { email: "" } : {};
-      const record = side.createRecord({ [property]: value, ...noFallback });
+      const record = side.createRecord({ [property]: value });
       const result = await side.run(record);
+      // 12/22: a bad ucaba_email_address is not the BCBA's create signal, so nothing is created.
+      if (property === "ucaba_email_address") {
+        assert.equal(result.reason, "entry_not_yes");
+        assert.deepEqual(cr.calls, []);
+        continue;
+      }
       assert.equal(result.status, "error", property);
       assert.equal(cr.count(EMPLOYEE_POST), 0, property);
       assert.deepEqual(cr.writes(), [], property);

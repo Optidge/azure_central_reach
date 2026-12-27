@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
-import { answersLikeHubSpot } from "./stage2Fakes.mjs";
+import { BCBA_SIGNAL, BT_SIGNAL, answersLikeHubSpot } from "./stage2Fakes.mjs";
 
 function buildDeps(overrides = {}) {
   const calls = {
@@ -42,7 +42,7 @@ function buildDeps(overrides = {}) {
         hs_lastmodifieddate: "2026-05-06T10:00:00.000Z",
         integration_last_write: "2026-05-06T09:00:00.000Z",
         bcba_name: "Pat Morgan",
-        send_to_onboarding: "true"
+        ...BCBA_SIGNAL
       }
     }),
     buildEmployeePayload: () => ({
@@ -164,7 +164,7 @@ test("hash match does not noop when employee_id is missing", async () => {
         bt_name: "Alex Rivera",
         last_sync_hash: "hash-2",
         employee_id: "",
-        send_to_onboarding: "true"
+        ...BT_SIGNAL
       }
     }),
     createOrUpdateEmployee: async () => {
@@ -187,7 +187,7 @@ test("workflow returns waiting when creation is turned off", async () => {
         hs_object_id: "1",
         hs_lastmodifieddate: "2026-05-06T10:00:00.000Z",
         bt_name: "Alex Rivera",
-        send_to_onboarding: "true"
+        ...BT_SIGNAL
       }
     }),
     createOrUpdateEmployee: async () => ({
@@ -361,14 +361,16 @@ function unlinkedBtRbt(extra = {}) {
   });
 }
 
-// 12/15 Zeke: the create signal is send_to_onboarding = true. The 12/11 create box
-// (centralreach_creates_only) and send_to_credentialing are not read.
-for (const entry of ["", "false", "Yes", "NA"]) {
-  test(`gate skips an unlinked BT/RBT when send_to_onboarding is "${entry}", whatever centralreach_creates_only / send_to_credentialing say`, async () => {
+// 12/22: the create signal is Cleared to be Assigned and a final confirmed start date. The older signals
+// (send_to_onboarding, the centralreach_creates_only box, send_to_credentialing) are not read.
+for (const missing of ["checkpoints__hiring", "final_confirmed_start_date_1"]) {
+  test(`gate skips an unlinked BT/RBT when ${missing} is blank, whatever the older signals say`, async () => {
     let upsertCalled = false;
     const { deps, calls } = buildDeps({
       getBtRbtRecordById: unlinkedBtRbt({
-        send_to_onboarding: entry,
+        ...BT_SIGNAL,
+        [missing]: "",
+        send_to_onboarding: "true",
         centralreach_creates_only: "true",
         send_to_credentialing: "Yes"
       }),
@@ -385,11 +387,11 @@ for (const entry of ["", "false", "Yes", "NA"]) {
   });
 }
 
-test("gate lets an unlinked BT/RBT with send_to_onboarding true reach the create step although centralreach_creates_only is blank and SYNC_CREATE_GATE_PROPERTY names it", async () => {
+test("gate lets an unlinked BT/RBT with its create signal reach the create step although centralreach_creates_only is blank and SYNC_CREATE_GATE_PROPERTY names it", async () => {
   let upsertCalled = false;
   const { deps } = buildDeps({
     getBtRbtRecordById: unlinkedBtRbt({
-      send_to_onboarding: "true",
+      ...BT_SIGNAL,
       centralreach_creates_only: ""
     }),
     createOrUpdateEmployee: async () => {
@@ -412,17 +414,16 @@ test("gate lets an unlinked BT/RBT with send_to_onboarding true reach the create
   assert.equal(upsertCalled, true);
 });
 
-// Zeke 12/18: "Anything marked No-made inactive does not need updates in Central reach." Replaces
-// the 11/14 rule (linked BTs in No- Made Inactive keep sending updates).
-test("gate skips a linked BT/RBT in No- Made Inactive (Zeke 12/18): made_inactive, no CentralReach call", async () => {
+// Zeke 12/18: "Anything marked No-made inactive does not need updates in Central reach." 12/22: the
+// change to Inactive itself is sent, once (employeeStatus.test.mjs); after it nothing is.
+test("gate skips a linked BT/RBT in No- Made Inactive that CentralReach was already set Inactive for: made_inactive, no CentralReach call", async () => {
   let upsertCalled = false;
   const { deps } = buildDeps({
     getBtRbtRecordById: unlinkedBtRbt({
       employee_id: "100",
-      // 12/15: the create signal is blank; it does not stop an update (Requirement 2).
-      entered_in_centralreach: "No- Made Inactive",
-      send_to_onboarding: ""
+      entered_in_centralreach: "No- Made Inactive"
     }),
+    getState: async () => ({ data: { crContactId: "100", statusContactId: "100", statusIsActive: false } }),
     createOrUpdateEmployee: async () => {
       upsertCalled = true;
       return { operation: "update", crContactId: "100" };
@@ -436,7 +437,7 @@ test("gate skips a linked BT/RBT in No- Made Inactive (Zeke 12/18): made_inactiv
 
 test("gate skips test_record = true unless test records are included", async () => {
   const { deps } = buildDeps({
-    getBtRbtRecordById: unlinkedBtRbt({ send_to_onboarding: "true", test_record: "true" })
+    getBtRbtRecordById: unlinkedBtRbt({ ...BT_SIGNAL, test_record: "true" })
   });
   const skipped = await runEmployeeSyncWorkflow({ recordId: "1", employeeType: "bt_rbt" }, deps);
   assert.equal(skipped.status, "skipped");

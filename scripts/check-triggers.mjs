@@ -38,7 +38,7 @@ export function expectedTriggerProperties() {
 export function writtenProperties() {
   const written = {};
   for (const { key, lists, kind, idProperty } of OBJECTS) {
-    const candidates = Object.fromEntries([...lists.system, idProperty].map((name) => [name, true]));
+    const candidates = Object.fromEntries([...lists.system, ...lists.mustTrigger, idProperty].map((name) => [name, true]));
     written[key] = Object.keys(filterWritebackProperties(candidates, { kind, idProperty }));
   }
   written.contact = [];

@@ -575,6 +575,24 @@ test("[C14][4.14] several staff in one role are joined by \", \" in record-ID or
   assert.equal(values[131313], "Amy First, Zed Last, Bo Third");
 });
 
+// Zeke 12/19 (C11): HubSpot allows one IA BCBA per Case (userEnforcedMaxToObjectIds 1), so the two-name IA join is
+// UNIT-ONLY: the sandbox run proves BCBA 2 taking IA over from BCBA 1 (131314 = one name).
+test("[C11][4.14] two IA BCBAs are joined by \", \" in record-ID order (UNIT-ONLY: one IA BCBA per Case in HubSpot)", () => {
+  const values = meta(
+    {},
+    {
+      staffNames: {
+        ...NO_STAFF,
+        initialAssessmentBcba: [
+          { recordId: "52", firstName: "Bea", lastName: "Two" },
+          { recordId: "51", firstName: "Al", lastName: "One" }
+        ]
+      }
+    }
+  );
+  assert.equal(values[131314], "Al One, Bea Two");
+});
+
 test("[C11][4.14] a role nobody holds sends a blank field, with its key present", () => {
   const values = meta(TEXT_STAFF_PROPERTIES, { staffNames: NO_STAFF });
   for (const fieldId of [131314, 144602, 131313, 138092]) {

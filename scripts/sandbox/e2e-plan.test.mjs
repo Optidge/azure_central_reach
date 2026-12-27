@@ -595,7 +595,7 @@ test("[E2E spec 10.2 to 10.4] the U1 value rule, worked values per state", () =>
   assert.ok(!("staffing_status" in ny.deal));
   assert.ok(!("case_status" in ny.deal), "FIX PASS M5: NY-W U1 writes no case_status (U-17 is the NJ-W record; NY-W Cold only at E7.1 d)");
   assert.deepEqual(co.deal.case_status, { $caseStatus: "Warm" });
-  assert.deepEqual(ny.associations, { bt1: [240], bt2: [238, 242], bcba2: [229, 251, 249, 223] });
+  assert.deepEqual(ny.associations, { bt1: [240], bt2: [238, 242], bcba2: [229, 251, 249, 223], bcba: [247] }, "C11 (Zeke 12/19): BCBA 2 takes IA 223 over; BCBA 1 keeps 247");
   // 10.4 NYW additions.
   assert.deepEqual([ny.deal.hubspot_owner_id, ny.bcba.hubspot_owner_id], ["167266469", "167266469"]);
   assert.equal(ny.bcba.date_of_birth, "", "U2-4");
@@ -1516,22 +1516,19 @@ test("[12/15 review] run-rule pauses x same-day trigger rule: an employee trigge
   assert.doesNotThrow(() => sameDayAtWrite("R", { object: "deal", label: "NYW/deal", id: "2" }, { enter_in_central_reach: "Yes" }, { hs_createdate: twoDaysAgo }), "the Case has no same-day rule");
 });
 
-test("[12/04 rule 1][12/11][12/15] the employee create trigger is send_to_onboarding = true, in the sandbox workflows and in src (EMPLOYEE_CREATE_SIGNAL_PROPERTY); the old signals neither create nor stop updates", async () => {
+test("[12/04 rule 1][12/11][12/15] the plan (run of 12/16) still creates on send_to_onboarding = true and Entered = Yes; src no longer reads them (12/22), so the plan needs the new triggers before its next run", async () => {
   // 12/11 (Danny; Zeke "a"): send_to_onboarding replaces send_to_credentialing; stored value "true" (label Yes).
   assert.deepEqual([P.ENTRY.bcba, P.ENTRY.bt, P.EMPLOYEE_ENTRY_YES], ["send_to_onboarding", "send_to_onboarding", "true"]);
   assert.equal(P.REPLACED_EMPLOYEE_ENTRY, "send_to_credentialing");
   assert.equal(P.ENTRY.deal, "enter_in_central_reach", "the Case is unchanged");
   assert.deepEqual([P.entryYesOf("deal"), P.entryYesOf("bcba"), P.entryYesOf("bt")], ["Yes", "true", "true"]);
-  // 12/15 (Zeke messages 6, 7): the code reads the employee trigger itself, send_to_onboarding, through
-  // EMPLOYEE_CREATE_SIGNAL_PROPERTY; centralreach_creates_only is no longer read. The old 12/04 names stay absent.
+  // 12/22: src creates on Intake Complete, the United Care email, and Cleared + a start date. The plan was written for
+  // the older triggers and is not updated yet; the old constants are gone from src.
   const constants = await import("../../src/constants/hubspot.mjs");
   assert.equal("EMPLOYEE_ENTRY_PROPERTY" in constants, false);
   assert.equal("EMPLOYEE_ENTRY_YES_VALUE" in constants, false);
-  // 12/15: the new create-signal constant is named on purpose: the property is the trigger the code reads, not the creates box.
-  assert.equal(constants.EMPLOYEE_CREATE_SIGNAL_PROPERTY, P.ENTRY.bcba);
-  assert.equal(constants.EMPLOYEE_CREATE_SIGNAL_PROPERTY, P.ENTRY.bt);
-  assert.equal("EMPLOYEE_CREATE_SIGNAL_PROPERTY" in constants, true);
-  assert.equal(constants.CASE_ENTRY_PROPERTY, P.ENTRY.deal);
+  assert.equal("EMPLOYEE_CREATE_SIGNAL_PROPERTY" in constants, false);
+  assert.equal("CASE_ENTRY_PROPERTY" in constants, false);
   // QF closed (ledger SH-01 / R01): every employee trigger edit writes both boxes.
   for (const e of P.flatEdits("E3-ENTER-W").filter((x) => x.entry && x.record !== "deal")) assert.deepEqual(e.props, { send_to_onboarding: "true", send_to_credentialing: "Yes" }, `${e.set}.${e.record}`);
   for (const id of P.RUN_ORDER) for (const e of P.flatEdits(id).filter((x) => x.entry && (x.set ? x.record !== "deal" : P.HANDMADE[x.handmade]?.object !== "deal"))) {
@@ -2009,8 +2006,9 @@ test("[12/04 sandbox read] update-trigger gaps: one switch per property; an edit
   const labelled = (path) => P.RUN_ORDER.flatMap((id) => P.flatEdits(id).filter((e) => e.props && !e.entry && (e.set || e.handmade)
     && P.updatePath(e.set ? P.objectOfRecord(e.record) : P.HANDMADE[e.handmade]?.object, e.props, { linked: Boolean(e.set) }) === path).map((e) => e.row));
   assert.equal(labelled("none").length, 15); // 15 (12/16): the Entered clears of X02-1, X04-3a, X04-3b, NJ-5, Q8-4b, X03-1a and X03-1b left with their records (required fields); 22: phase B adds the Entered clears of EM-BAD-B, DOB-U-B and R20-T; 19: 12/11 pruning review removed E6-ENY (the two X02-3 edits); 22: Q8-4b (the malformed-email create leg) added; 23: Q8-OPT-B's gender_new before Entered (coverage fix 12/11); 21: 12/11 pruning removed E6-G3 (G-3, G-8, X02-3 edits) and E6-X042
-  // Zeke 12/16 (R-HIRE): the only non-Entered trigger pair is Send to Onboarding on the linked, Disqualified CR-400-B.
-  assert.deepEqual(labelled("createFlow"), ["R-HIRE (2)"]);
+  // Zeke 12/16 (R-HIRE): the only non-Entered trigger pair was Send to Onboarding on CR-400-B; Zeke 12/19 (B7) superseded it
+  // with a by-hand stage move, so no edit uses the create-flow trigger pair any more.
+  assert.deepEqual(labelled("createFlow"), []);
   for (const row of ["U-20", "U-18", "U-38"]) assert.ok(labelled("poller").includes(row), row);
   assert.match(readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8"), /its webhook comes from the CREATE flow/);
   assert.equal(P.updatePath("bt", { home_apt: "x" }), "poller");
@@ -2333,6 +2331,45 @@ test("[PHASE B] every Active / Inactive verdict is a CentralReach GET of isActiv
   assert.deepEqual(r89.map((e) => e.props[P.STAGE_PROPERTY.bt]?.$stage ?? Object.keys(e.props)[0]), ["btHiringInProcess", "everified_submission_date", "home_apt", "btPaused"]);
   assert.deepEqual(P.flatEdits("E11-RESTORE-A").filter((e) => e.handmade === "U2-3b-T").map((e) => e.row), ["X01-1 (a)", "INS-T2", "X01-1 (b), X07b-2"]);
   assert.ok(!["E4-ACT", "E11-R89", "E11-ERR-A", "E11-RESTORE-A"].some((id) => P.flatEdits(id).some((e) => e.set === "COW" && e.record === "bt1" && !e.manual && /INA-|R89|U-35|INS-T|X01-1/.test(e.row))));
+});
+
+test("[INA-B4] Zeke 12/19: after U1 the set BCBA and BT/RBT compares expect CentralReach's create email, not the '_u1' address", () => {
+  for (const setId of P.W_SETS) {
+    const v = P.createValues(setId);
+    const u1 = P.U1(setId);
+    assert.notEqual(u1.bcba.ucaba_email_address, v.bcba.ucaba_email_address, `${setId}: U1 changes the UCA`);
+    const b4 = rowsOf(setId, "bcba", "E4-U1W").B4[0];
+    assert.deepEqual([b4.want, b4.src], [v.bcba.ucaba_email_address, []], `${setId} B4 after U1`);
+    const t2 = rowsOf(setId, "bt1", "E4-U1W").T2.find((row) => row.field === "primaryEmail");
+    assert.deepEqual([t2.want, t2.src], [v.bt1.email, []], `${setId} T2 after U1`);
+  }
+});
+
+test("[INA-B4] Zeke 12/19: CentralReach keeps the create email on every PH leg; the email-differs legs are judged in App Insights", async () => {
+  const { PRIMARY_EMAIL_DIFFERS_WARNING } = await import("../../src/lib/centralReachClient.mjs");
+  assert.equal(P.PRIMARY_EMAIL_DIFFERS_MESSAGE, PRIMARY_EMAIL_DIFFERS_WARNING.message, "written out here, the same as src/");
+  assert.equal(P.PRIMARY_EMAIL_DIFFERS_CODE, PRIMARY_EMAIL_DIFFERS_WARNING.code);
+  assert.ok(P.PRIMARY_EMAIL_DIFFERS_KQL.includes(`contains "${P.PRIMARY_EMAIL_DIFFERS_CODE}"`));
+  assert.equal(P.HANDMADE["PH-NY-B"].extra.email, P.PH_NY_CREATE_EMAIL);
+  assert.equal(P.HANDMADE["PH-CO-B"].extra.email, P.PH_CO_CREATE_EMAIL);
+  for (const leg of P.PH_LEGS.filter((x) => !x.b3)) {
+    assert.equal(P.CHECKS[`E4-PH-${leg.leg}`].records[0].expect.core.primaryEmail, P.PH_NY_CREATE_EMAIL, `leg ${leg.leg}: the email is unchanged`);
+    assert.deepEqual(P.CHECKS[`E4-PH-${leg.leg}`].hubspot.map((h) => h.values?.[0] ?? h.kind).slice(0, 1), [leg.skip ? "skipNote" : "success"]);
+  }
+  assert.deepEqual(P.PH_LEGS.filter((x) => x.emailDiffers).map((x) => [x.leg, x.row]), [[3, "INA-B4"], [5, "INA-B3"], [10, "INA-X1b (UCA put back)"]]);
+  const inaB4 = P.PH_LEGS.find((x) => x.row === "INA-B4");
+  assert.equal(P.CHECKS["E4-PH-3"].records[0].expect.core.isActive, "false");
+  assert.match(inaB4.note, /status success; CentralReach primaryEmail unchanged/);
+  assert.equal(P.CHECKS["E4-PH-5"].records[0].expect.core.isActive, "true", "the UCA still activates (BK-20)");
+  const ph = P.pushParts("E4-PH");
+  for (const [part, leg] of [[3, 3], [5, 5], [10, 10]]) {
+    const read = ph[part].at(-1).manual;
+    assert.ok(read.includes(`E4-PH-${leg}`) && read.includes(P.PRIMARY_EMAIL_DIFFERS_KQL), `part ${part + 1}: the KQL hint`);
+  }
+  assert.ok(!ph[1].at(-1).manual.includes(P.PRIMARY_EMAIL_DIFFERS_CODE), "leg 1: no email hint");
+  const insX12 = P.flatEdits("E11-TERM").find((e) => e.row === "INS-X1 (2)");
+  assert.match(insX12.note, /primaryEmail unchanged/);
+  assert.equal(P.CHECKS["E11-PH"].records[0].expect.core.primaryEmail, P.PH_CO_CREATE_EMAIL);
 });
 
 test("[PHASE B] BCBA fallback legs on PH-NY-B (E4.9, R7-B8) and PH-CO-B (INS-X1 / INS-X2): each leg read by CHECKS E4-PH-<n>", () => {
@@ -2682,7 +2719,7 @@ test("[PHASE C] scripted BT/RBT rows: MC-T legs 1-4 edit the workflow-made Conta
   assert.deepEqual(C.fedTargetOf({ set: "COW", record: "bt2Contact" }), { set: "COW", record: "bt2" });
   const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
   const push = src.slice(src.indexOf("async function e2ePush"));
-  assert.ok(push.indexOf("await resolveEmployeeContacts(edits)") > 0 && push.indexOf("await resolveEmployeeContacts(edits)") < push.indexOf("const reads = new Map()"), "found before any read or write");
+  assert.ok(push.indexOf("await resolveEmployeeContacts(edits)") > 0 && push.indexOf("await resolveEmployeeContacts(edits)") < push.indexOf("createReadCache(verifyTarget)"), "found before any read or write");
   const resolver = src.slice(src.indexOf("async function resolveEmployeeContacts"), src.indexOf("// ============================ --e2e-push"));
   assert.ok(!/hs\("(POST|PATCH|PUT|DELETE)"/.test(resolver), "the lookup is GET only");
   assert.match(resolver, /verifyTarget\(ownerObject/, "FIX PASS M2: the owner object (BT/RBT or BCBA) from the plan");
@@ -2782,31 +2819,34 @@ test("[Zeke 12/16] INS-C1 is not a real path: E3.3 parts 4 and 5 and both reads 
 test("[Zeke 12/16] R-HIRE on CR-400-B: Disqualified, then Send to Onboarding; Inactive, and (Zeke 12/18) still Inactive with the same employee_id", () => {
   const parts = P.pushParts("E3-RHIRE");
   assert.equal(P.PUSHES["E3-RHIRE"].step, "R-HIRE");
-  assert.equal(parts.length, 2);
+  assert.equal(parts.length, 3, "part 2 (old Send to Onboarding) is a manual-only superseded part");
   assert.ok(P.RUN_ORDER.indexOf("E3-CR400") < P.RUN_ORDER.indexOf("E3-RHIRE"), "after the CR-400 push that linked CR-400-B");
-  const [p1, p2] = parts.map((x) => x.filter((e) => !e.manual));
+  const [p1, p2x, p2] = parts.map((x) => x.filter((e) => !e.manual));
+  assert.deepEqual(p2x, [], "part 2 writes nothing: superseded, not run");
   assert.deepEqual(p1.map((e) => [e.handmade, e.row, e.props]), [["CR-400-B", "R-HIRE (1)", { [P.STAGE_PROPERTY.bcba]: { $stage: "bcbaDisqualified" } }]]);
-  assert.deepEqual(p2.map((e) => [e.handmade, e.row, e.props]), [["CR-400-B", "R-HIRE (2)", { ...P.EMPLOYEE_ENTRY_PROPS }]]);
+  assert.deepEqual(p2.map((e) => [e.handmade, e.row, e.props]), [["CR-400-B", "R-HIRE (3)", { [P.STAGE_PROPERTY.bcba]: { $stage: "bcbaHiringInProcess" } }]]);
   for (const e of [...p1, ...p2]) {
     assert.ok(!e.entry && !e.error && !e.crUnchanged && !e.expectsMissing, `${e.row}: an update on a linked record, judged at settle`);
     assert.ok(P.isStageUpdateEdit(e), `${e.row}: a stage update (5-minute settle)`);
   }
-  assert.ok(parts[0].at(-1).manual.includes("E3-RHIRE-1") && parts[1].at(-1).manual.includes("E3-RHIRE-2"));
+  assert.ok(parts[0].at(-1).manual.includes("E3-RHIRE-1") && /SUPERSEDED, NOT RUN/.test(parts[1].at(-1).manual) && parts[2].at(-1).manual.includes("E3-RHIRE-3"));
   assert.deepEqual(P.validatePush("E3-RHIRE"), []);
   assert.deepEqual(P.pushHolds("E3-RHIRE"), []);
   assert.equal(P.STAGES.bcbaHiringInProcess, "1275697158");
   // No later push writes CR-400-B (it is free for R-HIRE); only E3-CR400 and R-HIRE read it.
   for (const id of P.RUN_ORDER.slice(P.RUN_ORDER.indexOf("E3-RHIRE") + 1)) assert.ok(!P.flatEdits(id).some((e) => e.handmade === "CR-400-B"), id);
-  assert.deepEqual(Object.entries(P.CHECKS).filter(([, c]) => c.records.some((r) => r.handmade === "CR-400-B")).map(([id]) => id), ["E3-CR400", "E3-RHIRE-1", "E3-RHIRE-2"]);
+  assert.deepEqual(Object.entries(P.CHECKS).filter(([, c]) => c.records.some((r) => r.handmade === "CR-400-B")).map(([id]) => id), ["E3-CR400", "E3-RHIRE-1", "E3-RHIRE-3"]);
   const c1 = P.CHECKS["E3-RHIRE-1"];
-  const c2 = P.CHECKS["E3-RHIRE-2"];
+  const c2 = P.CHECKS["E3-RHIRE-3"];
   assert.deepEqual(c1.records, [{ handmade: "CR-400-B", cr: "exists", expect: { core: { isActive: "false" } } }]);
   // Zeke 12/18 (re-hire re-activation: "For bcba's leave until Sara confirms"): part 2 stays Inactive.
   assert.deepEqual(c2.records, [{ handmade: "CR-400-B", cr: "exists", expect: { core: { isActive: "false" } } }]);
-  assert.match(parts[1].at(-1).manual, /CentralReach isActive false \(stays Inactive: no re-activation, re-hire pending Sara, Zeke 12\/18\)/);
+  assert.match(parts[2].at(-1).manual, /Wait 5 minutes/);
+  assert.match(parts[2].at(-1).manual, /no second create/);
+  assert.match(parts[2].at(-1).manual, /CentralReach isActive false \(stays Inactive: no re-activation, re-hire pending Sara, Zeke 12\/18\)/);
   const kinds = (c) => c.hubspot.map((h) => [h.kind, h.want ?? h.values ?? h.workflow ?? null]);
   assert.deepEqual(kinds(c1), [["inactive", "Inactive"], ["status", ["success"]], ["crIdOnce", null], ["historyRecord", "1925691739"]]);
-  assert.deepEqual(kinds(c2), [["fields", { hs_pipeline_stage: "1275697158" }], ["inactive", ""], ["status", ["success"]], ["crIdOnce", null], ["historyRecord", "1925730618"]]);
+  assert.deepEqual(kinds(c2), [["fields", { hs_pipeline_stage: "1275697158" }], ["inactive", ""], ["status", ["success", "noop"]], ["crIdOnce", null], ["historyRecord", "1925730618"]]);
   for (const c of [c1, c2]) assert.equal(c.step, "E3-RHIRE");
 });
 
@@ -3469,13 +3509,13 @@ test("[Zeke 12/18] the re-hire and Inactive-signal reads: BCBA stays Inactive (n
   assert.equal(P.B6_PENDING_REASON, undefined);
   const want = (id) => P.CHECKS[id].records.map((r) => (r.expect ? r.expect.core.isActive : String(P.activeAt(r.set, r.record, P.CHECKS[id].step))));
   // BCBA (signal ON by default, BCBA_INACTIVE_SIGNAL_DEACTIVATE not set): INS-B2, INS-X2, R-HIRE part 2 stay false.
-  for (const id of ["E11-INSB2", "E11-INSX2", "E3-RHIRE-2", "E11-PH", "E11-TERM"]) assert.deepEqual([...new Set(want(id))], ["false"], id);
+  for (const id of ["E11-INSB2", "E11-INSX2", "E3-RHIRE-3", "E11-PH", "E11-TERM"]) assert.deepEqual([...new Set(want(id))], ["false"], id);
   // BT/RBT: INS-T2, INS-X1 / INS-X2 (BT/RBT) and the U2-3b-T reads while Terminated are true.
   for (const id of ["E11-INST2", "E13-SIG", "E13-INSX2"]) assert.deepEqual(want(id), ["true"], id);
   const u23 = (id) => P.CHECKS[id].records.find((r) => r.handmade === "U2-3b-T").expect.core.isActive;
   for (const id of ["E11-ERR-A", "E11-RESTORE-A", "E11-INST2"]) assert.equal(u23(id), "true", `${id}: U2-3b-T never deactivated`);
   // Judged: with no pre-read, no downgrade; a BT/RBT holding HubSpot `inactive` = Inactive is judged too.
-  for (const id of ["E11-INSB2", "E11-INSX2", "E11-INST2", "E13-INSX2", "E3-RHIRE-2"]) {
+  for (const id of ["E11-INSB2", "E11-INSX2", "E11-INST2", "E13-INSX2", "E3-RHIRE-3"]) {
     assert.equal(P.activeDowngrade({ checkId: id }), null, id);
     assert.equal(P.activeVerdict(false, "true", P.activeDowngrade({ checkId: id })), "FAIL", id);
   }
@@ -3516,4 +3556,101 @@ test("[Zeke 12/18] entered_in_centralreach: the plan values match the code; Yes 
   // Stop rule 8: the skipped leg shares its part with no other row on the NY-W BT/RBT 1.
   const part = P.pushParts("E7-RULES-c").find((p) => p.some((e) => e.props?.[P.OLD_EMPLOYEE_ENTRY] === P.ENTERED_MADE_INACTIVE));
   assert.deepEqual([...new Set(part.filter((e) => e.set === "NYW" && e.record === "bt1").map((e) => e.row))], ["BR12"]);
+});
+
+test("12/19 E4-U1W part 2: an association-target read is not reused as the required-fields read of a later update leg", async () => {
+  const { createReadCache, requirementProblems } = await import("./create-test-records.mjs");
+  // The sandbox record (hs 69162020141 at 20:20Z): both values are set; a read returns only the properties it asked for.
+  const record = { [P.RECORD_GATE]: "true", [P.UPDATES_BOX]: "true", employee_id: "5428697", test_record: "", first_name: "Jane", last_name: "S" };
+  const calls = [];
+  const { reads, read } = createReadCache(async (object, id, { extra, recordGate }) => {
+    calls.push({ id, extra: [...extra], recordGate });
+    return Object.fromEntries([P.RECORD_GATE, "first_name", "last_name", ...extra].map((k) => [k, record[k]]));
+  });
+  await read("bt", "69162020141", { recordGate: null }); // [1] U-06 setLabels -> NYW/bt1 (association target)
+  const props = await read("bt", "69162020141", { extra: ["test_record", "employee_id", P.UPDATES_BOX], recordGate: "true" }); // [5] U-21b
+  assert.equal(calls.length, 2, "the update leg reads the record again");
+  assert.deepEqual(calls[1], { id: "69162020141", extra: ["test_record", "employee_id", P.UPDATES_BOX], recordGate: "true" });
+  assert.deepEqual(requirementProblems({ row: "NYW-U1, U-21b" }, "bt", props), []);
+  assert.equal(reads.get("69162020141"), props);
+  // A read that already covers the need is reused (one GET per record); an association read after it reads nothing.
+  await read("bt", "69162020141", { extra: [P.UPDATES_BOX], recordGate: "true" });
+  await read("bt", "69162020141", { recordGate: null });
+  assert.equal(calls.length, 2);
+});
+
+test("12/19 E4-U1W part 2 (HTTP 400 at 20:19Z): a Case label swap first releases a per-Case-limited label from its holder", async () => {
+  const { planLabelChange } = await import("./create-test-records.mjs");
+  const limits = new Map([[238, 1], [240, 1], [244, 1]]); // sandbox configurations GET 12/19: Primary BT 1/2, Outgoing BT 1
+  const bt1 = "69162020141", bt2 = "69150092123";
+  // U-06 [1] bt1 -> [240] Primary BT 2, [2] bt2 -> [238, 242] (Primary BT 1, Potential BT 1): a cycle, no order avoids it.
+  const one = planLabelChange("setLabels", new Map([[bt1, [187, 238]], [bt2, [240, 242, 187]]]), bt1, [240], limits);
+  assert.deepEqual(one.releases, [{ toId: bt2, before: [240, 242, 187], after: [242, 187] }], "Primary BT 2 leaves bt2 before bt1 takes it");
+  assert.deepEqual(one.after, [240]);
+  const two = planLabelChange("setLabels", one.next, bt2, [238, 242], limits);
+  assert.deepEqual(two.releases, [], "bt1 already gave up Primary BT 1 when it was set");
+  assert.deepEqual(Object.fromEntries(two.next), { [bt1]: [240], [bt2]: [238, 242] });
+  // The re-run from the state the stop left (bt1 not associated, bt2 [240, 242, 187]) needs no repair first.
+  const rerun = planLabelChange("setLabels", new Map([[bt2, [240, 242, 187]]]), bt1, [240], limits);
+  assert.deepEqual(rerun.releases, [{ toId: bt2, before: [240, 242, 187], after: [242, 187] }]);
+  assert.deepEqual(rerun.before, []);
+  // A label without a limit (Potential BT 1 242) or one the record already holds is never taken from another record.
+  assert.deepEqual(planLabelChange("setLabels", new Map([[bt1, [187]], [bt2, [242]]]), bt1, [242], limits).releases, []);
+  assert.deepEqual(planLabelChange("addLabels", new Map([[bt1, [240]], [bt2, [240]]]), bt1, [240], limits).releases, []);
+  // The releases are written before the pair's own DELETE and PUT.
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("async function changeLabels"), src.indexOf("// The record's create time"));
+  assert.ok(body.indexOf("plan.releases") < body.indexOf("associations/${toType}/${toId}`"), "release first");
+  // The pre-flight refuses a release whose holder no later edit of the part re-labels, unless the edit declares the takeover (C11).
+  assert.match(src, /no later edit of this part re-labels hs:\$\{r\.toId\}: HubSpot allows one record per Case/);
+});
+
+test("Zeke 12/19 C11: BCBA 2 takes over the IA BCBA link at E4-U1W; 131314 = BCBA 2's name alone (the two-name join is UNIT-ONLY)", async () => {
+  // HubSpot allows one IA BCBA per Case (223, userEnforcedMaxToObjectIds 1): the bcba2 edit declares the takeover and
+  // the existing per-Case release (planLabelChange) moves 223 off BCBA 1, whose other labels stay.
+  assert.deepEqual(P.IA_TAKEOVER, { from: "bcba", labels: [223] });
+  for (const s of ["NYW", "COW", "NJW"]) {
+    const c11 = P.flatEdits("E4-U1W").filter((e) => e.set === s && e.row === "C11");
+    assert.equal(c11.length, 1, `${s}: one C11 label edit (no second hand-rolled removal on BCBA 1)`);
+    assert.equal(c11[0].setLabels.to, "bcba2");
+    assert.ok(c11[0].setLabels.labels.includes(223));
+    assert.deepEqual(c11[0].takesOver, P.IA_TAKEOVER);
+    assert.ok(!P.flatEdits("E4-U1W").some((e) => e.set === s && (e.setLabels ?? e.addLabels ?? e.removeLabels)?.to === "bcba"), `${s}: BCBA 1 has no label edit of its own at U1`);
+    const before = P.stateAt(s, "create").state.associations;
+    const after = P.stateAt(s, "E4-U1W").state.associations;
+    assert.deepEqual(before.bcba, [247, 223]);
+    assert.deepEqual(after.bcba, [247], `${s}: BCBA 1 loses 223 only`);
+    assert.ok(after.bcba2.includes(223));
+    const v = P.createValues(s);
+    assert.equal(want(rowsOf(s, "deal", "create"), "C11"), `${v.bcba.first_name} ${v.bcba.last_name}`);
+    assert.equal(want(rowsOf(s, "deal", "u1"), "C11"), `${v.bcba2.first_name} ${v.bcba2.last_name}`, `${s}: 131314 = BCBA 2 alone after U1`);
+    assert.ok(!want(rowsOf(s, "deal", "u1"), "C11").includes(", "), `${s}: no two-name join end-to-end`);
+  }
+  // Later legs: the CO-W LV-05 cleanup keeps BCBA 2 on IA (its only IA BCBA since U1), so 131314 stays BCBA 2's name.
+  const co = P.createValues("COW");
+  assert.deepEqual(P.stateAt("COW", "E7-RULES-b").state.associations.bcba2, [223]);
+  assert.equal(want(rowsOf("COW", "deal", "E7-RULES-b"), "C11"), `${co.bcba2.first_name} ${co.bcba2.last_name}`);
+  // The push pre-flight accepts the declared release (PLAN, not FAIL) only for the declared holder and labels.
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  assert.match(src, /const declaredTakeover = \(r\) =>/);
+  assert.match(src, /resolveTarget\(\{ set: member\.set, record: tk\.from \}\)\.id === r\.toId && released\.every\(\(l\) => tk\.labels\.includes\(l\)\)/);
+  // The planned writes: release 223 from BCBA 1 (it keeps 247), then set BCBA 2.
+  const { planLabelChange } = await import("./create-test-records.mjs");
+  const bcba1 = "70000000001", bcba2 = "70000000002";
+  const plan = planLabelChange("setLabels", new Map([[bcba1, [247, 223]], [bcba2, [229, 251, 249]]]), bcba2, [229, 251, 249, 223], new Map([[223, 1], [229, 1], [247, 1]]));
+  assert.deepEqual(plan.releases, [{ toId: bcba1, before: [247, 223], after: [247] }]);
+  assert.deepEqual(Object.fromEntries(plan.next), { [bcba1]: [247], [bcba2]: [229, 251, 249, 223] });
+});
+
+test("12/19 follow-up a: the E4-BASE unmapped-key baseline is a step of the round's order, after FZ-2 (E4.1) and before E4-META (W5)", () => {
+  const at = (id) => P.RUN_ORDER.indexOf(id);
+  assert.ok(at("E4-FZ2") >= 0 && at("E4-BASE") === at("E4-FZ2") + 1 && at("E4-META") === at("E4-BASE") + 1);
+  assert.equal(P.PUSHES["E4-BASE"].step, "E4.2");
+  assert.ok(P.PUSHES["E4-BASE"].edits.every((e) => e.manual), "a read only: nothing written");
+  assert.match(P.PUSHES["E4-BASE"].edits[0].manual, /e2e-check\.sh E4-BASE/);
+  assert.match(P.PUSHES["E4-FZ2"].edits.at(-1).manual, /then E4\.2 \(E4-BASE\)/);
+  assert.equal(P.CHECKS["E4-BASE"].unmapped, "save");
+  assert.equal(P.CHECKS["E4-META"].unmapped, "compare");
+  // E4-META's edits keep their indexes (the push log keys them).
+  assert.deepEqual(P.flatEdits("E4-META").map((e) => [e.idx, e.row]), [["0", "UW-1"], ["1", "UW-2"], ["2", "HAND-L"]]);
 });

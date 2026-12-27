@@ -77,7 +77,7 @@ const WORKERS = [
     sources: CLIENT_SOURCES,
     linked: (cr, boxes) => linkedCase(cr, boxes),
     unlinked: (boxes) => stage3Case(boxes),
-    noCreateSignal: { enter_in_central_reach: "" },
+    noCreateSignal: { hs_v2_date_entered_1213733979: "" },
     message: { dealId: "deal-1", workflow: "clientSync" },
     processQueue: processClientQueue,
     run: (input, record, sync) =>
@@ -88,7 +88,7 @@ const WORKERS = [
     sources: EMPLOYEE_SOURCES,
     linked: (cr, boxes) => linkedBt(cr, boxes),
     unlinked: (boxes) => stage3Bt(boxes),
-    noCreateSignal: { send_to_onboarding: "" },
+    noCreateSignal: { checkpoints__hiring: "" },
     message: { recordId: "HS1", employeeType: "bt_rbt", workflow: "employeeSync" },
     processQueue: processEmployeeQueue,
     run: (input, record, sync) =>
@@ -99,7 +99,7 @@ const WORKERS = [
     sources: EMPLOYEE_SOURCES,
     linked: (cr, boxes) => linkedBcba(cr, boxes),
     unlinked: (boxes) => stage3Bcba({ employee_id: "", ...boxes }),
-    noCreateSignal: { send_to_onboarding: "" },
+    noCreateSignal: { ucaba_email_address: "" },
     message: { recordId: "HS2", employeeType: "bcba", workflow: "employeeSync" },
     processQueue: processEmployeeQueue,
     run: (input, record, sync) =>

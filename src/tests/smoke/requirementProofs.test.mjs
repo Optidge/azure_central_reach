@@ -186,15 +186,21 @@ const BT_RBT_STAGE_IDS = Object.freeze({
   "Apploi from Link": "1466375189"
 });
 
-test("[BR5][1] every BCBA and BT/RBT pipeline stage is eligible, linked or unlinked with send_to_onboarding true (12/15)", () => {
-  for (const stageId of [...Object.values(BCBA_STAGE_IDS), ...Object.values(BT_RBT_STAGE_IDS)]) {
-    for (const linked of [true, false]) {
-      const decision = employeeSyncEligibility({
-        properties: { hs_pipeline_stage: stageId, send_to_onboarding: "true" },
-        linked,
-        hubspotHasCrId: linked
-      });
-      assert.deepEqual(decision, { eligible: true, reason: null }, `${stageId}, linked ${linked}`);
+test("[BR5][1] every BCBA and BT/RBT pipeline stage is eligible, linked or unlinked with the create signal set (12/22)", () => {
+  for (const [employeeType, stageIds, signal] of [
+    ["bcba", BCBA_STAGE_IDS, { ucaba_email_address: "pat@unitedcareaba.com" }],
+    ["bt_rbt", BT_RBT_STAGE_IDS, { checkpoints__hiring: "1. Cleared to be Assigned", final_confirmed_start_date_1: "2027-01-04" }]
+  ]) {
+    for (const stageId of Object.values(stageIds)) {
+      for (const linked of [true, false]) {
+        const decision = employeeSyncEligibility({
+          employeeType,
+          properties: { hs_pipeline_stage: stageId, ...signal },
+          linked,
+          hubspotHasCrId: linked
+        });
+        assert.deepEqual(decision, { eligible: true, reason: null }, `${stageId}, linked ${linked}`);
+      }
     }
   }
 });

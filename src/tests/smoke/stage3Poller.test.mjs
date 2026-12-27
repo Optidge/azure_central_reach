@@ -12,7 +12,7 @@ import { createHubSpotClient, searchObjectPage } from "../../lib/hubspotClient.m
 import { answeringPortalCheck, portalCheckedHubSpotConfig } from "./hubspotPortalCheckFake.mjs";
 import { sha256 } from "../../lib/hash.mjs";
 import { POLL_MAX_PAGES, POLL_PAGE_SIZE } from "../../workflows/intakePollerWorkflow.mjs";
-import { PRODUCTION_PORTAL, SANDBOX_PORTAL, httpError } from "./stage2Fakes.mjs";
+import { BCBA_SIGNAL, BT_SIGNAL, PRODUCTION_PORTAL, SANDBOX_PORTAL, httpError } from "./stage2Fakes.mjs";
 import {
   CASE_TYPE,
   EXCLUDED_STAGES,
@@ -430,39 +430,37 @@ test("[BR14][3.2] when the page cap falls inside a block of equal timestamps the
   assert.equal(seen.size, capacity - 50 + 300 + 500);
 });
 
-test("[BR1][3.2] an unlinked record whose Entered in CentralReach is not Yes is not queued", async () => {
+test("[BR1][3.2] an unlinked record is never queued by the changed-since search, with its create signal or without", async () => {
   const poller = setupPoller({ now: NOW });
   const recent = poller.minutesAgo(30);
-  // Case: the multi-checkbox must contain Yes.
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "No", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ hs_v2_date_entered_1213733979: "", hs_lastmodifieddate: recent }));
   poller.hubspot.add(CASE_TYPE, "3", gated({ hs_lastmodifieddate: recent }));
-  // BT/RBT and BCBA (12/15): send_to_onboarding = true is the create signal; send_to_credentialing
-  // is not read. Every record here changed inside the waiting time.
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ send_to_onboarding: "true", hs_lastmodifieddate: recent }));
+  // Every record here changed inside the waiting time.
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ ...BT_SIGNAL, hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ send_to_credentialing: "Yes", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ send_to_onboarding: "NA", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ checkpoints__hiring: BT_SIGNAL.checkpoints__hiring, hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "14", gated({ hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ send_to_onboarding: "true", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ ...BCBA_SIGNAL, hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", gated({ send_to_credentialing: "No", hs_lastmodifieddate: recent }));
 
   await poller.run();
 
-  // The changed-since search queues no unlinked Case, Yes or not. 12/02 Zeke: an unlinked Case
-  // with Entered = Yes is a backup create only once it waited 60 minutes (caseCreateWebhookOnly).
-  // 12/04 Zeke: the same for an unlinked employee (12/15: with send_to_onboarding true); these
+  // The changed-since search queues no unlinked Case. 12/02 Zeke: an unlinked Case
+  // that reached Intake Complete is a backup create only once it waited 60 minutes (caseCreateWebhookOnly).
+  // 12/04 Zeke: the same for an unlinked employee with its create signal; these
   // changed 30 minutes ago, inside the 60-minute wait (employeeCreateWebhookOnly).
   assert.deepEqual(dealIds(poller.queues.client), []);
   assert.deepEqual(recordIds(poller.queues.employee), []);
 });
 
-test("[BR5][3.2] a linked record is queued whatever Entered in CentralReach says", async () => {
+test("[BR5][3.2] a linked record is queued whatever its create signal says", async () => {
   const poller = setupPoller({ now: NOW });
   const recent = poller.minutesAgo(30);
   poller.hubspot.add(CASE_TYPE, "1", gated({ client_id_number: "5001", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(CASE_TYPE, "2", gated({ client_id_number: "5002", enter_in_central_reach: "No", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ employee_id: "7001", send_to_onboarding: "NA", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ employee_id: "7002", send_to_onboarding: "", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ client_id_number: "5002", hs_v2_date_entered_1213733979: "", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ employee_id: "7001", checkpoints__hiring: "2. Payroll Docs Completed", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ employee_id: "7002", checkpoints__hiring: "", hs_lastmodifieddate: recent }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ employee_id: "7003", hs_lastmodifieddate: recent }));
 
   await poller.run();
@@ -481,18 +479,19 @@ test("[BR1][3.2] the search filters: linked only for the Case (11/26 Zeke) and, 
   assert.deepEqual(branch(CASE_TYPE, "client_id_number"), [
     { propertyName: "client_id_number", operator: "HAS_PROPERTY" }
   ]);
-  // 11/26 Zeke: the Case's changed-since search has no Entered = Yes group (12/02: the backup
+  // 11/26 Zeke: the Case's changed-since search has no create signal group (12/02: the backup
   // create search is its own search, caseCreateWebhookOnly).
-  assert.deepEqual(branch(CASE_TYPE, "enter_in_central_reach"), []);
+  assert.deepEqual(branch(CASE_TYPE, "hs_v2_date_entered_1213733979"), []);
   assert.equal(poller.hubspot.requestsFor(CASE_TYPE)[0].body.filterGroups.length, 1);
   for (const objectTypeId of [SANDBOX_BT_TYPE, SANDBOX_BCBA_TYPE]) {
     assert.deepEqual(branch(objectTypeId, "employee_id"), [
       { propertyName: "employee_id", operator: "HAS_PROPERTY" }
     ]);
-    // 12/04 Zeke: no create group; the backup create search is its own (12/15: it carries
-    // send_to_onboarding; the changed-since search does not).
+    // 12/04 Zeke: no create group; the backup create search is its own (it carries
+    // the create signal; the changed-since search does not).
     assert.deepEqual(branch(objectTypeId, "send_to_credentialing"), []);
-    assert.deepEqual(branch(objectTypeId, "send_to_onboarding"), []);
+    assert.deepEqual(branch(objectTypeId, "checkpoints__hiring"), []);
+    assert.deepEqual(branch(objectTypeId, "ucaba_email_address"), []);
     assert.equal(poller.hubspot.requestsFor(objectTypeId)[0].body.filterGroups.length, 1);
   }
 });
@@ -664,7 +663,7 @@ test("[BR4][3.4] with the record gate set, every poller search carries \"the gat
   const recent = poller.minutesAgo(30);
   poller.hubspot.add(CASE_TYPE, "1", { [GATE]: "true", client_id_number: "5001", hs_lastmodifieddate: recent });
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", hs_lastmodifieddate: recent });
-  poller.hubspot.add(CASE_TYPE, "3", { [GATE]: "false", enter_in_central_reach: "Yes", hs_lastmodifieddate: recent });
+  poller.hubspot.add(CASE_TYPE, "3", { [GATE]: "false", hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", { [GATE]: "true", employee_id: "7000", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", { employee_id: "7004", hs_lastmodifieddate: recent });
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", { [GATE]: "true", employee_id: "7001", hs_lastmodifieddate: recent });
@@ -722,7 +721,7 @@ test("[BR6][3.4] the Case search keeps the four-stage exclusion, linked or not; 
       hs_lastmodifieddate: recent
     }));
     poller.hubspot.add(CASE_TYPE, `20${index}`, gated({
-      enter_in_central_reach: "Yes",
+      hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z",
       dealstage: stage,
       hs_lastmodifieddate: recent
     }));

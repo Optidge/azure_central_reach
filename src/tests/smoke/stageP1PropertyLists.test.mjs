@@ -22,7 +22,7 @@ import {
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import {
-  CREATE_SIGNAL,
+  BT_SIGNAL,
   btRecord,
   caseRecord,
   clientWorkflowDeps,
@@ -73,16 +73,20 @@ for (const { name, lists, request } of OBJECTS) {
     assert.equal(new Set(all).size, all.length);
   });
 
-  test(`[P.1][BR13] ${name}: no property the integration writes is in a list a HubSpot workflow must trigger on`, () => {
+  test(`[P.1][BR13] ${name}: no property the integration writes is in a list a HubSpot workflow must trigger on, except entered_in_centralreach (12/22)`, () => {
     const triggerNames = [...lists.mapped, ...lists.signalOnly, ...lists.mustTrigger];
     const asPatch = Object.fromEntries(triggerNames.map((property) => [property, "x"]));
     const kind = name === "Case" ? "client" : "employee";
     const idProperty = name === "Case" ? "client_id_number" : "employee_id";
-    assert.deepEqual(filterWritebackProperties(asPatch, { kind, idProperty }), {});
+    // 12/22: a person changes the status too. The run the integration's own write triggers is a noop.
+    assert.deepEqual(
+      filterWritebackProperties(asPatch, { kind, idProperty }),
+      name === "Case" ? {} : { entered_in_centralreach: "x" }
+    );
   });
 }
 
-test("[BR18][P.1] Case: the five staffing-name signals are change signals only, dealstage is mapped (12/04 stage labels), and the entry property is in mustTrigger", () => {
+test("[BR18][P.1] Case: the five staffing-name signals are change signals only, dealstage is mapped (12/04 stage labels), and nothing else is needed (12/22: the create signal is the stage)", () => {
   assert.equal(CASE_PROPERTIES.mapped.includes("dealstage"), true);
   assert.deepEqual(
     [...CASE_PROPERTIES.signalOnly],
@@ -94,7 +98,7 @@ test("[BR18][P.1] Case: the five staffing-name signals are change signals only, 
       "current_primary_bt_2"
     ]
   );
-  assert.deepEqual([...CASE_PROPERTIES.mustTrigger], ["enter_in_central_reach"]);
+  assert.deepEqual([...CASE_PROPERTIES.mustTrigger], []);
 });
 
 test("[P.1] Case: gate, status, link and ID properties are in system", () => {
@@ -110,28 +114,31 @@ test("[P.1] Case: gate, status, link and ID properties are in system", () => {
       "last_sync_at",
       "last_sync_status",
       "last_sync_error",
-      "central_reach_link_to_client"
+      "central_reach_link_to_client",
+      // 12/22: the create signal; HubSpot sets it, with the stage (dealstage is mapped).
+      "hs_v2_date_entered_1213733979"
     ])
   );
 });
 
-test("[P.1] BT/RBT and BCBA: the checklist property, the start dates (Danny item 4) and the Inactive signal (Zeke 12/11) and the create signal send_to_onboarding (Zeke 12/15) are in mustTrigger", () => {
+test("[P.1] BT/RBT and BCBA: the checklist property, the start dates (Danny item 4) and the Inactive signal (Zeke 12/11) the status and the BT/RBT create checkpoint (12/22) are in mustTrigger", () => {
   // Danny item 4 (12/11): the start dates that set a placeholder employee Active (names pending Sara).
   // Zeke 12/11 (S6): `inactive`, the Inactive signal.
-  // Zeke 12/15: `send_to_onboarding`, the create signal (replaces the 12/11 create gate box).
+  // 12/22: `entered_in_centralreach`, the status, and `checkpoints__hiring`, half of the create signal.
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), [
     "btrbt_in_cr_checklist",
+    "checkpoints__hiring",
+    "entered_in_centralreach",
     "final_confirmed_start_date_1",
     "final_confirmed_start_date_2",
-    "inactive",
-    "send_to_onboarding"
+    "inactive"
   ]);
   // Zeke 12/14: the BCBA activation property is ucaba_email_address, which is mapped, so it is a
   // trigger through the mapped list, not mustTrigger.
   assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), [
     "bcba_in_cr_checklist",
-    "inactive",
-    "send_to_onboarding"
+    "entered_in_centralreach",
+    "inactive"
   ]);
   assert.equal(BCBA_PROPERTIES.mapped.includes("ucaba_email_address"), true);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
@@ -149,9 +156,7 @@ test("[P.1] BT/RBT and BCBA: gate, status, link and ID properties are in system"
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "test_record",
-    // Zeke 12/18: read ("No- Made Inactive" skip) and written ("Yes - Generic", "Yes").
-    "entered_in_centralreach"
+    "test_record"
   ];
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.system), sorted([...shared, "central_reach_link_to_rt_rbt"]));
   assert.deepEqual(sorted(BCBA_PROPERTIES.system), sorted([...shared, "central_reach_record_link"]));
@@ -198,8 +203,7 @@ test("[BR5][P.1] the Case worker asks HubSpot for the listed properties plus the
       sorted([
         ...caseRequestProperties(),
         "client_id_number",
-        "sandbox_test_field",
-        "entered_in_centralreach_at"
+        "sandbox_test_field"
       ])
     );
   }
@@ -216,13 +220,12 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
       employeeType: "bcba",
       record: hubspotRecord({
         hs_object_id: "HS1",
-        [CREATE_SIGNAL]: "true",
         employee_id: "",
         first_name: "Sam",
         last_name: "Lee",
         email: "sam@example.com",
         // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
-        ucaba_email_address: "sam@example.com",
+        ucaba_email_address: "sam@unitedcareaba.com",
         date_of_birth: "2/3/1988",
         workday_id: "1000002",
         sandbox_test_field: "true"
@@ -258,8 +261,10 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
         sorted([...employeeRequestProperties(employeeType), "employee_id", "sandbox_test_field"]),
         employeeType
       );
-      // 12/15: the create signal is one of the listed properties (mustTrigger).
-      assert.equal(properties.includes(CREATE_SIGNAL), true, employeeType);
+      // 12/22: the create signal's properties are among the listed ones.
+      for (const name of employeeType === "bcba" ? ["ucaba_email_address"] : Object.keys(BT_SIGNAL)) {
+        assert.equal(properties.includes(name), true, `${employeeType} ${name}`);
+      }
     }
   }
 });

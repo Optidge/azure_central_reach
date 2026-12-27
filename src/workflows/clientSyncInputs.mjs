@@ -2,7 +2,7 @@
 // association and calls no API (contract P.5 (b) in src/mappings/client/buildClientMetadata.mjs),
 // so the worker reads the staff names and passes them in. Every function here
 // is given the HubSpot reader it uses, so a test passes a fake. Nothing here writes anywhere.
-import { CASE_ENTRY_PROPERTY, TEST_RECORD_PROPERTY } from "../constants/hubspot.mjs";
+import { CASE_CREATE_REACHED_PROPERTY, TEST_RECORD_PROPERTY } from "../constants/hubspot.mjs";
 import { HubSpotReadError } from "../lib/mappedState.mjs";
 import { CASE_PROPERTIES } from "../mappings/client/clientProperties.mjs";
 import { CENTRAL_REACH_CLIENT_METADATA_FIELDS } from "../constants/centralReach.mjs";
@@ -30,11 +30,11 @@ export function missingMappedProperties(properties) {
 }
 
 // The requested properties, besides the mapped ones, that the worker decides from before it maps:
-// the gate reads the entry property, the stage and the test-record flag, and the worker compares
+// the gate reads the date Intake Complete was entered, the stage and the test-record flag, and the worker compares
 // the status HubSpot shows with the one it would write. The configured CR ID property and the
 // configured record gate property are added by the worker.
 export const DECISION_PROPERTIES = Object.freeze([
-  CASE_ENTRY_PROPERTY,
+  CASE_CREATE_REACHED_PROPERTY,
   "dealstage",
   TEST_RECORD_PROPERTY,
   "last_sync_status",

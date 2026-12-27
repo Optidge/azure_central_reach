@@ -1,6 +1,7 @@
 import axios from "axios";
 import { LABEL_POST_WINDOW_SECONDS, retryAfterSeconds, withRetry } from "./retry.mjs";
 import { CR_CALL_KINDS } from "./syncRunSummary.mjs";
+import { redactedBodyText, safeLog } from "./safeLog.mjs";
 import { unreadableAnswerError } from "./unreadableAnswer.mjs";
 import {
   CENTRAL_REACH_METADATA_FIELD_TYPES,
@@ -319,6 +320,44 @@ function observedRequest(send, kind, onCall) {
   };
 }
 
+// INA-B4 (Zeke 12/19): CentralReach's answer to a refused request, which the HubSpot status text
+// ("CentralReach rejected the request (400).") does not carry. One `warn` line per HTTP answer
+// that is not 2xx, for every call that goes through crSend (lookups, creates, updates, metadata,
+// labels), retries included, so it pairs one to one with the run summary's crCalls entry of the
+// same kind and status (same invocation, operation_Id in App Insights). It is its own line: the
+// summary line holds names, codes and counts only (BR15, BR21).
+// Meta: kind (a CR_CALL_KINDS value, as in crCalls), method, path (the request path without its
+// query string), status, responseBody (redactedBodyText: emails and phone-like values redacted,
+// cut at about 2 KB). Never a header, a token or the request body. A request with no answer (a
+// timeout, the network) logs nothing here. Nothing about the call changes: the error is thrown on
+// as it was.
+export const CR_ERROR_RESPONSE_MESSAGE = "CentralReach error response.";
+
+export function crErrorResponseMeta(error, { method, path, kind }) {
+  const status = error?.response?.status;
+  if (!Number.isInteger(status)) {
+    return null;
+  }
+  return {
+    kind: kind ?? null,
+    method: String(method || "GET").toUpperCase(),
+    path: String(path ?? "").split("?")[0],
+    status,
+    responseBody: redactedBodyText(error.response.data)
+  };
+}
+
+function logCrErrorResponse(error, request) {
+  try {
+    const meta = crErrorResponseMeta(error, request);
+    if (meta) {
+      safeLog("warn", CR_ERROR_RESPONSE_MESSAGE, meta);
+    }
+  } catch {
+    // A log aid must not change what the run does.
+  }
+}
+
 // The full response, for readers that need the HTTP status as well as the body. `headers` and
 // `params` are extra request headers and query values; only the contact label read uses them.
 async function crSend(
@@ -330,18 +369,24 @@ async function crSend(
   }
 
   const token = await getCentralReachAccessToken();
-  const send = () =>
-    centralReachHttpClient.request({
-      url: path,
-      method,
-      data: body,
-      params,
-      headers: {
-        ...headers,
-        Authorization: `Bearer ${token}`,
-        "x-api-key": centralReachConfig.centralReach.apiKey
-      }
-    });
+  const send = async () => {
+    try {
+      return await centralReachHttpClient.request({
+        url: path,
+        method,
+        data: body,
+        params,
+        headers: {
+          ...headers,
+          Authorization: `Bearer ${token}`,
+          "x-api-key": centralReachConfig.centralReach.apiKey
+        }
+      });
+    } catch (error) {
+      logCrErrorResponse(error, { method, path, kind });
+      throw error;
+    }
+  };
   const request = typeof onCall === "function" ? observedRequest(send, kind, onCall) : send;
 
   return suppressRetry ? request() : withRetry(request, {
@@ -595,6 +640,13 @@ export async function getEmployeeByContactId(contactId, options = {}) {
 }
 
 function readCrPrimaryEmail(data) {
+  const held = readCrPrimaryEmailAsHeld(data);
+  return held === null ? null : held.trim();
+}
+
+// The primary email exactly as the read holds it (not trimmed), so an update sends back the very
+// value CentralReach compares against.
+function readCrPrimaryEmailAsHeld(data) {
   const candidates = [
     data?.primaryEmail,
     data?.PrimaryEmail,
@@ -607,10 +659,25 @@ function readCrPrimaryEmail(data) {
   ];
   for (const candidate of candidates) {
     if (candidate !== null && candidate !== undefined && String(candidate).trim() !== "") {
-      return String(candidate).trim();
+      return String(candidate);
     }
   }
   return null;
+}
+
+// Zeke 12/19 (INA-B4): the message of the one warning line logged when HubSpot's primary email
+// differs from the one CentralReach holds. Kind, HubSpot record ID and CR contact ID only, never
+// an address.
+export const PRIMARY_EMAIL_DIFFERS_WARNING = Object.freeze({
+  message:
+    "CentralReach primary email differs from HubSpot; change it by hand in CentralReach (the API cannot change it)",
+  code: "CR_PRIMARY_EMAIL_DIFFERS"
+});
+
+// Two emails are the same email when they differ only in case or surrounding spaces (the rule of
+// mappedKeysMatchRead, Zeke 12/14).
+function sameEmail(left, right) {
+  return String(left ?? "").trim().toLowerCase() === String(right ?? "").trim().toLowerCase();
 }
 
 export function buildEmployeePayloadForContactId(payload, existingEmployee = {}) {
@@ -628,19 +695,32 @@ export function buildEmployeePayloadForContactId(payload, existingEmployee = {})
   } else {
     delete nextPayload.externalSystemId;
   }
-  // Row 1.10 (owner's decision 2026-11-21): a filled HubSpot primary email is sent like any other
-  // mapped field. A blank one never clears CentralReach's primary email: the stored email is sent
-  // back, so the "written before, now blank" clear of row 3.13 does not apply to this field.
-  const keepExistingPrimaryEmail =
-    Boolean(existingPrimaryEmail) && String(nextPayload.primaryEmail ?? "").trim() === "";
+  // Zeke 12/19 (INA-B4; replaces row 1.10's "a filled HubSpot email is sent" of 2026-11-21): the
+  // employee PUT requires PrimaryEmail to equal the email on file (400 "The ExternalSystemId or
+  // PrimaryEmail is invalid and does not match the current value.", OpenAPI spec and a replay on
+  // test employee 5429328), and no endpoint changes it. So every update sends back the email this
+  // read holds, exactly as held, like the External System ID above. "On every update, send the
+  // email CentralReach already has. Every other field syncs as usual." A blank HubSpot email also
+  // sends it back, so the row 3.13 clear never applies to this field. When the read holds no email
+  // the payload's value is left as it is (CentralReach requires one at create, so this should not
+  // happen). primaryEmailDiffers: HubSpot's filled email is not the one CentralReach holds; the
+  // worker logs PRIMARY_EMAIL_DIFFERS_WARNING so staff change it by hand in CentralReach.
+  const hubspotPrimaryEmail = String(nextPayload.primaryEmail ?? "").trim();
+  const keepExistingPrimaryEmail = Boolean(existingPrimaryEmail);
+  const heldPrimaryEmail = readCrPrimaryEmailAsHeld(existingEmployee);
   if (keepExistingPrimaryEmail) {
-    nextPayload.primaryEmail = existingPrimaryEmail;
+    nextPayload.primaryEmail = heldPrimaryEmail;
   }
+  const primaryEmailDiffers =
+    keepExistingPrimaryEmail &&
+    hubspotPrimaryEmail !== "" &&
+    !sameEmail(hubspotPrimaryEmail, existingPrimaryEmail);
 
   return {
     payload: nextPayload,
     preservedExternalSystemId: keepExistingExternalSystemId,
     preservedPrimaryEmail: keepExistingPrimaryEmail,
+    primaryEmailDiffers,
     crExternalSystemId: existingExternalSystemId
   };
 }

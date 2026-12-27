@@ -16,7 +16,7 @@ import { validateEmployeePayload } from "../../mappings/employees/validateEmploy
 import { buildClientPayload } from "../../mappings/client/buildClientPayload.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
-import { hubspotAnswer } from "./stage2Fakes.mjs";
+import { BT_SIGNAL, hubspotAnswer } from "./stage2Fakes.mjs";
 import {
   buildEmployeePayloadForContactId,
   createCentralReachClient,
@@ -79,15 +79,15 @@ function employeeRecord(employeeType, properties) {
     id,
     properties: {
       hs_object_id: id,
-      // 12/15 Zeke: the create signal is send_to_onboarding = true.
-      send_to_onboarding: "true",
+      // 12/22: the BT/RBT create signal; the BCBA's is ucaba_email_address below.
+      ...BT_SIGNAL,
       employee_id: "",
       first_name: "Alex",
       last_name: "Rivera",
       email: "alex@example.com",
       // 12/02 Zeke (Q-058): every BCBA has both filled; the BCBA primaryEmail reads
       // ucaba_email_address. The BT/RBT does not read it.
-      ucaba_email_address: "alex@example.com",
+      ucaba_email_address: "alex@unitedcareaba.com",
       // The BT/RBT and the BCBA both read date_of_birth (items 1 and 16).
       date_of_birth: "1990-10-20",
       workday_id: "1000001",
@@ -215,7 +215,7 @@ function clientHarness({
     id: properties.hs_object_id || "deal-1",
     properties: {
       hs_object_id: properties.hs_object_id || "deal-1",
-      enter_in_central_reach: "Yes",
+      hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z",
       client_id_number: "",
       phi_first_name__cloned_: "Alex",
       phi_last_name: "Rivera",
@@ -487,11 +487,7 @@ const EMPLOYEE_CREATE_FIELDS = [
   ["bt_rbt", "last_name", { last_name: "" }],
   ["bt_rbt", "email", { email: "" }],
   ["bcba", "first_name", { first_name: "" }],
-  ["bcba", "last_name", { last_name: "" }],
-  // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address (was `email`).
-  // Zeke 12/14 (reverses Q-058): a blank one falls back to `email`, so only both blank is
-  // missing, and the field named is still ucaba_email_address.
-  ["bcba", "ucaba_email_address", { ucaba_email_address: "", email: "" }]
+  ["bcba", "last_name", { last_name: "" }]
 ];
 
 for (const [employeeType, fieldName, override] of EMPLOYEE_CREATE_FIELDS) {
@@ -513,32 +509,21 @@ for (const [employeeType, fieldName, override] of EMPLOYEE_CREATE_FIELDS) {
   });
 }
 
-test("[GER-REQ][B4] Zeke 12/14 (reverses Q-058): a BCBA create with ucaba_email_address blank and email filled is sent, with email as the primary email", async () => {
-  const { deps, calls } = employeeHarness({
-    employeeType: "bcba",
-    properties: { employee_id: "", ucaba_email_address: "  " }
-  });
-  const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
-  assert.notEqual(result.status, "error");
-  assert.equal(calls.upserts[0].payload.primaryEmail, "alex@example.com");
-  // Danny item 4 (Zeke 12/14): no United Care email yet, so the create is followed by isActive false.
-  assert.equal(calls.upserts.length, 2);
-  assert.equal(calls.upserts[0].existingContactId, null);
-  assert.equal(calls.upserts[1].existingContactId, "7001");
-  assert.equal(calls.upserts[1].payload.isActive, false);
-});
-
-test("[GER-REQ][B4] Zeke 12/14: a BCBA create with ucaba_email_address blank and a malformed email is an error naming email, with no CentralReach call", async () => {
-  const { deps, calls } = employeeHarness({
-    employeeType: "bcba",
-    properties: { employee_id: "", ucaba_email_address: "", email: "not-an-email" }
-  });
-  const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
-  assert.equal(result.status, "error");
-  assert.match(lastWrite(calls).last_sync_error, /email/);
-  assert.equal(lastWrite(calls).last_sync_error.includes("ucaba_email_address"), false);
-  assert.equal(lastWrite(calls).last_sync_error.includes("not-an-email"), false);
-  assert.equal(calls.upserts.length, 0);
+test("[GER-REQ][B4] 12/22 (replaces the 12/14 fall back to `email`): a BCBA with no valid United Care email is not created, whatever `email` holds: skipped, nothing sent, nothing written", async () => {
+  for (const ucaba_email_address of ["", "  ", "not-an-email", "alex@example.com"]) {
+    for (const email of ["", "alex@unitedcareaba.com"]) {
+      const { deps, calls } = employeeHarness({
+        employeeType: "bcba",
+        properties: { employee_id: "", ucaba_email_address, email }
+      });
+      const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
+      assert.equal(result.status, "skipped", ucaba_email_address);
+      assert.equal(result.reason, "entry_not_yes", ucaba_email_address);
+      assert.equal(calls.upserts.length, 0);
+      assert.equal(calls.lookups.length, 0);
+      assert.equal(calls.writebacks.length, 0);
+    }
+  }
 });
 
 test("[GER-REQ] a filled employee first_name with a blank last_name names last_name", async () => {
@@ -554,12 +539,9 @@ test("[GER-REQ] a filled employee first_name with a blank last_name names last_n
 
 test("[GER-REQ] a malformed employee email on create is an error and the reason has no value", async () => {
   const { deps, calls } = employeeHarness({
-    employeeType: "bcba",
-    // 12/02 Zeke (Q-058): the BCBA primary email reads ucaba_email_address. Zeke 12/14: with
-    // `email` filled it would be created from `email`, so `email` is blank here.
-    properties: { employee_id: "", ucaba_email_address: "not-an-email", email: "" }
+    properties: { employee_id: "", email: "not-an-email" }
   });
-  const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bcba" }, deps);
+  const result = await runEmployeeSyncWorkflow({ recordId: "HS1", employeeType: "bt_rbt" }, deps);
   assert.equal(result.status, "error");
   assert.match(lastWrite(calls).last_sync_error, /email/);
   assert.equal(lastWrite(calls).last_sync_error.includes("not-an-email"), false);
@@ -803,7 +785,7 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
           first_name: "Alex",
           last_name: "Rivera",
           email: "alex@example.com",
-          ucaba_email_address: "alex@example.com",
+          ucaba_email_address: "alex@unitedcareaba.com",
           date_of_birth: "1990-10-20"
         }
       }
@@ -826,7 +808,7 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
           first_name: "Alex",
           last_name: "Rivera",
           email: "alex@example.com",
-          ucaba_email_address: "alex@example.com",
+          ucaba_email_address: "alex@unitedcareaba.com",
           date_of_birth: "1990-10-20"
         }
       }
@@ -1200,15 +1182,26 @@ for (const [label, shape] of [
   ["employee", { employee: { primaryEmail: "stored@example.com" } }],
   ["result", { result: { primaryEmail: "stored@example.com" } }]
 ]) {
-  // Row 1.10 (owner's decision 2026-11-21): a filled HubSpot email is sent; a blank one keeps
-  // the email CentralReach holds, read from each answer shape.
-  test(`[B4][1.10] a linked update sends a filled HubSpot primary email, not the one CentralReach holds on the ${label}`, () => {
+  // Row 1.10, Zeke 12/19 (replaces 2026-11-21): CentralReach's employee PUT refuses a changed
+  // primary email, so every update sends the one CentralReach holds, read from each answer shape;
+  // a filled HubSpot email that differs is flagged (primaryEmailDiffers).
+  test(`[B4][1.10] Zeke 12/19: a linked update sends the primary email CentralReach holds on the ${label}, not a filled HubSpot one, and flags the difference`, () => {
     const result = buildEmployeePayloadForContactId(
       { primaryEmail: "hubspot@example.com", externalSystemId: "1000001" },
       shape
     );
-    assert.equal(result.payload.primaryEmail, "hubspot@example.com");
-    assert.equal(result.preservedPrimaryEmail, false);
+    assert.equal(result.payload.primaryEmail, "stored@example.com");
+    assert.equal(result.preservedPrimaryEmail, true);
+    assert.equal(result.primaryEmailDiffers, true);
+  });
+
+  test(`[B4][1.10] Zeke 12/19: the same email in another case or with spaces is not a difference on the ${label}`, () => {
+    const result = buildEmployeePayloadForContactId(
+      { primaryEmail: " Stored@Example.com ", externalSystemId: "1000001" },
+      shape
+    );
+    assert.equal(result.payload.primaryEmail, "stored@example.com");
+    assert.equal(result.primaryEmailDiffers, false);
   });
 
   test(`[B4][1.10] a linked update with a blank HubSpot primary email sends the one CentralReach holds on the ${label}`, () => {
@@ -1219,9 +1212,26 @@ for (const [label, shape] of [
       );
       assert.equal(result.payload.primaryEmail, "stored@example.com");
       assert.equal(result.preservedPrimaryEmail, true);
+      assert.equal(result.primaryEmailDiffers, false, "a blank HubSpot email is no difference");
     }
   });
 }
+
+test("[B4][1.10] Zeke 12/19: CentralReach's email is sent back exactly as held (not trimmed or lower-cased)", () => {
+  const result = buildEmployeePayloadForContactId(
+    { primaryEmail: "hubspot@example.com" },
+    { contact: { primaryEmail: " Held@Example.com" } }
+  );
+  assert.equal(result.payload.primaryEmail, " Held@Example.com");
+  assert.equal(result.primaryEmailDiffers, true);
+});
+
+test("[B4][1.10] Zeke 12/19: a read with no primary email leaves the payload's email as it is, with no difference flagged", () => {
+  const result = buildEmployeePayloadForContactId({ primaryEmail: "hubspot@example.com" }, { contact: {} });
+  assert.equal(result.payload.primaryEmail, "hubspot@example.com");
+  assert.equal(result.preservedPrimaryEmail, false);
+  assert.equal(result.primaryEmailDiffers, false);
+});
 
 test("[G17] client lookup is a GET by the Case record ID and a 200 reads contact.contactId", async () => {
   assert.equal(typeof centralReach.findClientByExternalSystemId, "function");

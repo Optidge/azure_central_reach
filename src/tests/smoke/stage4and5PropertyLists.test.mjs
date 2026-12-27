@@ -194,7 +194,7 @@ test("[C10][4.16] the Care Coordinator is the Case owner (Q-054): hubspot_owner_
 });
 
 test("[BR13][4.17] the Case mustTrigger and system lists are unchanged, and no property sits in two lists", () => {
-  assert.deepEqual([...CASE_PROPERTIES.mustTrigger], ["enter_in_central_reach"]);
+  assert.deepEqual([...CASE_PROPERTIES.mustTrigger], []);
   assert.deepEqual(
     sorted(CASE_PROPERTIES.system),
     sorted([
@@ -207,7 +207,9 @@ test("[BR13][4.17] the Case mustTrigger and system lists are unchanged, and no p
       "last_sync_at",
       "last_sync_status",
       "last_sync_error",
-      "central_reach_link_to_client"
+      "central_reach_link_to_client",
+      // 12/22: the create signal; HubSpot sets it, with the stage (dealstage is mapped).
+      "hs_v2_date_entered_1213733979"
     ])
   );
   const all = caseRequestProperties();
@@ -372,21 +374,22 @@ test("[B11][5.7] the BCBA Care Coordinator is the record owner (Q-054): hubspot_
 // --- Both employee objects ---
 
 test("[BR10][5.3] the employee mustTrigger, signalOnly and system lists are unchanged, and no property sits in two lists", () => {
-  // 12/15 Zeke: `send_to_onboarding`, the create signal, is in mustTrigger.
+  // 12/22: `entered_in_centralreach`, the status, and `checkpoints__hiring`, half of the create signal.
   // Danny item 4 (12/11): the start dates that set a placeholder employee Active (names pending Sara).
   // Zeke 12/11 (S6): `inactive`, the Inactive signal.
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.mustTrigger), [
     "btrbt_in_cr_checklist",
+    "checkpoints__hiring",
+    "entered_in_centralreach",
     "final_confirmed_start_date_1",
     "final_confirmed_start_date_2",
-    "inactive",
-    "send_to_onboarding"
+    "inactive"
   ]);
   // Zeke 12/14: the BCBA activation property is ucaba_email_address, which is mapped (not here).
   assert.deepEqual(sorted(BCBA_PROPERTIES.mustTrigger), [
     "bcba_in_cr_checklist",
-    "inactive",
-    "send_to_onboarding"
+    "entered_in_centralreach",
+    "inactive"
   ]);
   assert.deepEqual([...BT_RBT_PROPERTIES.signalOnly], []);
   assert.deepEqual([...BCBA_PROPERTIES.signalOnly], []);
@@ -400,9 +403,7 @@ test("[BR10][5.3] the employee mustTrigger, signalOnly and system lists are unch
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "test_record",
-    // Zeke 12/18: read ("No- Made Inactive" skip) and written ("Yes - Generic", "Yes").
-    "entered_in_centralreach"
+    "test_record"
   ];
   assert.deepEqual(sorted(BT_RBT_PROPERTIES.system), sorted([...shared, "central_reach_link_to_rt_rbt"]));
   assert.deepEqual(sorted(BCBA_PROPERTIES.system), sorted([...shared, "central_reach_record_link"]));

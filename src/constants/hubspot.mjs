@@ -21,6 +21,10 @@ export const HUBSPOT_EMPLOYEE_TYPES = {
 
 export const HUBSPOT_EMPLOYEE_TYPE_SET = new Set(Object.values(HUBSPOT_EMPLOYEE_TYPES));
 
+// OUT OF DATE (marked 2026-12-27): the next comment describes placeholders made before 12/22. Now nobody is
+// created without one of these values and everyone enters Active (src/lib/syncEligibility.mjs). Since 12/19
+// an update keeps CentralReach's primary email, so filling the United Care email no longer switches it.
+// The 12/22 rules use the BT/RBT start date names below; whether Sara has confirmed them is not recorded here.
 // Danny item 4 (12/11; Zeke QU a, QV a): the property that makes a created employee Active. An
 // employee the integration creates without one is set Inactive in CentralReach, and set Active once
 // any of these is filled (src/lib/placeholderActivation.mjs). This is the only place they are named.
@@ -36,6 +40,8 @@ export const EMPLOYEE_START_DATE_PROPERTIES = Object.freeze({
   ])
 });
 
+// OUT OF DATE (marked 2026-12-27): since 12/18 this signal deactivates BCBAs only, and since 12/22 a change of
+// `entered_in_centralreach` to "Yes" can set a person Active again (src/lib/employeeStatus.mjs).
 // The Inactive signal (Zeke 12/11, S6): the BCBA and BT/RBT property `inactive` = "Inactive", set
 // by the HubSpot "Make Inactive" flows on Disqualified / Terminated / Resigned. A linked employee
 // that carries it is set Inactive in CentralReach and never re-activated by the integration
@@ -45,14 +51,19 @@ export const EMPLOYEE_INACTIVE_SIGNAL = Object.freeze({
   value: "Inactive"
 });
 
+// OUT OF DATE (marked 2026-12-27): the BCBA option list below is from 12/19. Production has had the BCBA option
+// "No- Made Inactive" since (read 12/23); the sandbox still had only "Yes" then.
 // Zeke 12/18: the BCBA and BT/RBT property `entered_in_centralreach` (BT/RBT "Entered in Central
 // Reach", BCBA "Enter BCBA in CentralReach"). Stored option values, read 12/19 in sandbox 52311591
 // and production 50317927:
 //   BT/RBT: "Yes" (label "Yes - Active" / "Active"), "Yes - Generic", "No- Made Inactive".
 //   BCBA:   "Yes" only. "Yes - Generic" and "No- Made Inactive" are not options of the BCBA
 //           property, so the integration does not write "Yes - Generic" to a BCBA
-//           (ENTERED_IN_CENTRALREACH_WRITABLE below) and no BCBA can hold "No- Made Inactive" today.
-// "No- Made Inactive": a linked employee gets no CentralReach call (src/lib/syncEligibility.mjs).
+//           (ENTERED_IN_CENTRALREACH_WRITABLE below). For a BCBA to be made Inactive from HubSpot,
+//           the property needs an option with the stored value "No- Made Inactive".
+// 12/22: this property is the Active / Inactive status. "Yes" is Active and "No- Made Inactive" is
+// Inactive; a change between them is sent to CentralReach (src/lib/employeeStatus.mjs). While
+// Inactive, a linked employee gets no other update (src/lib/syncEligibility.mjs).
 // "Yes - Generic" / "Yes": written by the integration for a placeholder it creates and for its
 // activation (src/lib/enteredInCentralReach.mjs). The integration never writes "No- Made Inactive".
 export const ENTERED_IN_CENTRALREACH = Object.freeze({
@@ -82,15 +93,24 @@ export const CASE_EXCLUDED_STAGE_IDS = Object.freeze([
   "1332962645" // Lost in the Shuffle
 ]);
 
-// Guide Requirement 1 entry gate (the Case create signal): a multi-checkbox that must contain Yes.
-export const CASE_ENTRY_PROPERTY = "enter_in_central_reach";
-export const ENTRY_YES_VALUE = "Yes";
-// The BCBA and BT/RBT create signal (Zeke 2026-12-15: "Sandbox Test = True plus the employee's own
-// create trigger"; the HubSpot create workflows enrol on it). An unlinked employee is created only
-// when it is true (stored value "true", shown as Yes; BT/RBT also has the option NA, which is not
-// true). It replaces the create gate box `centralreach_creates_only` (12/11), which the code no
-// longer reads (src/lib/syncEligibility.mjs employeeCreateSignalIsSet).
-export const EMPLOYEE_CREATE_SIGNAL_PROPERTY = "send_to_onboarding";
+// The Case create signal (12/22): "When the case reaches Intake Complete." Client Pipeline stage
+// 1213733979, the same ID in production 50317927 and sandbox 52311591. HubSpot fills the "Date
+// entered" property of a stage when a Case enters it and keeps it when the Case moves on, so a Case
+// that already left Intake Complete still counts as having reached it. It replaces
+// enter_in_central_reach contains Yes, which the code no longer reads.
+export const CASE_CREATE_STAGE_ID = "1213733979";
+export const CASE_CREATE_REACHED_PROPERTY = `hs_v2_date_entered_${CASE_CREATE_STAGE_ID}`;
+// The BCBA and BT/RBT create signals (12/22), decided in src/lib/syncEligibility.mjs
+// (employeeCreateSignalIsSet). They replace send_to_onboarding = true, which is no longer read.
+//   BCBA:   the United Care email, `ucaba_email_address`, holds a valid @unitedcareaba.com email.
+//   BT/RBT: Hiring Checkpoints, `checkpoints__hiring` (checkboxes, stored ";"-separated), contains
+//           one of the values below AND a final confirmed start date (1 or 2) is filled.
+// Production 12/23: the later checkpoints usually replace "1. Cleared to be Assigned" instead of
+// being added to it. To count a later checkpoint as cleared, add its stored value to this list.
+export const BCBA_CREATE_EMAIL_PROPERTY = "ucaba_email_address";
+export const BCBA_CREATE_EMAIL_DOMAIN = "unitedcareaba.com";
+export const BT_RBT_CREATE_CHECKPOINT_PROPERTY = "checkpoints__hiring";
+export const BT_RBT_CREATE_CHECKPOINT_VALUES = Object.freeze(["1. Cleared to be Assigned"]);
 // Sandbox rounds are named in docs/workstreams/architecture-update/SANDBOX-TEST-PLAN.md.
 // sandbox_test_field = true. test_record stays blank. npm test does not create those records.
 export const TEST_RECORD_PROPERTY = "test_record";

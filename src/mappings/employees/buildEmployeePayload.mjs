@@ -73,6 +73,9 @@ export const BCBA_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
 // `ucaba_email_address` only, as under Q-058: a blank one keeps CentralReach's email (decision 47).
 // Both blank: the missing field named is `ucaba_email_address`, as before. Every email is sent
 // trimmed and lower-cased (readEmail).
+// Zeke 12/19 (INA-B4): the mapped email is sent on a create only. An update sends back the email
+// CentralReach holds (its PUT cannot change it; buildEmployeePayloadForContactId) and compares the
+// mapped one with it, for the change hash and the "differs" warning.
 export const BCBA_PRIMARY_EMAIL_PROPERTY = "ucaba_email_address";
 export const BCBA_FALLBACK_EMAIL_PROPERTY = "email";
 

@@ -4,8 +4,11 @@
 // 1. "Anything marked No-made inactive does not need updates in Central reach." A linked employee
 //    whose value is "No- Made Inactive" gets no CentralReach call of any kind (no field update, no
 //    placeholder activation, no Inactive-signal PUT, no labels) and no HubSpot write: the
-//    eligibility gate skips it with reason `made_inactive` (src/lib/syncEligibility.mjs). A create
-//    (no CentralReach record linked yet) is not changed by it.
+//    eligibility gate skips it with reason `made_inactive` (src/lib/syncEligibility.mjs). An
+//    employee not linked yet is not created while it holds it (12/23). 12/22: except the change to Inactive
+//    itself, which is sent once (src/lib/employeeStatus.mjs).
+// OUT OF DATE (marked 2026-12-27): point 2 applies only to placeholders created before 12/22. No new placeholder
+// is made, so a new employee is never set to "Yes - Generic".
 // 2. "update the Enter into CentralReach field to Yes - Generic when their start dates are
 //    unknown. Then, when start dates are known, flip 'Entered into CentralReach' = yes and the
 //    employee record in CentralReach to active." The integration writes:

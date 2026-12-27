@@ -165,9 +165,9 @@ test("[BR16][3.13] a core field the CentralReach read does not hold is left out 
   assert.equal(Object.prototype.hasOwnProperty.call(lastPutBody(cr), "addressLine2"), false);
 });
 
-// Row 1.10 changed on 2026-11-21: a filled HubSpot primary email is sent; the External System ID
-// rule (rule 5.4) is unchanged.
-test("[BR16][3.13] the update sends the External System ID CentralReach holds, and a filled HubSpot primary email", async () => {
+// Row 1.10, Zeke 12/19 (replaces 2026-11-21): the employee PUT requires both values on file, so
+// the update sends back the External System ID and the primary email CentralReach holds.
+test("[BR16][3.13] the update sends the External System ID and the primary email CentralReach holds, not a filled HubSpot email (Zeke 12/19)", async () => {
   const { cr } = setup();
   seedStoredEmployee(cr, "5001", "1000001");
   const record = stage3Bt({ employee_id: "5001", email: "new-in-hubspot@example.com" });
@@ -175,7 +175,7 @@ test("[BR16][3.13] the update sends the External System ID CentralReach holds, a
 
   const body = lastPutBody(cr);
   assert.equal(body.externalSystemId, "1000001");
-  assert.equal(body.primaryEmail, "new-in-hubspot@example.com");
+  assert.equal(body.primaryEmail, "stored@example.com");
 });
 
 test("[BR16][3.13] a primary email the integration wrote and HubSpot then blanked is not cleared: the email CentralReach holds is sent (row 1.10)", async () => {
@@ -265,7 +265,7 @@ test("[B5][T2][3.13] a BCBA and a BT/RBT created with their date of birth: a lat
       name: "BCBA",
       run: runBcba,
       // Danny item 4 (QX a): a start date at create, so no Inactive PUT follows the create.
-      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "3/2/1985", bcba_informed_start_date: "2026-12-15" }),
+      record: stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@unitedcareaba.com", date_of_birth: "3/2/1985", bcba_informed_start_date: "2026-12-15" }),
       sent: "1985-03-02"
     },
     {

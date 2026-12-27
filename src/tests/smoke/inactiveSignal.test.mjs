@@ -1,8 +1,8 @@
 // The Inactive signal (Zeke 12/11, S6; scope Zeke 12/18): a linked BCBA whose HubSpot `inactive`
 // = "Inactive" is set Inactive in CentralReach (PUT isActive false), once, in the same run, before
 // labels, while BCBA_INACTIVE_SIGNAL_DEACTIVATE is on (not set = on). The integration never
-// re-activates it: the signal cleared or a start date filled leave it Inactive. A create with the
-// signal on: POST, then PUT isActive false. Without the signal nothing changes (QY a: a stage move
+// re-activates it: the signal cleared or a start date filled leave it Inactive. 12/23: an
+// unlinked BCBA with the signal on is not created. Without the signal nothing changes (QY a: a stage move
 // with `inactive` blank never deactivates).
 // Zeke 12/18: "For now never deactivate the bt's/rbt's." A BT/RBT, and a BCBA with the setting
 // false, is never set Inactive for the signal, on a create run or an update run, and the signal
@@ -26,7 +26,7 @@ import {
 } from "../../lib/placeholderActivation.mjs";
 import { EMPLOYEE_INACTIVE_SIGNAL } from "../../constants/hubspot.mjs";
 import { employeeRequestProperties } from "../../mappings/employees/employeeProperties.mjs";
-import { employeeConfig, employeeWorkflowDeps, httpError, timeoutError } from "./stage2Fakes.mjs";
+import { createdBefore1222, employeeConfig, employeeWorkflowDeps, httpError, timeoutError } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
   BT_LINK,
@@ -75,7 +75,7 @@ const BASE_TYPES = [
     link: BT_LINK,
     dateProperty: "final_confirmed_start_date_1",
     filled: (date) => date,
-    newRecord: (properties = {}) => stage3Bt({ employee_id: "", ...properties })
+    newRecord: (properties = {}) => stage3Bt({ employee_id: "", final_confirmed_start_date_1: "", ...properties })
   }
 ];
 const [BCBA, BT_RBT] = BASE_TYPES;
@@ -95,12 +95,12 @@ const NEVER_DEACTIVATED = [
 function run(type, record, logs = []) {
   return runEmployeeSyncWorkflow(
     { recordId: type.recordId, employeeType: type.employeeType },
-    employeeWorkflowDeps({ record, logs, config: type.config || employeeConfig() })
+    { ...employeeWorkflowDeps({ record, logs, config: type.config || employeeConfig() }), ...createdBefore1222 }
   );
 }
-// The pending BT/RBT decision (PENDING ZEKE, src/lib/placeholderActivation.mjs): is a placeholder with
+// The BT/RBT decision (decided, Zeke 12/19: activate; src/lib/placeholderActivation.mjs): is a placeholder with
 // the signal on activated by its start date? The worker tests follow the constant; only the
-// "PENDING ZEKE" test pins its value.
+// "decided, Zeke 12/19" test pins its value.
 const signalActivates = (type) => !(type.employeeType === "bt_rbt" && BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION);
 const signalCodes = (logs) =>
   logs.map((entry) => entry.meta?.code).filter((code) => /^INACTIVE_SIGNAL_/.test(code ?? ""));
@@ -205,7 +205,7 @@ test("[BR12][Danny-4] the Inactive signal: `inactive` = Inactive only; requested
   assert.equal(activationAllowed({ employeeType: "bcba", properties: SIGNAL, bcbaInactiveSignalDeactivate: false }), true);
   assert.equal(activationAllowed({ employeeType: "bt_rbt", properties: SIGNAL }), !BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION);
   assert.equal(activationAllowed({ employeeType: "bt_rbt", properties: CLEARED }), true);
-  const bcbaFilled = { ucaba_email_address: "pat@ucaba.example", ...SIGNAL };
+  const bcbaFilled = { ucaba_email_address: "pat@unitedcareaba.com", ...SIGNAL };
   const btDated = { final_confirmed_start_date_1: START_DATE, ...SIGNAL };
   for (const status of Object.values(PLACEHOLDER_STATUS)) {
     assert.notEqual(placeholderIsActive({ status, employeeType: "bcba", properties: bcbaFilled }), true, status);
@@ -301,10 +301,13 @@ for (const type of DEACTIVATED) {
     assert.equal((await run(type, record)).status, "success");
     assert.deepEqual(changes, [{ id, to: false }]);
     if (type.employeeType === "bcba") {
-      // Zeke 12/14 (assumption): with the signal on, the United Care email still becomes the
-      // CentralReach primary email; only the activation is blocked.
+      // Zeke 12/19 (replaces the 12/14 assumption that the United Care email still becomes the
+      // CentralReach primary email): the employee PUT cannot change the email, so the email the
+      // BCBA was created with is sent back; only the activation is blocked.
+      const created = cr.calls.find((call) => call.name === EMPLOYEE_POST);
       const put = cr.calls.slice(signalStart).find((call) => call.name === EMPLOYEE_PUT);
-      assert.equal(put.body.primaryEmail, type.filled(START_DATE));
+      assert.equal(put.body.primaryEmail, created.body.primaryEmail);
+      assert.notEqual(put.body.primaryEmail, type.filled(START_DATE));
       assert.equal(put.body.isActive, false);
     }
     let link = savedLink(container, type.link);
@@ -338,32 +341,18 @@ for (const type of DEACTIVATED) {
     assert.deepEqual(changes, [{ id, to: false }]);
   });
 
-  test(`[BR12][Danny-4] ${type.name}: created with the signal on (start date filled or not): POST, then PUT isActive false once`, async () => {
+  test(`[BR12][12/23] ${type.name}: not linked, the signal on (start date filled or not): not created and nothing written; the signal cleared: created`, async () => {
     for (const dated of [true, false]) {
-      const { container, cr } = setup();
-      const changes = keepIsActive(cr);
+      const { cr } = setup();
       const record = type.newRecord({ ...SIGNAL, ...(dated ? { [type.dateProperty]: type.filled(START_DATE) } : {}) });
-      const logs = [];
-      const result = await run(type, record, logs);
-      assert.equal(result.status, "success");
-      assert.equal(result.operation, "create");
-      const id = String(result.crContactId);
-      const names = cr.calls.map((call) => call.name);
-      const postAt = names.indexOf(EMPLOYEE_POST);
-      assert.equal(names[postAt + 1], EMPLOYEE_GET, `dated ${dated}`);
-      assert.equal(names[postAt + 2], EMPLOYEE_PUT, `dated ${dated}`);
-      assert.deepEqual(isActivePuts(cr), [false], `dated ${dated}`);
-      assert.deepEqual(changes, [{ id, to: false }]);
-      assert.equal(record.properties.employee_id, id);
-      const link = savedLink(container, type.link);
-      assert.equal(link.inactiveSignalContactId, id);
-      assert.equal(link.placeholderStatus, null);
-      assert.equal(logs.some((entry) => entry.meta?.code === INACTIVE_SIGNAL_CODES.DEACTIVATED), true);
+      const result = await run(type, record);
+      assert.equal(result.status, "skipped");
+      assert.equal(result.reason, "inactive_not_created");
+      assert.equal(cr.count(EMPLOYEE_POST), 0, `dated ${dated}`);
+      assert.deepEqual(record.writes, [], `dated ${dated}`);
 
-      // The next run (signal cleared, date filled): nothing re-activates it.
-      Object.assign(record.properties, CLEARED, { [type.dateProperty]: type.filled(START_DATE) });
-      await run(type, record);
-      assert.deepEqual(changes, [{ id, to: false }], `dated ${dated}`);
+      Object.assign(record.properties, CLEARED);
+      assert.equal((await run(type, record)).operation, "create", `dated ${dated}`);
     }
   });
 
@@ -427,25 +416,6 @@ for (const type of DEACTIVATED) {
     assert.equal(savedLink(container, type.link).inactiveSignalContactId, "5100");
   });
 
-  test(`[BR12][BR21][Danny-4] ${type.name}: the PUT right after a create with the signal fails (400): ${INACTIVE_SIGNAL_CODES.DEACTIVATE_FAILED}; the next run sends it again`, async () => {
-    const { container, cr } = setup();
-    const record = type.newRecord({ ...SIGNAL, [type.dateProperty]: type.filled(START_DATE) });
-    cr.fail(EMPLOYEE_PUT, httpError(400));
-    const logs = [];
-    const result = await run(type, record, logs);
-    assert.equal(result.status, "error");
-    const id = String(result.crContactId);
-    assert.equal(record.properties.employee_id, id);
-    const warning = logs.find((entry) => entry.meta?.code === INACTIVE_SIGNAL_CODES.DEACTIVATE_FAILED);
-    assert.equal(warning?.meta.crContactId, id);
-    assert.deepEqual(Object.keys(warning.meta).sort(), WARNING_KEYS);
-
-    assert.equal((await run(type, record)).status, "success");
-    assert.equal(cr.count(EMPLOYEE_POST), 1);
-    assert.deepEqual(isActivePuts(cr), [false, false]);
-    assert.equal(savedLink(container, type.link).inactiveSignalContactId, id);
-  });
-
   test(`[BR12][Danny-4] ${type.name}: CentralReach already holds isActive false (staff set it): the signal sends no PUT and saves the marker`, async () => {
     const { container, cr } = setup();
     faithfulCr(cr);
@@ -495,14 +465,15 @@ for (const type of DEACTIVATED) {
     assert.equal(savedLink(container, type.link).inactiveSignalContactId, "5100");
   });
 
-  test(`[BR12][BR3][Danny-4] ${type.name}: created with the signal on and the POST answer lost: the next run links to its own create and sets it Inactive once, with no second POST`, async () => {
+  test(`[BR12][BR3][Danny-4] ${type.name}: the signal set after a create whose POST answer was lost: the next run links to its own create and sets it Inactive once, with no second POST`, async () => {
     const { container, cr } = setup();
     const changes = keepIsActive(cr);
-    const record = type.newRecord({ ...SIGNAL, [type.dateProperty]: type.filled(START_DATE) });
+    const record = type.newRecord({ [type.dateProperty]: type.filled(START_DATE) });
     cr.fail(EMPLOYEE_POST, timeoutError(), { afterHandling: true });
     await assert.rejects(run(type, record), (error) => error.code === "CR_CREATE_OUTCOME_UNKNOWN");
     assert.equal(cr.employees.size, 1);
     assert.deepEqual(isActivePuts(cr), []);
+    Object.assign(record.properties, SIGNAL);
 
     const result = await run(type, record);
     assert.equal(result.status, "success");
@@ -521,10 +492,10 @@ for (const type of DEACTIVATED) {
     assert.equal(cr.calls.length, quiet);
   });
 
-  test(`[BR12][BR3][Danny-4] ${type.name}: created with the signal on and Cosmos refuses every link save after the POST: the next run recovers with no second POST and sets it Inactive`, async () => {
+  test(`[BR12][BR3][Danny-4] ${type.name}: the signal set after a create where Cosmos refused every link save after the POST: the next run recovers with no second POST and sets it Inactive`, async () => {
     const { container, cr } = setup();
     const changes = keepIsActive(cr);
-    const record = type.newRecord({ ...SIGNAL });
+    const record = type.newRecord();
     // The marker saved before the POST goes through; every save after it fails.
     const state = { failing: false, refused: 0 };
     container.beforeWrite = (operation, doc) => {
@@ -546,6 +517,7 @@ for (const type of DEACTIVATED) {
     assert.equal(savedLink(container, type.link).inactiveSignalContactId ?? null, null);
 
     state.failing = false;
+    Object.assign(record.properties, SIGNAL);
     const result = await run(type, record);
     assert.equal(result.status, "success");
     const id = String(result.crContactId);
@@ -628,7 +600,7 @@ for (const type of NEVER_DEACTIVATED) {
     assert.deepEqual(signalCodes(logs), []);
 
     // The start filled, signal still on: PUT isActive true (the signal does not block it; for a
-    // BT/RBT this is the PENDING ZEKE decision, signalActivates).
+    // BT/RBT this is the decided-12/19 activate rule, signalActivates).
     record.properties[type.dateProperty] = type.filled(START_DATE);
     // Held (the flipped decision): nothing to send, so the run is a noop.
     assert.equal((await run(type, record, logs)).status, signalActivates(type) ? "success" : "noop");
@@ -660,11 +632,11 @@ for (const type of NEVER_DEACTIVATED) {
   });
 }
 
-// PENDING ZEKE (12/18): the one open BT/RBT edge, pinned here. Zeke confirmed: created Inactive as a placeholder,
-// activated once a start date is filled, never deactivated after that. Open: a placeholder not yet activated whose
-// `inactive` signal is on when its start date is filled. Assumed: activate (the signal is ignored for a BT/RBT). To
+// Decided, Zeke 12/19 ("yes"): the BT/RBT edge, pinned here. Zeke confirmed: created Inactive as a placeholder,
+// activated once a start date is filled, never deactivated after that. The edge: a placeholder not yet activated whose
+// `inactive` signal is on when its start date is filled is activated (the signal is ignored for a BT/RBT). To
 // flip it, set BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION to true and this test's expected values.
-test("[BR12][Danny-4] PENDING ZEKE: a BT/RBT placeholder whose signal is on when its start date is filled is activated (assumed)", async () => {
+test("[BR12][Danny-4] decided, Zeke 12/19: a BT/RBT placeholder whose signal is on when its start date is filled is activated", async () => {
   assert.equal(BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION, false);
   const dated = { final_confirmed_start_date_1: START_DATE, ...SIGNAL };
   assert.equal(activationAllowed({ employeeType: "bt_rbt", properties: dated }), true);
@@ -742,7 +714,7 @@ test("[BR12][Danny-4] the `inactive` key missing from the HubSpot answer is a fa
   for (const type of TYPES) {
     const { cr } = setup();
     const record = type.newRecord();
-    const deps = employeeWorkflowDeps({ record });
+    const deps = { ...employeeWorkflowDeps({ record }), ...createdBefore1222 };
     const reader = async (id, objectTypeId, names) => {
       const answer = record.read();
       for (const name of names) {

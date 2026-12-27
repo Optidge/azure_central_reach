@@ -22,8 +22,9 @@ import {
   placeholderStatusFor
 } from "../../lib/placeholderActivation.mjs";
 import { EMPLOYEE_START_DATE_PROPERTIES } from "../../constants/hubspot.mjs";
+import { PRIMARY_EMAIL_DIFFERS_WARNING } from "../../lib/centralReachClient.mjs";
 import { employeeRequestProperties } from "../../mappings/employees/employeeProperties.mjs";
-import { employeeWorkflowDeps, httpError, timeoutError } from "./stage2Fakes.mjs";
+import { createdBefore1222, employeeWorkflowDeps, httpError, timeoutError } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
   BT_LINK,
@@ -64,14 +65,14 @@ const TYPES = [
     link: BT_LINK,
     dateProperty: "final_confirmed_start_date_1",
     filled: (date) => date,
-    newRecord: (properties = {}) => stage3Bt({ employee_id: "", ...properties })
+    newRecord: (properties = {}) => stage3Bt({ employee_id: "", final_confirmed_start_date_1: "", ...properties })
   }
 ];
 
 function run(type, record, logs = [], clock = null) {
   return runEmployeeSyncWorkflow(
     { recordId: type.recordId, employeeType: type.employeeType },
-    { ...employeeWorkflowDeps({ record, logs }), ...(clock ? { now: clock.now } : {}) }
+    { ...employeeWorkflowDeps({ record, logs }), ...createdBefore1222, ...(clock ? { now: clock.now } : {}) }
   );
 }
 
@@ -120,7 +121,7 @@ test("[BR12][Danny-4] the activation properties live in one constant; filled cou
       assert.equal(employeeRequestProperties(type).includes(name), true, `${type} requests ${name}`);
     }
   }
-  assert.equal(hasConfirmedStartDate("bcba", { ucaba_email_address: "pat@ucaba.example" }), true);
+  assert.equal(hasConfirmedStartDate("bcba", { ucaba_email_address: "pat@unitedcareaba.com" }), true);
   assert.equal(hasConfirmedStartDate("bcba", { ucaba_email_address: "  " }), false);
   // Zeke 12/14: bcba_informed_start_date and `email` no longer activate a BCBA.
   assert.equal(hasConfirmedStartDate("bcba", { bcba_informed_start_date: START_DATE }), false);
@@ -138,7 +139,7 @@ test("[BR12][Danny-4] the activation properties live in one constant; filled cou
 test("[BR12][Danny-4] the decision: Inactive at create without a date; Active once filled; nothing after; only for the saved CR ID", () => {
   const { DEACTIVATE_PENDING, AWAITING_START_DATE } = PLACEHOLDER_STATUS;
   assert.equal(placeholderStatusAtCreate("bcba", {}), DEACTIVATE_PENDING);
-  assert.equal(placeholderStatusAtCreate("bcba", { ucaba_email_address: "pat@ucaba.example" }), null);
+  assert.equal(placeholderStatusAtCreate("bcba", { ucaba_email_address: "pat@unitedcareaba.com" }), null);
   assert.equal(
     placeholderStatusAtCreate("bcba", { email: "pat@uca.example", bcba_informed_start_date: START_DATE }),
     DEACTIVATE_PENDING
@@ -403,7 +404,15 @@ test("[BR12][Danny-4] a create whose answer never arrived: the next run links it
 const BCBA_TYPE = TYPES.find((item) => item.name === "BCBA");
 const UCA_EMAIL = "pat.work@ucaba.example";
 
-test("[BR12][B4][Danny-4] Zeke 12/14 BCBA: no United Care email at create: created from email, set Inactive; filling ucaba_email_address sends one PUT with isActive true and the UCA email; no second create", async () => {
+// Zeke 12/19 (INA-B4): CentralReach's employee PUT cannot change the primary email, so the
+// activation PUT keeps the email the BCBA was created with; the switch to the UCA email is a hand
+// change in CentralReach, flagged by one warning. "A placeholder BCBA still goes Active once its
+// United Care email is valid."
+function emailWarnings(logs) {
+  return logs.filter((entry) => entry.message === PRIMARY_EMAIL_DIFFERS_WARNING.message);
+}
+
+test("[BR12][B4][Danny-4] Zeke 12/14, 12/19 BCBA: no United Care email at create: created from email, set Inactive; filling ucaba_email_address sends one PUT with isActive true and CentralReach's email, one warning; no second create", async () => {
   const type = BCBA_TYPE;
   const { container, cr } = setup();
   const changes = keepIsActive(cr);
@@ -417,11 +426,17 @@ test("[BR12][B4][Danny-4] Zeke 12/14 BCBA: no United Care email at create: creat
 
   record.properties.ucaba_email_address = UCA_EMAIL;
   const start = cr.calls.length;
-  assert.equal((await run(type, record)).status, "success");
+  const logs = [];
+  assert.equal((await run(type, record, logs)).status, "success");
   const puts = cr.calls.slice(start).filter((call) => call.name === EMPLOYEE_PUT);
-  assert.equal(puts.length, 1, "one PUT carries both");
+  assert.equal(puts.length, 1, "one PUT activates");
   assert.equal(puts[0].body.isActive, true);
-  assert.equal(puts[0].body.primaryEmail, UCA_EMAIL);
+  assert.equal(puts[0].body.primaryEmail, "pat@uca.example", "CentralReach's email is kept");
+  assert.equal(cr.employees.get(id).primaryEmail, "pat@uca.example");
+  assert.equal(emailWarnings(logs).length, 1);
+  assert.equal(emailWarnings(logs)[0].meta.crContactId, id);
+  assert.equal(JSON.stringify(logs).includes(UCA_EMAIL), false);
+  assert.equal(record.properties.last_sync_status, "success");
   assert.equal(puts[0].url.endsWith(`/${id}`), true);
   assert.deepEqual(changes, [
     { id, to: false },
@@ -429,7 +444,7 @@ test("[BR12][B4][Danny-4] Zeke 12/14 BCBA: no United Care email at create: creat
   ]);
   assert.equal(savedLink(container, type.link).placeholderStatus, null);
   // Duplicate safety: the employee is found by its CR ID and External System ID, never by email,
-  // so the email switch makes no second create.
+  // so the new UCA email makes no second create.
   assert.equal(cr.count(EMPLOYEE_POST), 1);
   assert.equal(record.properties.employee_id, id);
   const quiet = cr.calls.length;
@@ -475,7 +490,7 @@ test("[BR12][Danny-4] Zeke 12/14 BCBA: filling bcba_informed_start_date alone no
   assert.equal(savedLink(container, type.link).placeholderStatus, PLACEHOLDER_STATUS.AWAITING_START_DATE);
 });
 
-test("[BR12][B4][Danny-4] Zeke 12/14 BCBA: the activation PUT fails: the next run sends isActive true and the UCA email again, together", async () => {
+test("[BR12][B4][Danny-4] Zeke 12/14, 12/19 BCBA: the activation PUT fails: the next run sends isActive true again, with CentralReach's email", async () => {
   const type = BCBA_TYPE;
   const { container, cr } = setup();
   const record = type.newRecord();
@@ -489,27 +504,13 @@ test("[BR12][B4][Danny-4] Zeke 12/14 BCBA: the activation PUT fails: the next ru
   const retry = cr.calls.slice(start).filter((call) => call.name === EMPLOYEE_PUT);
   assert.equal(retry.length, 1);
   assert.equal(retry[0].body.isActive, true);
-  assert.equal(retry[0].body.primaryEmail, UCA_EMAIL);
+  assert.equal(retry[0].body.primaryEmail, "pat@uca.example");
   assert.equal(cr.count(EMPLOYEE_POST), 1);
   assert.equal(savedLink(container, type.link).placeholderStatus, null);
 });
 
 // --- Follow-up 12/14: "The email needs to be valid." (review S2) and the fall back only for a
 // create and a placeholder held Inactive (review S1) ---
-
-// Like keepIsActive, and the PUT also stores the primary email it sends, as the live one does.
-function keepIsActiveAndEmail(cr) {
-  const changes = keepIsActive(cr);
-  const keep = cr.onRequest;
-  cr.onRequest = (name, request) => {
-    keep(name, request);
-    const stored = name === EMPLOYEE_PUT ? cr.employees.get(request.url.split("/").at(-1)) : null;
-    if (stored && Object.hasOwn(request.body || {}, "primaryEmail")) {
-      stored.primaryEmail = request.body.primaryEmail;
-    }
-  };
-  return changes;
-}
 
 const BAD_UCA = "pat.work-at-ucaba";
 const UNREADABLE_UCA_NOTE = "Synced; not sent (unreadable value): ucaba_email_address";
@@ -534,10 +535,10 @@ test("[BR12][B4][BR21][Danny-4] Zeke 12/14 BCBA: a malformed ucaba_email_address
   assert.equal(JSON.stringify(cr.calls).includes(BAD_UCA), false);
 });
 
-test("[BR12][B4][BR21][Danny-4] Zeke 12/14 BCBA: a malformed ucaba_email_address on a placeholder: no activation, no email switch, stays Inactive; fixed, it activates and switches in one PUT", async () => {
+test("[BR12][B4][BR21][Danny-4] Zeke 12/14, 12/19 BCBA: a malformed ucaba_email_address on a placeholder: no activation, stays Inactive; fixed, it activates in one PUT and CentralReach keeps its email", async () => {
   const type = BCBA_TYPE;
   const { container, cr } = setup();
-  const changes = keepIsActiveAndEmail(cr);
+  const changes = keepIsActive(cr);
   const record = type.newRecord();
   const id = String((await run(type, record)).crContactId);
 
@@ -558,40 +559,45 @@ test("[BR12][B4][BR21][Danny-4] Zeke 12/14 BCBA: a malformed ucaba_email_address
 
   record.properties.ucaba_email_address = " Pat.Work@UCABA.example ";
   const fixStart = cr.calls.length;
-  assert.equal((await run(type, record)).status, "success");
+  const fixLogs = [];
+  assert.equal((await run(type, record, fixLogs)).status, "success");
   const fixed = cr.calls.slice(fixStart).filter((call) => call.name === EMPLOYEE_PUT);
   assert.equal(fixed.length, 1);
   assert.equal(fixed[0].body.isActive, true);
-  // Sent trimmed and lower-cased (readEmail).
-  assert.equal(fixed[0].body.primaryEmail, "pat.work@ucaba.example");
+  assert.equal(fixed[0].body.primaryEmail, "pat@uca.example");
+  assert.equal(emailWarnings(fixLogs).length, 1);
   assert.equal(savedLink(container, type.link).placeholderStatus, null);
 });
 
-test("[BR12][B4][Danny-4] Zeke 12/14 (review S1) BCBA: a placeholder held Inactive sends a changed email; once Active, clearing ucaba_email_address keeps the UCA email in CentralReach (never back to email)", async () => {
+test("[BR12][B4][Danny-4] Zeke 12/14 (review S1), 12/19 BCBA: a placeholder held Inactive with a changed email keeps CentralReach's (warned); activation keeps it too; once Active, `email` is no longer compared", async () => {
   const type = BCBA_TYPE;
   const { cr } = setup();
-  keepIsActiveAndEmail(cr);
+  keepIsActive(cr);
   const record = type.newRecord();
   const id = String((await run(type, record)).crContactId);
 
-  // Held Inactive: the fall back applies, so a changed `email` is sent.
+  // Held Inactive: the fall back applies, so a changed `email` is compared, warned, not sent.
   record.properties.email = "pat.new@uca.example";
-  assert.equal((await run(type, record)).status, "success");
-  assert.equal(cr.employees.get(id).primaryEmail, "pat.new@uca.example");
+  const heldLogs = [];
+  assert.equal((await run(type, record, heldLogs)).status, "success");
+  assert.equal(cr.employees.get(id).primaryEmail, "pat@uca.example");
+  assert.equal(emailWarnings(heldLogs).length, 1);
 
-  // Activated with the UCA email.
+  // Activated by the UCA email: Active, CentralReach's email kept.
   record.properties.ucaba_email_address = UCA_EMAIL;
   assert.equal((await run(type, record)).status, "success");
   assert.equal(cr.employees.get(id).isActive, true);
-  assert.equal(cr.employees.get(id).primaryEmail, UCA_EMAIL);
+  assert.equal(cr.employees.get(id).primaryEmail, "pat@uca.example");
 
-  // Active now: the UCA email cleared and `email` changed: CentralReach keeps the UCA email.
+  // Active now: the UCA email cleared and `email` changed: nothing compared, no warning.
   record.properties.ucaba_email_address = "";
   record.properties.email = "pat.other@uca.example";
   record.properties.last_name = "Okonkwo";
-  assert.equal((await run(type, record)).status, "success");
-  assert.equal(cr.employees.get(id).primaryEmail, UCA_EMAIL);
+  const activeLogs = [];
+  assert.equal((await run(type, record, activeLogs)).status, "success");
+  assert.equal(cr.employees.get(id).primaryEmail, "pat@uca.example");
   assert.equal(cr.employees.get(id).isActive, true);
+  assert.equal(emailWarnings(activeLogs).length, 0);
   assert.equal(JSON.stringify(cr.calls).includes("pat.other@uca.example"), false);
 });
 
@@ -635,11 +641,11 @@ test("[BR12][BR21][Danny-4] no value reaches a log line: create, Inactive, faile
   }
 });
 
-test("[BR12][Danny-4] a start-date key missing from the HubSpot answer is a failed read: error, no CentralReach call", async () => {
+test("[BR12][Danny-4] a start-date key missing from the HubSpot answer is a failed read: no CentralReach call, no HubSpot write", async () => {
   const type = TYPES[0];
   const { cr } = setup();
   const record = type.newRecord();
-  const deps = employeeWorkflowDeps({ record });
+  const deps = { ...employeeWorkflowDeps({ record }), ...createdBefore1222 };
   deps.getBcbaRecordById = async (id, objectTypeId, names) => {
     const answer = record.read();
     for (const name of names) {
@@ -650,10 +656,12 @@ test("[BR12][Danny-4] a start-date key missing from the HubSpot answer is a fail
     delete answer.properties[type.dateProperty];
     return answer;
   };
-  const result = await runEmployeeSyncWorkflow({ recordId: type.recordId, employeeType: type.employeeType }, deps);
-  assert.equal(result.status, "error");
-  // Zeke 12/14: the BCBA activation property is also mapped; it is named once.
-  assert.equal(record.properties.last_sync_error, `Missing from the HubSpot answer: ${type.dateProperty}`);
+  // 12/22: it is also the create signal, which the gate reads: a failed read, retried.
+  await assert.rejects(
+    runEmployeeSyncWorkflow({ recordId: type.recordId, employeeType: type.employeeType }, deps),
+    (error) => error.code === "HUBSPOT_READ_FAILED"
+  );
+  assert.deepEqual(record.writes, []);
   assert.equal(cr.calls.length, 0);
 });
 

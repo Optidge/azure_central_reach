@@ -1,3 +1,7 @@
+// OUT OF DATE (marked 2026-12-27): the create triggers here (`send_to_onboarding`, `enter_in_central_reach`) were
+// replaced on 12/22 and src no longer reads them. A record made here is created in CentralReach only if it also meets
+// the 12/22 rules (for example a Case at Intake Complete), and the census (2) below lists the wrong records. See the note at the top of e2e-plan.mjs.
+//
 // Sandbox test records for the E2E run (E2E-RUN-SHEET-2026-11-25.md Revision 3 block, then Revision 2;
 // spec E2E-SCRIPT-CHANGES-SPEC-2026-11-25.md Revision 3 and its "Required fields check"; Zeke's rulings
 // of 2026-11-25 win). Every value, push, check and expectation comes from scripts/sandbox/e2e-plan.mjs.
@@ -73,7 +77,7 @@ import { careCoordinatorValue } from "../../src/mappings/shared/careCoordinator.
 import { updateBodyFromRead, clientPutKey, unsendableSsnKey } from "../../src/lib/mappedState.mjs";
 import { CENTRAL_REACH_SENDABLE_LABEL_IDS } from "../../src/constants/centralReach.mjs";
 import { SETTLE_FIRST_WAIT_MS, SETTLE_MAX_MS, FUNCTION_APP, pushSettleSchedule, settleLoop, pushSettleProblems, stepRecord, recordTimelineKql, saveStepOutput,
-  windowKql } from "./settle.mjs";
+  windowKql, settleOutcome, noHubspotSignalText, readBackUntil, CR_LABEL_READ_LAG_MS, labelReadBackMaxReads } from "./settle.mjs";
 import * as CR from "./check-cr-record.mjs";
 
 const { TYPES, SANDBOX_PORTAL, PRODUCTION_PORTAL, GATE_BOXES, RECORD_GATE } = P;
@@ -560,6 +564,7 @@ export function duplicateUniqueValues(entries) {
 }
 // Review 2a finding 4: a read-only property is dropped (and printed) only when the create does not need it;
 // a dropped required-for-create property stops the run, named.
+// OUT OF DATE (marked 2026-12-27): no longer the same rule as the code (12/22, src/lib/syncEligibility.mjs).
 // Census match for the create trigger. Same rule as the code: send_to_onboarding "true" is trimmed and any case
 // (syncEligibility isTestRecord style); the Case enter_in_central_reach multi-select is matched on the exact option.
 export const entryValueIsSet = (value, yes) => String(value ?? "").split(";").map((x) => x.trim()).some((x) => (yes === "true" ? x.toLowerCase() === "true" : x === yes));
@@ -590,14 +595,57 @@ async function currentLabels(fromType, fromId, toType, toId) {
   return (read?.results || []).filter((r) => String(r.toObjectId) === String(toId))
     .flatMap((r) => (r.associationTypes || []).filter((t) => t.category === "USER_DEFINED" || t.label).map((t) => t.typeId));
 }
-// Case side: set exactly, add, or remove labels on one pair (DELETE the pair, then PUT what remains).
+// Every record of one type on a Case, with its labels (Map toId -> typeIds, unlabeled 187-style types included).
+async function caseLabelPairs(caseId, toType) {
+  const read = await hs("GET", `/crm/v4/objects/${TYPES.deal}/${caseId}/associations/${toType}`);
+  return new Map((read?.results || []).map((r) => [String(r.toObjectId),
+    (r.associationTypes || []).filter((t) => t.category === "USER_DEFINED" || t.label).map((t) => t.typeId)]));
+}
+// The per-Case label limits (userEnforcedMaxToObjectIds; sandbox 12/19: Primary BT 1 238, Primary BT 2 240 and Outgoing
+// BT 1 244 allow ONE BT/RBT per Case). Map typeId -> max; read once per type pair.
+const labelLimitCache = new Map();
+async function labelLimits(fromType, toType) {
+  const key = `${fromType}|${toType}`;
+  if (!labelLimitCache.has(key)) {
+    const res = await hs("GET", `/crm/v4/associations/definitions/configurations/${fromType}/${toType}`);
+    labelLimitCache.set(key, new Map((res?.results || []).filter((c) => c.userEnforcedMaxToObjectIds).map((c) => [c.typeId, c.userEnforcedMaxToObjectIds])));
+  }
+  return labelLimitCache.get(key);
+}
+// 12/19 (E4-U1W part 2 stopped at 20:19Z: PUT Primary BT 2 on NY-W BT/RBT 1 while BT/RBT 2 still held it -> HTTP 400
+// "associations are invalid"; the swap is a cycle, so no edit order avoids it). The writes of one Case label edit:
+// first every limited label it adds is RELEASED from the other records holding it (each kept associated, unlabeled if
+// nothing remains), then the pair is set. Pure: `pairs` is Map toId -> labels; returns the next pairs too, so the
+// pre-flight can plan a whole part.
+export function planLabelChange(kind, pairs, toId, labels, limits) {
+  const id = String(toId);
+  const before = pairs.get(id) ?? [];
+  const after = kind === "setLabels" ? [...labels] : kind === "addLabels" ? [...new Set([...before, ...labels])] : before.filter((l) => !labels.includes(l));
+  const next = new Map([...pairs].map(([k, v]) => [k, [...v]]));
+  const releases = [];
+  for (const label of after.filter((l) => limits.has(l) && !before.includes(l))) {
+    const holders = [...next].filter(([k, v]) => k !== id && v.includes(label));
+    for (const [k, v] of holders.slice(0, Math.max(0, holders.length + 1 - limits.get(label)))) {
+      const rel = releases.find((r) => r.toId === k) ?? (releases.push({ toId: k, before: v, after: v }), releases.at(-1));
+      rel.after = rel.after.filter((l) => l !== label);
+      next.set(k, rel.after);
+    }
+  }
+  next.set(id, after);
+  return { before, after, releases, next };
+}
+// Case side: set exactly, add, or remove labels on one pair (DELETE the pair, then PUT what remains), after releasing
+// any per-Case-limited label it takes from another record (planLabelChange).
 async function changeLabels(kind, caseId, toType, toId, labels) {
-  const now = await currentLabels(TYPES.deal, caseId, toType, toId);
-  const want = kind === "setLabels" ? labels : kind === "addLabels" ? [...new Set([...now, ...labels])] : now.filter((l) => !labels.includes(l));
-  if (kind === "addLabels") { await associate(TYPES.deal, caseId, toType, toId, labels); return { before: now, after: want }; }
+  const plan = planLabelChange(kind, await caseLabelPairs(caseId, toType), toId, labels, await labelLimits(TYPES.deal, toType));
+  for (const r of plan.releases) {
+    await hs("DELETE", `/crm/v4/objects/${TYPES.deal}/${caseId}/associations/${toType}/${r.toId}`);
+    await associate(TYPES.deal, caseId, toType, r.toId, r.after); // [] -> the default (unlabeled) association
+  }
+  if (kind === "addLabels") { await associate(TYPES.deal, caseId, toType, toId, labels); return plan; }
   await hs("DELETE", `/crm/v4/objects/${TYPES.deal}/${caseId}/associations/${toType}/${toId}`);
-  if (want.length) await associate(TYPES.deal, caseId, toType, toId, want);
-  return { before: now, after: want };
+  if (plan.after.length) await associate(TYPES.deal, caseId, toType, toId, plan.after);
+  return plan;
 }
 
 // The record's create time from a search result (createdAt, else the createdate properties).
@@ -1642,6 +1690,26 @@ export function requirementProblems(e, object, read) {
   return e.entry ? P.entryRequirementProblems(object, read, { expectsMissing, bcbaEmailFallback })
     : P.updateRequirementProblems(object, read, { expectsMissing, plannedStage });
 }
+// 12/19 (E4-U1W part 2 refused 6 BT/RBTs at 20:15Z): the pre-flight read cache. A record first read as an association
+// target (no required fields, no record gate) was reused for a later update leg on it, so CU-2 / EU-2 and EU-3 read
+// blank. A cached read is reused only when it holds every property and the record gate the caller needs; else the
+// record is read again with the union of properties.
+export function createReadCache(verify) {
+  const reads = new Map();
+  const specs = new Map(); // id -> { extra, recordGate } of the read held in `reads`
+  async function read(object, id, { extra = [], recordGate = null } = {}) {
+    const prev = specs.get(id);
+    const covered = prev && extra.every((k) => prev.extra.includes(k)) && (recordGate === null || prev.recordGate === recordGate);
+    if (!covered) {
+      const all = [...new Set([...(prev?.extra ?? []), ...extra])];
+      const gate = recordGate ?? prev?.recordGate ?? null;
+      reads.set(id, await verify(object, id, { extra: all, recordGate: gate }));
+      specs.set(id, { extra: all, recordGate: gate });
+    }
+    return reads.get(id);
+  }
+  return { reads, read };
+}
 // SF6: the record a Contact edit feeds (its required fields are read before the Contact is written). Record first
 // (Zeke 2026-11-25): the Guardian is the only Contact a push writes.
 const FED_BY_CONTACT = Object.freeze({ guardianContact: "deal", bt1Contact: "bt1", bt2Contact: "bt2", bcbaContact: "bcba" }); // PHASE C: MC-T; FIX PASS M2: MAN-B7
@@ -1740,7 +1808,8 @@ async function e2ePush(pushId, { part, offline, at, only, onlySteps = null, sett
   // PHASE C (MC-T): each workflow-made employee Contact an edit names, found through its BT/RBT's association first.
   await resolveEmployeeContacts(edits);
   // Before the first write: every target verified (S1) and every required field read (dry run included).
-  const reads = new Map();
+  const { reads, read: readTarget } = createReadCache(verifyTarget); // 12/19: a cached read must cover what the leg needs
+  const labelState = new Map(); // 12/19: `${caseId}|${toType}` -> the Case's labels as the part's earlier label edits leave them
   const lastWriteAt = P.lastPushWriteAt(pushLog()); // REBIND M8: taken before this part writes anything
   const ticks = readJson(P.PROMOTE_TICK_FILE) ?? {}; // 12/15 (item 5): the saved PROMOTE-TICK verdicts
   const appliedAt = new Map(); // 12/16 (--settle-only): edit idx -> the applied time read from HubSpot history
@@ -1760,10 +1829,39 @@ async function e2ePush(pushId, { part, offline, at, only, onlySteps = null, sett
       // true before a write. Zeke 12/17 (CK-22, TK-02): the two record-gate negatives must read it blank instead.
       const recordGate = object === "contact" ? null : P.isRecordGateNegative(member.handmade) ? "blank" : "true";
       const extra = [...(REQUIRED_READ[object] ?? []), ...Object.keys(P.withPipeline(object, member.props ?? {})).filter((k) => !k.startsWith("$")), ...(member.activePreRead ? ["inactive"] : [])];
-      if (!reads.has(t.id)) reads.set(t.id, await verifyTarget(object, t.id, { extra, recordGate }));
+      await readTarget(object, t.id, { extra, recordGate });
       if (a) {
         const to = resolveTarget(assocTarget(member, a[1]));
-        if (to.id && !reads.has(to.id) && !(a[1].to.created && edits.some((x) => x.create === a[1].to.created))) reads.set(to.id, await verifyTarget(to.object, to.id, { recordGate: null }));
+        const toCreated = a[1].to.created && edits.some((x) => x.create === a[1].to.created);
+        if (to.id && !toCreated) await readTarget(to.object, to.id, { recordGate: null });
+        // 12/19: the label writes this edit will make, on the Case's labels as the earlier edits of the part leave them.
+        if (t.id && to.id && !toCreated) {
+          const toType = OBJECT_TYPE[to.object];
+          const key = `${t.id}|${toType}`;
+          if (!labelState.has(key)) labelState.set(key, await caseLabelPairs(t.id, toType));
+          const plan = planLabelChange(a[0], labelState.get(key), to.id, a[1].labels, await labelLimits(TYPES.deal, toType));
+          labelState.set(key, plan.next);
+          // A release is only the first half of a swap: the holder must be re-labelled by a later edit of this part (U-06),
+          // or the edit must declare the takeover (`takesOver`, Zeke 12/19 C11: BCBA 2 takes IA 223 from BCBA 1, which keeps
+          // its other labels); else the plan asks HubSpot for two holders of a one-per-Case label: FAIL.
+          const declaredTakeover = (r) => {
+            const tk = member.takesOver;
+            if (!tk) return false;
+            const released = r.before.filter((l) => !r.after.includes(l));
+            return resolveTarget({ set: member.set, record: tk.from }).id === r.toId && released.every((l) => tk.labels.includes(l));
+          };
+          const relabelledLater = (holderId) => edits.slice(edits.indexOf(e) + 1).some((x) => members(x).some((m) => {
+            const xa = assocOf(m);
+            return xa && xa[0] !== "addLabels" && resolveTarget({ ...m, set: m.set ?? x.set }).id === t.id && resolveTarget(assocTarget({ ...m, set: m.set ?? x.set }, xa[1])).id === holderId;
+          }));
+          for (const r of plan.releases) {
+            const msg = `${member.row ?? e.row} ${t.label} hs:${t.id}: ${a[0]} ${to.label} hs:${to.id} takes per-Case-limited label(s) [${r.before.filter((l) => !r.after.includes(l)).join(", ")}] from hs:${r.toId}`;
+            if (declaredTakeover(r)) console.log(`PLAN ${msg}: released first ([${r.before.join(", ")}] -> [${r.after.join(", ")}]); a declared takeover (${member.row ?? e.row}): hs:${r.toId} keeps its other labels`);
+            else if (relabelledLater(r.toId)) console.log(`PLAN ${msg}: released first ([${r.before.join(", ")}] -> [${r.after.join(", ")}]); a later edit of this part re-labels hs:${r.toId}`);
+            else line("FAIL", `${msg}, and no later edit of this part re-labels hs:${r.toId}: HubSpot allows one record per Case for that label (the plan wants two). Nothing is written.`);
+          }
+          console.log(`PLAN ${member.row ?? e.row} ${t.label} hs:${t.id} ${a[0]} ${to.label} hs:${to.id}: [${plan.before.join(", ")}] -> [${plan.after.join(", ")}]`);
+        }
         continue;
       }
       // 12/16 (field-format check): every value this leg writes, resolved as far as it can be before the part, against the
@@ -1797,8 +1895,7 @@ async function e2ePush(pushId, { part, offline, at, only, onlySteps = null, sett
         const f = resolveTarget(fed);
         if (!f.id) line("FAIL", `${member.row} ${t.label}: the record it feeds (${f.label}) has no saved HubSpot ID`);
         else {
-          const fedRead = reads.get(f.id) ?? await verifyTarget(f.object, f.id, { extra: REQUIRED_READ[f.object] ?? [] });
-          reads.set(f.id, fedRead);
+          const fedRead = await readTarget(f.object, f.id, { extra: REQUIRED_READ[f.object] ?? [], recordGate: "true" });
           const fedProblems = P.updateRequirementProblems(f.object, fedRead, { expectsMissing: member.expectsMissing?.fields ?? [] });
           if (fedProblems.length) line("FAIL", `required fields of the fed record ${f.label} hs:${f.id} (SF6, before ${member.row} on ${t.label}): ${fedProblems.join("; ")}`);
         }
@@ -1855,11 +1952,15 @@ async function e2ePush(pushId, { part, offline, at, only, onlySteps = null, sett
     if (a) {
       if (a[1].to.created) run.verified.add(String(resolveTarget(a[1].to).id));
       const to = resolveTarget(assocTarget(e, a[1]));
-      const before = await currentLabels(TYPES.deal, t.id, OBJECT_TYPE[to.object], to.id);
-      const { rec, answer } = await writeWithIntent(log, { idx: e.idx, row: e.row, target: P.targetKey(e), hsId: t.id, props: [`assoc:${to.label}`], before: { labels: before } },
-        () => changeLabels(a[0], t.id, OBJECT_TYPE[to.object], to.id, a[1].labels));
-      rec.resolved = { labels: answer.after };
+      const toType = OBJECT_TYPE[to.object];
+      // 12/19: the planned label releases go into the intent too, so a part stopped between them and the set is visible.
+      const planned = planLabelChange(a[0], await caseLabelPairs(t.id, toType), to.id, a[1].labels, await labelLimits(TYPES.deal, toType));
+      const { rec, answer } = await writeWithIntent(log, { idx: e.idx, row: e.row, target: P.targetKey(e), hsId: t.id, props: [`assoc:${to.label}`],
+        before: { labels: planned.before, ...(planned.releases.length ? { releases: planned.releases } : {}) } },
+        () => changeLabels(a[0], t.id, toType, to.id, a[1].labels));
+      rec.resolved = { labels: answer.after, ...(answer.releases.length ? { releases: answer.releases } : {}) };
       appendPushLogOnce(entry);
+      for (const r of answer.releases) line("PASS", `${e.row} ${t.label} hs:${t.id} released per-Case-limited label(s) from hs:${r.toId}: [${r.before.join(", ")}] -> [${r.after.join(", ")}]`);
       line("PASS", `${e.row} ${t.label} hs:${t.id} ${a[0]} ${to.label} hs:${to.id}: [${answer.before.join(", ")}] -> [${answer.after.join(", ")}]`);
       run.records.add(t.id);
       return { wrote: true, time: rec.time };
@@ -1975,12 +2076,15 @@ async function e2ePush(pushId, { part, offline, at, only, onlySteps = null, sett
     const r = await settleLoop({ read: readAll, sleep, settle: schedule });
     const endUtc = new Date().toISOString();
     const sinceWrite = Math.round((Date.parse(endUtc) - writeMs) / 60000);
-    if (!r.settled) line("FAIL", `${e.row}: not settled at ${sinceWrite} min after the stage update (run rule 1 cap): ${r.problems.join("; ")}`);
+    // 12/19 (R-HIRE part 3): only "no integration run" left = no HubSpot settle signal (a noop run writes no status), not FAIL.
+    const outcome = settleOutcome(r.problems);
+    if (outcome === "NOT_SETTLED") line("FAIL", `${e.row}: not settled at ${sinceWrite} min after the stage update (run rule 1 cap): ${r.problems.join("; ")}`);
     const stageUpdate = [...new Set(members(e).flatMap((m) => [...Object.keys(m.props ?? {}).filter((k) => P.STAGE_UPDATE_PROPERTIES.includes(k)),
       ...(m.movesTo ? [`workflow move to ${m.movesTo}`] : []), ...(m.entry ? ["Entered"] : [])]))].join(", ");
     const saved = saveStepOutput(ROUNDS_DIR, stepRecord({ script: "e2e-push", run: `${pushId} part ${partIndex}`, step: e.row, stageUpdate, hubspotIds: ids.hubspot, crIds: ids.cr,
       startUtc, endUtc, settled: r.settled, settleMinutes: r.settled ? sinceWrite : null, waitedMinutes: sinceWrite, reads: r.reads,
-      verdict: r.settled ? "SETTLED (row verdicts: e2e-check.sh)" : "FAIL", problems: r.problems,
+      verdict: r.settled ? "SETTLED (row verdicts: e2e-check.sh)" : outcome === "NO_HUBSPOT_SIGNAL" ? "NO HUBSPOT SETTLE SIGNAL (confirm noop in App Insights; row verdicts: e2e-check.sh)" : "FAIL",
+      problems: r.problems,
       note: e.settleOnly ? `--settle-only resume: written by an earlier run of this part cut off before its pause (push log intent ${e.settleOnly.time}, ` +
         `done ${e.settleOnly.doneAt ?? "-"}); startUtc = HubSpot history of ${appliedAt.get(e.idx).property} (${appliedAt.get(e.idx).sourceType ?? "-"} ` +
         `${appliedAt.get(e.idx).sourceId ?? ""}); first read at ${sinceWrite} min; nothing written again` : null }),
@@ -1988,6 +2092,11 @@ async function e2ePush(pushId, { part, offline, at, only, onlySteps = null, sett
       title: `e2e-push ${pushId} part ${partIndex} ${e.row}: HubSpot ${ids.hubspot[0]}, CentralReach ${ids.cr[0] || "-"}` }) : null);
     console.log(`STEP ${JSON.stringify(saved)}`);
     if (saved.kqlFile) console.log(`  KQL for Application Insights (${FUNCTION_APP}): ${saved.kqlFile}`);
+    if (outcome === "NO_HUBSPOT_SIGNAL") {
+      run.notProven += 1; // not a FAIL: the part goes on, then its check (e2e-check.sh); App Insights decides the noop
+      console.log(`${noHubspotSignalText(saved.kqlFile)}: ${e.row} at ${sinceWrite} min after the stage update; everything else read settled ` +
+        `(${r.problems.join("; ")}). Not a FAIL: go on to the step's check.`);
+    }
   };
   const outcome = await runPushEdits(edits, { apply, afterEntered, wait, settle });
   if (outcome.stopped) {
@@ -2691,7 +2800,8 @@ async function fz2({ fz2: step, fz2Yes = [], offline }) {
   const ops = FZ2_OPS[step];
   if (!ops) throw new Error(`--fz2 takes ${Object.keys(FZ2_OPS).join(" or ")}.`);
   for (const op of ops) console.log(`  ${op.key} (${op.row}) on ${op.target.set}/${op.target.record}: ${op.overlay ? `GET, PUT the whole read with ${Object.keys(op.overlay).join(", ")} laid over, GET`
-    : `GET labels, POST held ${op.remove ? `minus ${op.remove.join(", ")}` : `plus ${op.add === "$BL-ALL" ? 'GATE.open["BL-ALL"]' : op.add.join(", ")}`}, GET labels`} (1 counted write)`);
+    : `GET labels, POST held ${op.remove ? `minus ${op.remove.join(", ")}` : `plus ${op.add === "$BL-ALL" ? 'GATE.open["BL-ALL"]' : op.add.join(", ")}`}, ` +
+      `GET labels (re-read until ${CR_LABEL_READ_LAG_MS / 1000} s after the POST, at most ${labelReadBackMaxReads()} reads: the ~2 min label read lag)`} (1 counted write)`);
   if (offline) return summary("fz2", step);
   if (!run.write || !fz2Yes.includes(step)) {
     line("FAIL", `STOP (ruling 3): the FZ-2 writes need --write and ${P.FZ2_STEP_FLAGS[step]}. Nothing is called.`);
@@ -2718,9 +2828,13 @@ async function fz2({ fz2: step, fz2Yes = [], offline }) {
     const { labels, problems } = fz2LabelList(before, op);
     if (problems.length) { line("FAIL", `${op.key} ${rec.label}: ${problems.join("; ")}`); continue; }
     await crCall("POST", `/contacts/${rec.crId}/labels`, { labels: labels.map((labelId) => ({ labelId })) });
-    const after = readLabels(await crCall("GET", `/contacts/${rec.crId}/labels?_t=${Date.now()}`)) ?? [];
-    const ok = labels.every((x) => after.includes(x)) && (op.remove ?? []).every((x) => !after.includes(x));
-    line(ok ? "PASS" : "FAIL", `${op.key} ${rec.label} cr:${rec.crId}: labels before [${before.join(", ")}] after [${after.join(", ")}]`);
+    // 12/19 (W4): a label read lags the POST by about 2 minutes: re-read until it holds the list or 150 s have passed.
+    const postMs = Date.now();
+    const holds = (after) => labels.every((x) => after.includes(x)) && (op.remove ?? []).every((x) => !after.includes(x));
+    const back = await readBackUntil({ writeMs: postMs, sleep, ok: holds,
+      read: async () => readLabels(await crCall("GET", `/contacts/${rec.crId}/labels?_t=${Date.now()}`)) ?? [] });
+    line(back.ok ? "PASS" : "FAIL", `${op.key} ${rec.label} cr:${rec.crId}: labels before [${before.join(", ")}] after [${back.value.join(", ")}] ` +
+      `(read ${back.reads}x, ${Math.round(back.waitedMs / 1000)} s after the POST)`);
   }
   // FIX PASS (SHOULD-FIX 3): more writes than planned is a FAIL.
   line(cr.writes > ops.length ? "FAIL" : "PASS", `FZ-2 ${step}: CentralReach writes ${cr.writes} (planned ${ops.length}).`);

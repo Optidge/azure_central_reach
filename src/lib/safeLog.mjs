@@ -39,14 +39,43 @@ export function safeString(value, max = 200) {
 
 // Values are cut at 2000 characters. The `crCalls` list of the run summary line holds only kinds
 // and statuses, and a long failed run has more than 2000 characters of them: it gets a higher cap.
+// `responseBody` (the CentralReach error line) is already redacted and cut by redactedBodyText;
+// its cap leaves room for the truncation note.
 const DEFAULT_VALUE_CAP = 2000;
-const VALUE_CAPS = Object.freeze({ crCalls: 16000 });
+export const RESPONSE_BODY_MAX_CHARS = 2048;
+const VALUE_CAPS = Object.freeze({ crCalls: 16000, responseBody: RESPONSE_BODY_MAX_CHARS + 64 });
+
+function redactEmailsAndPhones(text) {
+  return text.replace(EMAIL_REGEX, "[REDACTED_EMAIL]").replace(PHONE_REGEX, "[REDACTED_PHONE]");
+}
 
 export function redactPotentialPhi(value, max = DEFAULT_VALUE_CAP) {
-  const text = safeString(value, max);
-  return text
-    .replace(EMAIL_REGEX, "[REDACTED_EMAIL]")
-    .replace(PHONE_REGEX, "[REDACTED_PHONE]");
+  return redactEmailsAndPhones(safeString(value, max));
+}
+
+// An HTTP response body as log text: emails and phone-like values redacted over the whole text
+// first (so a cut never leaves half an address behind), then cut at `max` characters with a note
+// of how much was left out. A body that is not text is JSON; one that cannot be read is named so.
+export function redactedBodyText(data, max = RESPONSE_BODY_MAX_CHARS) {
+  if (data === null || data === undefined || data === "") {
+    return "";
+  }
+  let text;
+  if (typeof data === "string") {
+    text = data;
+  } else if (Buffer.isBuffer(data)) {
+    text = data.toString("utf8");
+  } else {
+    try {
+      text = JSON.stringify(data) ?? String(data);
+    } catch {
+      text = "[unreadable body]";
+    }
+  }
+  const redacted = redactEmailsAndPhones(text);
+  return redacted.length > max
+    ? `${redacted.slice(0, max)}...[truncated ${redacted.length - max} chars]`
+    : redacted;
 }
 
 export function safeLog(level = "info", message = "", meta = {}) {

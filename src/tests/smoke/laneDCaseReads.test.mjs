@@ -1035,8 +1035,8 @@ test("[BR16][4.18] a null CR ID key still means not linked: the Case is looked u
   assert.equal(cr.count("POST /contacts/client"), 1);
 });
 
-test("[BR16][4.18] a key the gate reads that is missing (dealstage, test_record, the entry property, the record gate property) is a failed read: nothing decided, nothing written to HubSpot or CentralReach", async () => {
-  for (const key of ["dealstage", "test_record", "enter_in_central_reach", "last_sync_status", "last_sync_error", "sandbox_test_field"]) {
+test("[BR16][4.18] a key the gate reads that is missing (dealstage, test_record, the Intake Complete date, the record gate property) is a failed read: nothing decided, nothing written to HubSpot or CentralReach", async () => {
+  for (const key of ["dealstage", "test_record", "hs_v2_date_entered_1213733979", "last_sync_status", "last_sync_error", "sandbox_test_field"]) {
     const { cr } = setup();
     const record = linkedCase(cr, { sandbox_test_field: "true" });
     const config = { ...workflowConfig({ sync: { recordGateProperty: "sandbox_test_field" } }) };

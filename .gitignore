@@ -10,3 +10,9 @@ obj/
 prompts/
 .cursor/skills/verify-azure-central-reach/artifacts/**
 !.cursor/skills/verify-azure-central-reach/artifacts/.gitkeep
+
+# Local only: never commit (see AGENTS.md, hard limits)
+NOTES/
+hs-lib.mjs
+hs-props.mjs
+cutover-backlog-intent-*.html

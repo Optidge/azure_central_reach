@@ -10,7 +10,7 @@ import assert from "node:assert/strict";
 import { HUBSPOT_EMPLOYEE_TYPES } from "../../constants/hubspot.mjs";
 import { BCBA_PROPERTIES, BT_RBT_PROPERTIES } from "../../mappings/employees/employeeProperties.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
-import { CREATE_SIGNAL, employeeConfig, employeeWorkflowDeps, hubspotAnswer } from "./stage2Fakes.mjs";
+import { employeeConfig, employeeWorkflowDeps, hubspotAnswer } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
   BT_LINK,
@@ -95,6 +95,15 @@ for (const [employeeType, lists, makeRecord] of [
     for (const property of lists.mapped) {
       const { cr } = setup();
       const record = makeRecord(cr);
+      if (property === "ucaba_email_address") {
+        // 12/22: the BCBA create signal is read by the gate: a failed read, retried.
+        await assert.rejects(
+          run(record, employeeType, { missing: [property] }),
+          (error) => error.code === "HUBSPOT_READ_FAILED"
+        );
+        assert.deepEqual(cr.calls, [], property);
+        continue;
+      }
       const result = await run(record, employeeType, { missing: [property] });
       assert.equal(result.status, "error", property);
       assert.deepEqual(cr.calls, [], property);
@@ -225,9 +234,12 @@ for (const [employeeType, makeRecord] of [
   [HUBSPOT_EMPLOYEE_TYPES.BT_RBT, (cr) => linkedBt(cr, { [GATE_PROPERTY]: "true" })],
   [HUBSPOT_EMPLOYEE_TYPES.BCBA, (cr) => linkedBcba(cr, { [GATE_PROPERTY]: "true" })]
 ]) {
-  // 12/15 Zeke: the employee create signal send_to_onboarding is read on every run.
+  // 12/22: the create signal's properties and the status are read on every run.
   for (const key of [
-    CREATE_SIGNAL,
+    ...(employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA
+      ? ["ucaba_email_address"]
+      : ["checkpoints__hiring", "final_confirmed_start_date_1", "final_confirmed_start_date_2"]),
+    "entered_in_centralreach",
     "test_record",
     "last_sync_status",
     "last_sync_error",

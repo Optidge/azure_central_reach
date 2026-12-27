@@ -3,6 +3,7 @@
 //   useStateContainer, so getState, putState and the leases run for real.
 // - hubspotRecord: one HubSpot record that remembers what the integration wrote back.
 // - fakeCentralReach: CentralReach at the HTTP level, so centralReachClient.mjs runs for real.
+import { employeeSyncEligibility } from "../../lib/syncEligibility.mjs";
 import axios from "axios";
 import { CENTRAL_REACH_SENDABLE_LABEL_IDS } from "../../constants/centralReach.mjs";
 import { createCentralReachClient } from "../../lib/centralReachClient.mjs";
@@ -172,6 +173,23 @@ const CLIENT_READ_KEYS = [
 // Text keys the live PUT kept when they were left out (2026-11-24), plus the fake's own ID.
 const PUT_KEEPS_WHEN_LEFT_OUT = ["contactId", "type", "primaryOfficeLocation"];
 
+// CentralReach's answer to an employee PUT whose primaryEmail or externalSystemId is not the one
+// on file (live, 12/19).
+export const EMPLOYEE_IDENTITY_MISMATCH_MESSAGE =
+  "The ExternalSystemId or PrimaryEmail is invalid and does not match the current value.";
+
+function refuseChangedEmployeeIdentity(body, stored) {
+  const differs = (key) =>
+    Object.prototype.hasOwnProperty.call(body || {}, key) &&
+    String(stored[key] ?? "") !== "" &&
+    String(body[key] ?? "") !== String(stored[key]);
+  if (differs("primaryEmail") || differs("externalSystemId")) {
+    throw httpError(400, {
+      data: { responseStatus: { errorCode: "Invalid", message: EMPLOYEE_IDENTITY_MISMATCH_MESSAGE } }
+    });
+  }
+}
+
 const CR_ROUTES = [
   {
     method: "GET",
@@ -270,6 +288,12 @@ const CR_ROUTES = [
     name: (match) => `PUT /contacts/${match[1]}/{id}`,
     handle: ({ match, body, contactsOf }) => {
       const stored = contactsOf(match[1]).get(match[2]);
+      // Zeke 12/19 (INA-B4; OpenAPI spec, replay on test employee 5429328): the employee PUT
+      // refuses a primaryEmail or externalSystemId that is not the value on file, with this 400.
+      // The fake enforces it, so a test cannot pass while the worker sends a changed one.
+      if (match[1] === "employee" && stored) {
+        refuseChangedEmployeeIdentity(body, stored);
+      }
       const sent = new Set(
         Object.keys(body || {}).map((key) => key.charAt(0).toLowerCase() + key.slice(1))
       );
@@ -438,11 +462,25 @@ export function fakeCentralReach() {
   return cr;
 }
 
-// 12/15 Zeke: the employee create signal is send_to_onboarding = true
-// (EMPLOYEE_CREATE_SIGNAL_PROPERTY). An unlinked employee fixture carries it as true.
-export const CREATE_SIGNAL = "send_to_onboarding";
+// 12/22: the create signals (src/lib/syncEligibility.mjs), as the fixtures carry them.
+export const CASE_SIGNAL = Object.freeze({ hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z" });
+export const BT_SIGNAL = Object.freeze({
+  checkpoints__hiring: "1. Cleared to be Assigned",
+  final_confirmed_start_date_1: "2027-01-04"
+});
+export const BCBA_SIGNAL = Object.freeze({ ucaba_email_address: "pat@unitedcareaba.com" });
 // The create gate box of 12/11. The code no longer reads it; tests use it to prove that.
 export const CREATES_BOX = "centralreach_creates_only";
+
+// Employees created before 12/22 without a start date (BT/RBT) or a United Care email (BCBA) are
+// placeholders in CentralReach, and the worker still activates them. The create signal no longer lets
+// one be created, so the tests of that code create it with this in the worker's dependencies.
+export const createdBefore1222 = Object.freeze({
+  employeeSyncEligibility: (input) => {
+    const decision = employeeSyncEligibility(input);
+    return decision.reason === "entry_not_yes" ? { eligible: true, reason: null } : decision;
+  }
+});
 
 export function employeeConfig(options = {}) {
   return workflowConfig(options);
@@ -525,7 +563,7 @@ export function clientWorkflowDeps({
 export function btRecord(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS1",
-    [CREATE_SIGNAL]: "true",
+    ...BT_SIGNAL,
     employee_id: "",
     first_name: "Alex",
     last_name: "Rivera",
@@ -540,7 +578,7 @@ export function btRecord(properties = {}) {
 export function caseRecord(properties = {}) {
   return hubspotRecord({
     hs_object_id: "deal-1",
-    enter_in_central_reach: "Yes",
+    hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z",
     client_id_number: "",
     phi_first_name__cloned_: "Alex",
     phi_last_name: "Rivera",

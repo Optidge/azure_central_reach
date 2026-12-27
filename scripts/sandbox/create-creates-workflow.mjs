@@ -1,3 +1,7 @@
+// OUT OF DATE (marked 2026-12-27): don't run this. It builds workflows on `enter_in_central_reach` and
+// `send_to_onboarding`, which the integration stopped reading on 12/22, and the src constants named below
+// (EMPLOYEE_CREATE_SIGNAL_PROPERTY, CASE_ENTRY_PROPERTY) are gone. Current rules: src/lib/syncEligibility.mjs.
+//
 // Creates the phase one "creates" workflows in HubSpot SANDBOX 52311591, one per object (Case,
 // BCBA, BT/RBT), each turned OFF. Package D18 c (BUILD-PACKAGE-DRAFT-2026-11-23.md:815, :820-822):
 // the workflow ticks `centralreach_creates_only` only on a record created after the cutover date

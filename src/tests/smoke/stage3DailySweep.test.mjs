@@ -13,7 +13,7 @@ import {
   SWEEP_MAX_MESSAGES_PER_RUN,
   SWEEP_MESSAGES_PER_MINUTE
 } from "../../workflows/intakePollerWorkflow.mjs";
-import { CREATE_SIGNAL, SANDBOX_PORTAL, queueContext } from "./stage2Fakes.mjs";
+import { BCBA_SIGNAL, BT_SIGNAL, SANDBOX_PORTAL, queueContext } from "./stage2Fakes.mjs";
 import {
   CASE_TYPE,
   EXCLUDED_STAGES,
@@ -191,38 +191,36 @@ test("[BR14][3.5] a failed sweep search for one entity still sweeps the others, 
   assert.equal(again.summary.sweep.done, true);
 });
 
-test("[BR10][3.5] 12/02 / 12/04 / 12/15 Zeke: the sweep queues every unlinked Case with Entered = Yes and every unlinked employee with send_to_onboarding true past the waiting time, whatever its status; the waiting branch is gone", async () => {
+test("[BR10][3.5] 12/02 / 12/04 / 12/15 Zeke: the sweep queues every unlinked Case that reached Intake Complete and every unlinked employee with its create signal past the waiting time, whatever its status; the waiting branch is gone", async () => {
   const poller = setupPoller({ now: EIGHT, config: pollerConfig() });
-  // 12/15: an unlinked employee needs the record gate and send_to_onboarding = true; a Case needs
-  // the record gate and Entered = Yes (no create box on either).
-  const ticked = (properties) => gated({ [CREATE_SIGNAL]: "true", ...properties });
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", last_sync_status: "waiting" }));
-  poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", last_sync_status: "error" }));
+  // 12/22: each unlinked record needs the record gate and its own create signal.
+  const ticked = (properties) => gated({ ...BT_SIGNAL, ...properties });
+  poller.hubspot.add(CASE_TYPE, "1", gated({ hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", last_sync_status: "waiting" }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", last_sync_status: "error" }));
   // 12/15: a Case with only the 12/11 create box, and one outside the record gate: not queued.
   poller.hubspot.add(CASE_TYPE, "3", gated({ centralreach_creates_only: "true", last_sync_status: "waiting" }));
-  poller.hubspot.add(CASE_TYPE, "4", { enter_in_central_reach: "Yes", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(CASE_TYPE, "4", { hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", hs_lastmodifieddate: OLD });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", ticked({ last_sync_status: "waiting" }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", ticked({ last_sync_status: "error" }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "13", ticked({ last_sync_status: "success" }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "14", ticked({}));
   // Linked and waiting (the temporary External System ID): queued once, not twice.
   poller.hubspot.add(SANDBOX_BT_TYPE, "15", gated({ employee_id: "7001", last_sync_status: "waiting" }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", ticked({ last_sync_status: "waiting" }));
-  // 12/04: changed 30 minutes ago (inside the 60-minute wait): not queued. 12/15: the 12/11 create
-  // box and send_to_credentialing = Yes with send_to_onboarding blank, false or NA: not queued.
-  // send_to_onboarding = true outside the record gate: not queued.
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ ...BCBA_SIGNAL, last_sync_status: "waiting" }));
+  // 12/04: changed 30 minutes ago (inside the 60-minute wait): not queued. 12/22: the older
+  // signals and boxes, half of the BT/RBT signal, or the signal outside the record gate: not queued.
   poller.hubspot.add(SANDBOX_BT_TYPE, "16", ticked({ hs_lastmodifieddate: "2026-11-20T07:30:00.000Z" }));
   poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", gated({ centralreach_creates_only: "true", send_to_credentialing: "Yes", last_sync_status: "waiting" }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "23", gated({ centralreach_creates_only: "true", [CREATE_SIGNAL]: "false" }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "17", gated({ centralreach_creates_only: "true", [CREATE_SIGNAL]: "NA" }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "18", { [CREATE_SIGNAL]: "true", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "23", gated({ centralreach_creates_only: "true", send_to_onboarding: "true" }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "17", gated({ send_to_onboarding: "true", checkpoints__hiring: BT_SIGNAL.checkpoints__hiring }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "18", { ...BT_SIGNAL, hs_lastmodifieddate: OLD });
 
   const sweep = await runAt(poller, EIGHT);
 
-  // 12/02 Zeke: both unlinked Cases have Entered = Yes and were last modified more than the
+  // 12/02 Zeke: both unlinked Cases reached Intake Complete and were last modified more than the
   // waiting time ago, so both are queued as backup creates, whatever their status. 12/04 Zeke:
-  // the same for the unlinked employees with send_to_onboarding true (12/15; the worker checks
-  // the clock again); the linked 15 is queued once.
+  // the same for the unlinked employees with their create signal (the worker checks the signal and the
+  // clock again); the linked 15 is queued once.
   assert.deepEqual(sweep.cases, ["1", "2"]);
   assert.deepEqual(sweep.employees, ["11", "12", "13", "14", "15", "21"]);
 });
@@ -245,7 +243,7 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
   addOneLinkedOfEach(poller);
   poller.hubspot.add(CASE_TYPE, "2", { client_id_number: "5002", hs_lastmodifieddate: OLD });
   poller.hubspot.add(SANDBOX_BT_TYPE, "12", { [GATE]: "false", employee_id: "7003", hs_lastmodifieddate: OLD });
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [CREATE_SIGNAL]: "true", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { ...BCBA_SIGNAL, hs_lastmodifieddate: OLD });
 
   const sweep = await runAt(poller, EIGHT);
 
@@ -253,7 +251,7 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
   assert.deepEqual(sweep.employees, ["11", "21"]);
   const requests = sweepRequests(poller);
   assert.equal(requests.length, 3);
-  // 12/02 Zeke: the Case sweep has the linked group and the backup create group (Entered = Yes,
+  // 12/02 Zeke: the Case sweep has the linked group and the backup create group (Intake Complete reached,
   // last modified at least the waiting time ago), both with the gate filter; no waiting group.
   // 12/15: no create box and no employee signal in the Case search; the backup create group
   // also requires an empty CR ID.
@@ -263,10 +261,9 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
     filtersOf(caseRequest, GATE),
     [0, 1].map(() => ({ propertyName: GATE, operator: "EQ", value: "true" }))
   );
-  assert.deepEqual(filtersOf(caseRequest, CREATE_SIGNAL), [undefined, undefined]);
-  assert.deepEqual(filtersOf(caseRequest, "enter_in_central_reach"), [
+  assert.deepEqual(filtersOf(caseRequest, "hs_v2_date_entered_1213733979"), [
     undefined,
-    { propertyName: "enter_in_central_reach", operator: "CONTAINS_TOKEN", value: "Yes" }
+    { propertyName: "hs_v2_date_entered_1213733979", operator: "HAS_PROPERTY" }
   ]);
   assert.deepEqual(filtersOf(caseRequest, "client_id_number"), [
     { propertyName: "client_id_number", operator: "HAS_PROPERTY" },
@@ -282,30 +279,41 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
     { propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }
   ]);
   for (const request of employeeRequests) {
-    // 12/04 Zeke: linked, or the backup create group (12/15: the record gate, send_to_onboarding
-    // true, an empty CR ID, last modified at least the employee waiting time ago); no waiting
-    // group; the 12/11 create box is not searched.
-    assert.equal(request.body.filterGroups.length, 2);
+    // 12/04 Zeke: linked, or a backup create group (the record gate, the create signal, an empty CR
+    // ID, last modified at least the employee waiting time ago); no waiting group. 12/22: a BT/RBT
+    // has one backup create group per start date.
+    const signals =
+      request.objectTypeId === SANDBOX_BCBA_TYPE
+        ? [["ucaba_email_address"]]
+        : [
+            ["checkpoints__hiring", "final_confirmed_start_date_1"],
+            ["checkpoints__hiring", "final_confirmed_start_date_2"]
+          ];
+    assert.equal(request.body.filterGroups.length, 1 + signals.length);
     assert.deepEqual(
       filtersOf(request, GATE),
-      [0, 1].map(() => ({ propertyName: GATE, operator: "EQ", value: "true" }))
+      request.body.filterGroups.map(() => ({ propertyName: GATE, operator: "EQ", value: "true" }))
     );
     assert.deepEqual(filtersOf(request, "last_sync_status").filter(Boolean), []);
-    assert.deepEqual(filtersOf(request, CREATE_SIGNAL), [
-      undefined,
-      { propertyName: CREATE_SIGNAL, operator: "EQ", value: "true" }
-    ]);
-    assert.equal(CREATE_SIGNAL, "send_to_onboarding");
+    assert.deepEqual(
+      request.body.filterGroups.map((group) =>
+        group.filters
+          .map((filter) => filter.propertyName)
+          .filter((name) => ![GATE, "employee_id", "hs_lastmodifieddate"].includes(name))
+      ),
+      [[], ...signals]
+    );
     assert.deepEqual(filtersOf(request, "employee_id"), [
       { propertyName: "employee_id", operator: "HAS_PROPERTY" },
-      { propertyName: "employee_id", operator: "NOT_HAS_PROPERTY" }
+      ...signals.map(() => ({ propertyName: "employee_id", operator: "NOT_HAS_PROPERTY" }))
     ]);
+    assert.equal(request.body.filterGroups.every((group) => group.filters.length <= 6), true);
     const names = request.body.filterGroups.flatMap((group) => group.filters.map((filter) => filter.propertyName));
     assert.equal(names.includes("send_to_credentialing"), false);
     assert.equal(names.includes("centralreach_creates_only"), false);
     assert.deepEqual(filtersOf(request, "hs_lastmodifieddate"), [
       undefined,
-      { propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }
+      ...signals.map(() => ({ propertyName: "hs_lastmodifieddate", operator: "LTE", value: "2026-11-20T07:00:00.000Z" }))
     ]);
   }
 });
@@ -313,9 +321,9 @@ test("[BR4][3.5] with the record gate set, both sweep branches carry the gate fi
 test("[BR4][3.5] with the gate set to none, the sweep queues linked records only", async () => {
   const poller = setupPoller({ now: EIGHT, config: pollerConfig({ recordGateProperty: null }) });
   poller.hubspot.add(CASE_TYPE, "1", { client_id_number: "5001", hs_lastmodifieddate: OLD });
-  poller.hubspot.add(CASE_TYPE, "2", { enter_in_central_reach: "Yes", last_sync_status: "waiting", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(CASE_TYPE, "2", { hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", last_sync_status: "waiting", hs_lastmodifieddate: OLD });
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", { employee_id: "7001", hs_lastmodifieddate: OLD });
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { send_to_onboarding: "true", last_sync_status: "waiting", hs_lastmodifieddate: OLD });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", { ...BT_SIGNAL, last_sync_status: "waiting", hs_lastmodifieddate: OLD });
 
   const sweep = await runAt(poller, EIGHT);
 

@@ -11,6 +11,10 @@
 //   matrix-v2/ledger-results.json             run outcomes, typed in by the operator (shape below)
 //   sandbox-rounds/e2e-step-ledger.jsonl      step windows written by scripts/sandbox/settle.mjs (optional)
 //   sandbox-rounds/step-kql/*.kql             the KQL file each step line names (optional)
+//   sandbox-rounds/label-staffing-history.json HubSpot property history of each record (optional; written by
+//                                             read-label-staffing-history.mjs, GET only), with e2e-pushes.json,
+//                                             e2e-checks.json and cr-catalog-snapshot.json: the per-record
+//                                             "Label and staffing history" (label-staffing-history.mjs)
 //
 // ledger-results.json = { "records": {...}, "results": {...} }
 //   records["<entity>|<recordKey>"]               = { hubspotId, crId, createdAt }
@@ -39,6 +43,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createValues, RUN_CUTOFF, RUN_TAG, RECORD_GATE, BCBA_CREATE_PHONE, SETS, HANDMADE, TYPES, recordLink } from "./e2e-plan.mjs";
+import { loadHistoryInputs, buildHistories, HISTORY_TYPES } from "./label-staffing-history.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
@@ -118,9 +123,9 @@ export function loadSteps(roundsDir) {
     });
 }
 
-export function loadInputs({ matrixDir = MATRIX_DIR, roundsDir = ROUNDS_DIR } = {}) {
+export function loadInputs({ matrixDir = MATRIX_DIR, roundsDir = ROUNDS_DIR, docsDir = DOCS_DIR } = {}) {
   const entities = ENTITIES.map((e) => ({ ...e, data: readJson(path.join(matrixDir, e.file)) }));
-  return { entities, store: loadStore(path.join(matrixDir, RESULTS_FILE)), steps: loadSteps(roundsDir) };
+  return { entities, store: loadStore(path.join(matrixDir, RESULTS_FILE)), steps: loadSteps(roundsDir), history: loadHistoryInputs({ roundsDir, docsDir }) };
 }
 
 // ---------------------------------------------------------------- records sync
@@ -333,7 +338,21 @@ function ledgerChecks(entity, round, data, store) {
   return { rows, counts: countVerdicts(rows) };
 }
 
-export function buildLedgerModel({ entities, store, steps }) {
+// The Case, BCBA and BT/RBT records that have no ledger card (BCBA 2, the NJ-B set, hand-made): their history shows
+// under Test records.
+function recordsWithoutCard(store, entities) {
+  const carded = new Set(entities.flatMap((e) => e.rounds.flatMap((r) => r.records.map((x) => x.hubspotId))).filter(Boolean));
+  return Object.entries(store.records).filter(([key, rec]) => HISTORY_TYPES[objectOfKey(key)] && rec.hubspotId && !carded.has(rec.hubspotId))
+    .map(([key, rec]) => ({ key: key.replace(HANDMADE_PREFIX, "hand-made "), objectName: OBJECT_NAMES[objectOfKey(key)], hubspotId: rec.hubspotId, url: hubspotUrl(objectOfKey(key), rec.hubspotId) }));
+}
+
+export function buildLedgerModel({ entities, store, steps, history }) {
+  const model = buildLedgerCore({ entities, store, steps });
+  const histories = buildHistories({ ...(history ?? {}), store, objectOfKey });
+  return { ...model, history: { ...histories, others: recordsWithoutCard(store, model.entities) } };
+}
+
+function buildLedgerCore({ entities, store, steps }) {
   return {
     appId: APP_INSIGHTS_APP_ID,
     records: buildRecordsModel(store),
@@ -421,6 +440,10 @@ button{cursor:pointer;font-weight:700}
 :focus-visible{outline:3px solid var(--amber);outline-offset:2px}
 ul.rules{margin:8px 0 0;padding-left:20px;max-width:75ch}
 a.hs{color:var(--blue);font-weight:700}
+details.hist{margin:8px 0}details.hist summary{font-size:15px}details.hist table{font-size:13px}
+.k{display:inline-block;font-size:11px;font-weight:800;padding:0 6px;border-radius:8px;border:1px solid var(--line);color:var(--mute);margin-inline-end:4px}
+.t{white-space:nowrap}
+.k-staffing,.k-label{border-color:var(--blue);color:var(--blue)}
 @media(min-width:601px){table.wide{min-width:1080px}}
 @media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}.stack tr.grp td{padding-inline-start:0}.stack tr.grp td::before{content:none}.bar{grid-template-columns:minmax(0,1fr) auto}.bar .track{grid-column:1/-1;grid-row:2}}
 `;
@@ -509,6 +532,9 @@ const LEDGER_BODY = `<header class="band"><div class="in">
 <h2>Test records</h2>
 <p class="small">Every record the run created, by set, then the hand-made records. Each HubSpot ID opens the record in the sandbox (portal 52311591) in a new tab. Updated on every build from the set files (round-&lt;N&gt;.json), handmade-e2e.json and e2e-record-links.md.</p>
 <div id="records"></div>
+<h3>Label and staffing history</h3>
+<div id="hist-note"></div>
+<div id="hist-others"></div>
 </div></section>
 <nav class="band"><div class="in"><div class="controls">
 <div class="tabs" id="tabs" role="group" aria-label="Entity"></div>
@@ -541,7 +567,17 @@ function fieldRows(e,rows){var last='',out='';rows.forEach(function(row){var d=e
 function checkRows(e,rows){return rows.filter(function(row){return keep(e.defs[row.rowId],row)}).map(function(row){var d=e.defs[row.rowId];return '<tr><td>'+esc(d.requirement)+'<div class="meta">'+ids(d)+'</div></td><td>'+esc(d.howTested)+'</td><td>'+esc(row.expected)+'</td>'+cells(row)+'</tr>'}).join('')}
 function hsLink(id,url){return !id?'<span class="small">not yet</span>':url?'<a class="hs" href="'+esc(url)+'" target="_blank" rel="noopener">'+esc(id)+'</a>':'<code>'+esc(id)+'</code>'}
 function idCell(label,v,url){return '<span>'+label+': '+hsLink(v,url)+'</span>'}
-function record(e,rec){var body=fieldRows(e,rec.rows);if(!body)return '';return '<div class="card"><h4>'+esc(rec.name)+'</h4><div class="ids">'+idCell('HubSpot ID',rec.hubspotId,rec.hubspotUrl)+idCell('CentralReach ID',rec.crId)+(rec.createdAt?'<span class="small">Created '+esc(rec.createdAt)+'</span>':'')+'</div>'+chips(rec.counts)+'<div class="scroll"><table class="stack wide">'+thead(FHEAD)+'<tbody>'+body+'</tbody></table></div></div>'}
+var KIND={staffing:'Staffing',label:'Label',driver:'Label driver',push:'Push',sync:'Sync'};
+function hist(id){var h=id&&D.history.byId[id],head='Label and staffing history';
+ if(!h)return '<details class="hist"><summary>'+head+' (none)</summary><p class="small">No history: no HubSpot ID for this record yet.</p></details>';
+ var n=h.rows.length,note=h.note?'<p class="small">'+esc(h.note)+'</p>':'';
+ if(!n)return '<details class="hist"><summary>'+head+' (none)</summary><p class="small">No label or staffing changes recorded for this record.</p>'+note+'</details>';
+ return '<details class="hist"><summary>'+head+' ('+n+(n===1?' change':' changes')+')</summary>'+note+'<div class="scroll"><table class="stack"><thead><tr><th>UTC time</th><th>Step</th><th>What changed</th><th>Applied by</th><th>Evidence</th></tr></thead><tbody>'
+ +h.rows.map(function(r){return '<tr><td class="t"><code>'+esc(String(r.at||'').replace('T',' ').replace(/\.\d+Z$/,'Z'))+'</code></td><td>'+esc(r.step)+'</td><td><span class="k k-'+esc(r.kind)+'">'+esc(KIND[r.kind]||r.kind)+'</span>'+esc(r.change)+'</td><td>'+esc(r.by)+'</td><td class="src">'+esc(r.evidence)+'</td></tr>'}).join('')+'</tbody></table></div></details>'}
+function histSec(){var H=D.history,miss=Object.keys(H.missingProperties||{}).map(function(k){return k+': '+H.missingProperties[k].join(', ')}).join('; ');
+ document.getElementById('hist-note').innerHTML='<p class="small">Each record card below has a collapsible <b>Label and staffing history</b>, oldest first, one row per change. Staffing status is the Case property <code>staffing_status</code>'+(miss?' (not on BCBA or BT/RBT: '+esc(miss)+')':'')+'. HubSpot rows come from HubSpot property history'+(H.readAt?' (read '+esc(H.readAt)+', '+esc(H.source)+')':' (no read yet)')+'; push rows from e2e-pushes.json; label rows are the differences between the CentralReach label sets the checks read, because CentralReach keeps no label history. "Label driver" rows are the HubSpot properties a label is worked out from. The test scripts, the integration and workflow custom code share one private app in HubSpot history, so the writer is told from the push times and the property (inferred where it says so). The exact time and IDs of each label POST are in App Insights and the link record, not read here.</p>';
+ var o=H.others||[];document.getElementById('hist-others').innerHTML=o.length?'<details><summary>Records without a ledger card ('+o.length+')</summary>'+o.map(function(r){return '<div class="card"><h4>'+esc(r.key)+' <span class="small">'+esc(r.objectName)+'</span></h4><div class="ids">'+idCell('HubSpot ID',r.hubspotId,r.url)+'</div>'+hist(r.hubspotId)+'</div>'}).join('')+'</details>':''}
+function record(e,rec){var body=fieldRows(e,rec.rows);if(!body)return '';return '<div class="card"><h4>'+esc(rec.name)+'</h4><div class="ids">'+idCell('HubSpot ID',rec.hubspotId,rec.hubspotUrl)+idCell('CentralReach ID',rec.crId)+(rec.createdAt?'<span class="small">Created '+esc(rec.createdAt)+'</span>':'')+'</div>'+hist(rec.hubspotId)+chips(rec.counts)+'<div class="scroll"><table class="stack wide">'+thead(FHEAD)+'<tbody>'+body+'</tbody></table></div></div>'}
 function checks(e,r){var body=checkRows(e,r.checks.rows);if(!body)return '';return '<div class="card"><h4>'+esc(e.name)+' behaviour checks, Round '+esc(r.round)+'</h4>'+chips(r.checks.counts)+'<div class="scroll"><table class="stack wide">'+thead(CHEAD)+'<tbody>'+body+'</tbody></table></div></div>'}
 function round(e,r){var recs=r.records.filter(function(x){return !F.state||x.state===F.state}).map(function(x){return record(e,x)}).join('');var c=checks(e,r);if(!recs&&!c)return '';return '<h3>'+esc(e.name)+' · '+esc(r.title)+'</h3>'+chips(r.counts)+recs+c}
 function render(){var html=D.entities.filter(function(e){return F.entity==='all'||e.key===F.entity}).map(function(e){var rs=e.rounds.filter(function(r){return !F.round||r.round===F.round}).map(function(r){return round(e,r)}).join('');return rs?'<section id="ent-'+esc(e.key)+'"><h2>'+esc(e.name)+'</h2>'+rs+'</section>':''}).join('');
@@ -568,7 +604,7 @@ document.getElementById('tabs').addEventListener('click',function(ev){var b=ev.t
 ['round','state','verdict'].forEach(function(k){document.getElementById('f-'+k).addEventListener('change',function(ev){F[k]=ev.target.value;render()})});
 document.getElementById('f-q').addEventListener('input',function(ev){F.q=ev.target.value.trim().toLowerCase();render()});
 window.addEventListener('hashchange',function(){fromHash();render()});
-fromHash();figs();recordsSec();steps();render();
+fromHash();figs();recordsSec();histSec();steps();render();
 `;
 
 export function renderLedger(model) {
@@ -592,6 +628,9 @@ function summary(matrix, ledger, orphans) {
       VERDICTS.map((v) => `${v} ${r.counts[v]}`).join(", "));
   }
   lines.push(`Step lines: ${ledger.steps.length}`);
+  const hist = Object.values(ledger.history.byId);
+  lines.push(`Label and staffing history: ${hist.length} records, ${hist.filter((h) => h.rows.length).length} with rows, ${hist.reduce((n, h) => n + h.rows.length, 0)} rows; ` +
+    `HubSpot history read ${ledger.history.readAt || "none (run read-label-staffing-history.mjs)"}`);
   if (orphans.length) lines.push(`WARNING: ${orphans.length} result key(s) match no row: ${orphans.join(", ")}`);
   return lines.join("\n");
 }

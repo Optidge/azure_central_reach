@@ -136,7 +136,7 @@ for (const side of SIDES) {
     const { container, cr } = setup();
     const record = side.linked(cr, {
       email: "work@example.com",
-      ucaba_email_address: "work@example.com",
+      ucaba_email_address: "work@unitedcareaba.com",
       personal_email: "pat.personal@example.com"
     });
     await side.run(record);
@@ -311,7 +311,7 @@ test("[B9][6.4] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address:
   const record = stage3Bcba({
     employee_id: "",
     email: "pat.own@example.com",
-    ucaba_email_address: "pat.work@example.com",
+    ucaba_email_address: "pat.work@unitedcareaba.com",
     personal_email: "pat.personal@example.com"
   });
   const count = counters({ container, cr, record });
@@ -325,5 +325,5 @@ test("[B9][6.4] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address:
   assert.equal(puts.length, 1);
   assert.equal(JSON.stringify(puts[0].body).includes("pat.personal@example.com"), true);
   const post = done.crCalls.find((call) => call.name === "POST /contacts/employee");
-  assert.equal(post.body.primaryEmail, "pat.work@example.com");
+  assert.equal(post.body.primaryEmail, "pat.work@unitedcareaba.com");
 });

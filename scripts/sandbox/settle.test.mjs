@@ -137,3 +137,50 @@ test("[settle][12/16] a step-ledger line carries a note only when given (--settl
   assert.ok(!("note" in S.stepRecord(base)));
   assert.equal(S.stepRecord({ ...base, note: "settle-only" }).note, "settle-only");
 });
+
+test("[settle][12/19] a label read-back right after a write is re-read until it holds or 150 s have passed (bounded)", async () => {
+  assert.equal(S.CR_LABEL_READ_LAG_MS, 150 * 1000);
+  assert.equal(S.labelReadBackMaxReads(), 4, "reads at 0, 60, 120 and 150 s after the write");
+  const clock = (start) => { let t = start; return { now: () => t, sleep: async (ms) => { t += ms; } }; };
+  // Never holds: judged only at 150 s after the write, after 4 reads.
+  let c = clock(1000);
+  let reads = [];
+  const never = await S.readBackUntil({ writeMs: 1000, ...c, ok: () => false, read: async () => { reads.push(c.now() - 1000); return [1]; } });
+  assert.deepEqual(reads, [0, 60000, 120000, 150000]);
+  assert.equal(never.ok, false);
+  assert.equal(never.waitedMs, 150000);
+  // Holds at the second read: no more reads.
+  c = clock(0);
+  let n = 0;
+  const late = await S.readBackUntil({ writeMs: 0, ...c, ok: (v) => v.includes(7), read: async () => (++n >= 2 ? [7] : []) });
+  assert.deepEqual([late.ok, late.reads, late.waitedMs], [true, 2, 60000]);
+  // A read made 150 s or more after the write is judged at once.
+  c = clock(200000);
+  const old = await S.readBackUntil({ writeMs: 0, ...c, ok: () => false, read: async () => [] });
+  assert.equal(old.reads, 1);
+  // A clock that never moves still stops (the read cap).
+  const stuck = await S.readBackUntil({ writeMs: 0, now: () => 0, sleep: async () => {}, ok: () => false, read: async () => [] });
+  assert.equal(stuck.reads, S.labelReadBackMaxReads());
+  // --fz2 uses it for its label read-back (the W4 FAIL: a read seconds after the POST).
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  const fz2 = src.slice(src.indexOf("async function fz2("), src.indexOf("// ============================ Main"));
+  assert.match(fz2, /readBackUntil\(\{ writeMs: postMs, sleep, ok: holds,/);
+  assert.ok(fz2.indexOf("readBackUntil(") > fz2.indexOf('crCall("POST"'), "re-read after the POST");
+});
+
+test("[settle][12/19] only 'no integration run' left = NO HUBSPOT SETTLE SIGNAL (a noop writes no status), not FAIL; anything else stays NOT_SETTLED", () => {
+  assert.equal(S.settleOutcome([]), "SETTLED");
+  const noRun = `HM CR-400-B hs:69136877098: ${S.NO_RUN_PROBLEM} (last_sync_at 2026-12-17T02:14:49.667Z)`;
+  assert.equal(S.settleOutcome([noRun]), "NO_HUBSPOT_SIGNAL");
+  assert.equal(S.settleOutcome([noRun, "HM X hs:1: labels: missing [1], extra []"]), "NOT_SETTLED");
+  assert.equal(S.settleOutcome(["HM X hs:1: no CentralReach record holds the HubSpot ID", noRun]), "NOT_SETTLED");
+  assert.equal(S.noHubspotSignalText("step-kql/a.kql"), "NO HUBSPOT SETTLE SIGNAL: confirm noop in App Insights (KQL file step-kql/a.kql)");
+  // pushSettleProblems words the missing run with the shared text.
+  assert.equal(S.settleOutcome(S.pushSettleProblems({ object: "bt", props: { last_sync_at: "1000" }, writeMs: 60000, expectRun: true, cr: { crId: "2", isActive: false } })), "NO_HUBSPOT_SIGNAL");
+  // The push prints it (with the KQL file) instead of the FAIL line, and makes no Azure call.
+  const src = readFileSync(new URL("./create-test-records.mjs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("  const settle = async (e, result) => {"), src.indexOf("const outcome = await runPushEdits("));
+  assert.match(body, /if \(outcome === "NOT_SETTLED"\) line\("FAIL"/);
+  assert.match(body, /noHubspotSignalText\(saved\.kqlFile\)/);
+  assert.doesNotMatch(body, /\baz\b|spawn|execSync/);
+});

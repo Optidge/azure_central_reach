@@ -11,7 +11,7 @@
 // `npm run check:triggers` (row 3.10) reads mapped, signalOnly and mustTrigger.
 // The CR ID property (client_id_number) and the record gate property come from configuration;
 // the workflow adds them to the request.
-import { CASE_ENTRY_PROPERTY, TEST_RECORD_PROPERTY } from "../../constants/hubspot.mjs";
+import { CASE_CREATE_REACHED_PROPERTY, TEST_RECORD_PROPERTY } from "../../constants/hubspot.mjs";
 import { CARE_COORDINATOR_OWNER_PROPERTY } from "../shared/careCoordinator.mjs";
 import { REFERRING_PROVIDER_MEDICAID_ID_STATE_PROPERTY } from "./buildClientMetadata.mjs";
 
@@ -105,9 +105,11 @@ export const CASE_PROPERTIES = Object.freeze({
     "current_primary_bt",
     "current_primary_bt_2"
   ]),
-  mustTrigger: Object.freeze([CASE_ENTRY_PROPERTY]),
+  // The create workflow enrols on dealstage (12/22: Intake Complete), which is mapped above.
+  mustTrigger: Object.freeze([]),
   system: Object.freeze([
     "hs_object_id",
+    CASE_CREATE_REACHED_PROPERTY,
     "hs_lastmodifieddate",
     TEST_RECORD_PROPERTY,
     "integration_last_write",

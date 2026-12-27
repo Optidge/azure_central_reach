@@ -45,7 +45,7 @@ const TYPES = [
     link: BCBA_LINK,
     linkProperty: "central_reach_record_link",
     newRecord: () =>
-      stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example" })
+      stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@unitedcareaba.com" })
   }
 ];
 

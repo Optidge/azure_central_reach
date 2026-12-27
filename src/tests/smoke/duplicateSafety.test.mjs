@@ -238,9 +238,8 @@ function employeeDeps(overrides = {}) {
       // tests are about the CR id. BCBA: the United Care email (Zeke 12/14).
       properties: {
         hs_object_id: "2",
-        send_to_onboarding: "true",
         employee_id: "",
-        ucaba_email_address: "pat@uca.example",
+        ucaba_email_address: "pat@unitedcareaba.com",
         ...overrides.properties
       }
     }),
@@ -453,7 +452,7 @@ function clientDeps(overrides = {}) {
       hubspotAnswer(
         {
           id: "deal-1",
-          properties: { hs_object_id: "deal-1", enter_in_central_reach: "Yes", client_id_number: "" }
+          properties: { hs_object_id: "deal-1", hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", client_id_number: "" }
         },
         requested
       ),

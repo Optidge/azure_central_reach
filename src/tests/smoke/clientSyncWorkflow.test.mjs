@@ -170,7 +170,7 @@ for (const stageId of ["1383894301", "1383894303", "1383894302", "1332962645"]) 
 test("gate skips an unlinked Case whose entry checkbox does not contain Yes", async () => {
   let upsertCalled = false;
   const { deps, calls } = buildDeps({
-    getDealById: dealWith({ client_id_number: "", enter_in_central_reach: "CDE;Payment Plan" }),
+    getDealById: dealWith({ client_id_number: "", hs_v2_date_entered_1213733979: "" }),
     createOrUpdateClient: async () => {
       upsertCalled = true;
       return { operation: "create", crContactId: "9" };
@@ -185,7 +185,7 @@ test("gate skips an unlinked Case whose entry checkbox does not contain Yes", as
 
 test("gate creates an unlinked Case whose entry checkbox contains Yes", async () => {
   const { deps } = buildDeps({
-    getDealById: dealWith({ client_id_number: "", enter_in_central_reach: "CDE;Yes" }),
+    getDealById: dealWith({ client_id_number: "", hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z" }),
     createOrUpdateClient: async () => ({ operation: "create", crContactId: "9" })
   });
   const result = await runClientSyncWorkflow({ dealId: "deal-1", context: {} }, deps);
@@ -195,7 +195,7 @@ test("gate creates an unlinked Case whose entry checkbox contains Yes", async ()
 
 test("gate keeps syncing a linked Case when the entry checkbox is blank", async () => {
   const { deps } = buildDeps({
-    getDealById: dealWith({ client_id_number: "2001", enter_in_central_reach: "" })
+    getDealById: dealWith({ client_id_number: "2001", hs_v2_date_entered_1213733979: "" })
   });
   const result = await runClientSyncWorkflow({ dealId: "deal-1", context: {} }, deps);
   assert.equal(result.status, "success");

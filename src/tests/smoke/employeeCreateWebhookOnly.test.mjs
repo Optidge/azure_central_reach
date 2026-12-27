@@ -1,10 +1,10 @@
 // 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what handles
 // the creates. The pollers are for back ups only." A BT/RBT or BCBA is created from the HubSpot
 // workflow webhook. The hourly poller and the daily sweep may create an unlinked employee whose
-// workflow-ticked create gate box is true (12/11 Zeke: no trigger property in the code) only as a
-// backup create, once it has waited at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES (60 when not
-// set). The clock is hs_lastmodifieddate: no stamp property exists for the box, and ticking it
-// moves hs_lastmodifieddate, so a record is never created early. The Case's rule (caseCreateWebhookOnly.test.mjs) is unchanged.
+// create signal is set (12/22: BCBA a United Care email; BT/RBT cleared to be assigned and a final
+// confirmed start date) only as a backup create, once it has waited at least
+// EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES (60 when not set). The clock is hs_lastmodifieddate: setting
+// the signal moves it, so a record is never created early. The Case's rule (caseCreateWebhookOnly.test.mjs) is unchanged.
 // HubSpot is faked, Cosmos is the in-memory container and CentralReach the fake HTTP adapter.
 // No live call.
 import test from "node:test";
@@ -26,7 +26,7 @@ import {
   pollerConfig,
   setupPoller
 } from "./stage3PollerFakes.mjs";
-import { CREATE_SIGNAL, SANDBOX_PORTAL, employeeConfig, employeeWorkflowDeps } from "./stage2Fakes.mjs";
+import { BCBA_SIGNAL, BT_SIGNAL, SANDBOX_PORTAL, employeeConfig, employeeWorkflowDeps } from "./stage2Fakes.mjs";
 import { counters, linkedBt, setup, stage3Bcba, stage3Bt } from "./stage3WorkerFakes.mjs";
 
 const REQ = "12/04 Zeke: employee creates come from the webhook; the poller is a backup";
@@ -46,7 +46,7 @@ const TYPES = [
     "bcba",
     "HS2",
     "employee_id",
-    (props) => stage3Bcba({ employee_id: "", ucaba_email_address: "pat@example.com", ...props })
+    (props) => stage3Bcba({ employee_id: "", ucaba_email_address: "pat@unitedcareaba.com", ...props })
   ]
 ];
 
@@ -161,18 +161,18 @@ test(`[BR2][3.9] ${REQ}: a linked employee changed a moment ago is never held by
 // The poller
 // ---------------------------------------------------------------------------------------------
 
-test(`[BR1][3.2] ${REQ}: the poller queues an unlinked employee with send_to_onboarding true once, from the backup search, only after the waiting time`, async () => {
+test(`[BR1][3.2] ${REQ}: the poller queues an unlinked employee with its create signal once, from the backup search, only after the waiting time`, async () => {
   const start = Date.parse("2026-12-04T06:00:00.000Z");
   const at = (minutes) => new Date(start + minutes * 60000).toISOString();
   const poller = setupPoller({ config: pollerConfig(), now: at(0) });
   const changed = at(-30);
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ [CREATE_SIGNAL]: "true", hs_lastmodifieddate: changed }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ [CREATE_SIGNAL]: "true", hs_lastmodifieddate: changed }));
-  // The 12/11 create box alone (no send_to_onboarding), NA, a linked employee, and a record
-  // outside the record gate: never queued by the backup search.
-  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ centralreach_creates_only: "true", hs_lastmodifieddate: changed }));
-  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ [CREATE_SIGNAL]: "NA", hs_lastmodifieddate: changed }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { [CREATE_SIGNAL]: "true", hs_lastmodifieddate: changed });
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ ...BT_SIGNAL, hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ ...BCBA_SIGNAL, hs_lastmodifieddate: changed }));
+  // Cleared with no start date, a start date but not cleared, the old send_to_onboarding signal, and
+  // a record outside the record gate: never queued by the backup search.
+  poller.hubspot.add(SANDBOX_BT_TYPE, "12", gated({ checkpoints__hiring: BT_SIGNAL.checkpoints__hiring, hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "13", gated({ final_confirmed_start_date_1: "2027-01-04", send_to_onboarding: "true", hs_lastmodifieddate: changed }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "22", { ...BCBA_SIGNAL, hs_lastmodifieddate: changed });
 
   // 30 minutes after the change: not due, not queued.
   await poller.run();

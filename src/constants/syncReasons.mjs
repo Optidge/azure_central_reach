@@ -46,6 +46,9 @@ export const WAITING_FOR_WORKDAY_ID = "Waiting for the Workday ID";
 export const WORKDAY_ID_MISMATCH =
   "Workday ID in HubSpot does not match the External System ID in CentralReach.";
 
+export const STATUS_IDENTITY_NOT_CONFIRMED =
+  "Active/Inactive was not sent: the External System ID in CentralReach is not this record's Workday ID or HubSpot record ID.";
+
 export const CONFLICTING_EXTERNAL_IDS =
   "workday_id and the HubSpot record ID match two different CentralReach employees.";
 

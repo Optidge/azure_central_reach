@@ -1,3 +1,7 @@
+// 12/22: "nobody entered as Generic or Inactive first." The create signal (syncEligibility.mjs) now
+// needs the start date or the United Care email, so no new placeholder is made. What follows still
+// runs for the placeholders created before 12/22, which are activated as described.
+//
 // Danny item 4 (12/11; Zeke QU a, QV a, QW a, QX a, QY a): an employee the integration creates is
 // a placeholder until it has a confirmed start date.
 //
@@ -7,12 +11,14 @@
 //     date counts. BCBA (Zeke 12/14): its "start date" is the United Care email,
 //     `ucaba_email_address` (src/constants/hubspot.mjs), and it counts only when it is a valid
 //     email ("The email needs to be valid."). A BCBA without one is created from `email` and set
-//     Inactive; once it holds a valid one, the same PUT that sends isActive true carries the new
-//     primary email (it is a mapped field). A malformed one activates nothing and switches
-//     nothing. With the Inactive signal on (and covering BCBAs), the email still changes but the
-//     BCBA is not activated.
-//   - After that the integration never touches isActive again: a cleared date, Terminated or
-//     Resigned leave it Active. An employee the integration did not create is never touched.
+//     Inactive; once it holds a valid one, one PUT sends isActive true. Zeke 12/19 (INA-B4): that
+//     PUT keeps the email CentralReach holds (CentralReach's employee PUT cannot change the primary
+//     email; buildEmployeePayloadForContactId in centralReachClient.mjs), and the worker logs
+//     "CentralReach primary email differs from HubSpot" so staff change it by hand. Nothing in the
+//     activation depends on the email. A malformed one activates nothing. With the Inactive signal
+//     on (and covering BCBAs), the BCBA is not activated.
+//   - After that no date or stage changes isActive: a cleared date, Terminated or Resigned leave it
+//     Active. 12/22: only HubSpot's Active / Inactive status does (employeeStatus.mjs). An employee the integration did not create is never touched.
 //   - Zeke 12/18: the placeholder's HubSpot entered_in_centralreach is set to "Yes - Generic" at
 //     create and to "Yes" on activation (src/lib/enteredInCentralReach.mjs); a linked employee
 //     marked "No- Made Inactive" gets no CentralReach call, so it is never activated.
@@ -31,8 +37,8 @@
 //   BT/RBT: "For now never deactivate the bt's/rbt's." No PUT isActive false for the signal, on
 //     a create run or an update run. Zeke confirmed the timeline: created Inactive as a placeholder
 //     (no Final Confirmed Start Date 1/2), a start date filled sets it Active, and the integration
-//     never deactivates it after that. PENDING ZEKE: a placeholder not yet activated whose signal is
-//     on when its start date is filled. Assumed: it is activated (the signal is ignored for a
+//     never deactivates it after that. Decided, Zeke 12/19 ("yes"): a placeholder not yet activated
+//     whose signal is on when its start date is filled is activated (the signal is ignored for a
 //     BT/RBT). That decision is one constant, BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION below
 //     (false = activate), pinned by one test. Re-hire: "We won't need this for bt's/rbt's
 //     they'll never be set inactive."
@@ -45,8 +51,8 @@
 // Once the integration has set an employee Inactive for the signal it never re-activates it: the
 // signal cleared or a start date filled leave it Inactive (the signal beats the placeholder
 // activation above). This holds for a BT/RBT set Inactive before 12/18 too (its link record holds
-// the marker and no placeholder status). A create run with the signal on sends the PUT right
-// after the POST. Without the signal nothing changes: a cleared date or a stage move with
+// the marker and no placeholder status). 12/23: a BCBA not linked yet is not
+// created while the signal is on (syncEligibility.mjs, inactive_not_created). Without the signal nothing changes: a cleared date or a stage move with
 // `inactive` blank still never deactivates (QY a).
 //   inactiveSignalContactId   the CR ID the integration set Inactive for the signal. null: never.
 // Scope: every linked employee of a covered type the sync processes. In the sandbox the update
@@ -111,10 +117,10 @@ export function inactiveSignalApplies({ employeeType, properties, bcbaInactiveSi
   );
 }
 
-// PENDING ZEKE (12/18): a BT/RBT placeholder not yet activated whose Inactive signal is on when its
-// start date is filled. false (the assumption): it is activated, the signal is ignored for a
-// BT/RBT. true: it stays Inactive while the signal is on (still never deactivated by it). Flip it
-// here only; the test "PENDING ZEKE" in src/tests/smoke/inactiveSignal.test.mjs pins the value.
+// Decided, Zeke 12/19: a BT/RBT placeholder not yet activated whose Inactive signal is on when its
+// start date is filled is activated. false (decided): it is activated, the signal is ignored for a
+// BT/RBT. true: it would stay Inactive while the signal is on (still never deactivated by it).
+// Flip it here only; the test "decided, Zeke 12/19" in src/tests/smoke/inactiveSignal.test.mjs pins the value.
 export const BT_RBT_SIGNAL_HOLDS_PLACEHOLDER_ACTIVATION = false;
 
 // No placeholder is activated while the Inactive signal applies (Zeke 12/11; 12/18: only where

@@ -207,7 +207,7 @@ test("[B5][1.4] date_of_birth typed as M/D/YYYY converts to YYYY-MM-DD", () => {
 // is a missing required field, error before the POST, not retried.
 test("[B5][1.4] 12/04: a new BCBA with a blank date_of_birth is not created: error \"Missing required field: date_of_birth\" with no POST", async () => {
   const { cr } = setup();
-  const record = stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@uca.example", date_of_birth: "" });
+  const record = stage3Bcba({ employee_id: "", email: "pat@uca.example", ucaba_email_address: "pat@unitedcareaba.com", date_of_birth: "" });
   const result = await runBcba(record);
   assert.equal(result.status, "error");
   assert.equal(record.properties.last_sync_error, "Missing required field: date_of_birth");
@@ -221,7 +221,7 @@ test("[B5][1.4] 12/04: a new BCBA with dob filled and date_of_birth blank is not
     employee_id: "",
     email: "pat@uca.example",
     // 12/02 Zeke (Q-058): every BCBA has both filled; primaryEmail reads ucaba_email_address.
-    ucaba_email_address: "pat@uca.example",
+    ucaba_email_address: "pat@unitedcareaba.com",
     date_of_birth: "",
     dob: "7/23/1984"
   });

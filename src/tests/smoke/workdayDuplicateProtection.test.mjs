@@ -28,7 +28,7 @@ function employee(type, id, properties = {}) {
   const record =
     type === "bt_rbt"
       ? stage3Bt(base)
-      : stage3Bcba({ email: "pat@example.com", ucaba_email_address: "pat@example.com", ...base });
+      : stage3Bcba({ email: "pat@example.com", ucaba_email_address: "pat@unitedcareaba.com", ...base });
   return { type, id, record };
 }
 

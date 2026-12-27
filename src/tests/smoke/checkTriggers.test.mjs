@@ -44,9 +44,16 @@ test("[BR18][3.10] the expected list is built from mapped, signalOnly and mustTr
   }
   for (const list of [expected.bcba, expected.btRbt]) {
     assert.equal(list.includes("workday_id"), true);
-    // 12/15 Zeke: the create signal send_to_onboarding is listed; send_to_credentialing is not read.
+    // 12/22: the status is listed; the old create signals are not read.
+    assert.equal(list.includes("entered_in_centralreach"), true);
     assert.equal(list.includes("send_to_credentialing"), false);
-    assert.equal(list.includes("send_to_onboarding"), true);
+    assert.equal(list.includes("send_to_onboarding"), false);
+  }
+  // 12/22: the create signals.
+  assert.equal(expected.case.includes("enter_in_central_reach"), false);
+  assert.equal(expected.bcba.includes("ucaba_email_address"), true);
+  for (const property of ["checkpoints__hiring", "final_confirmed_start_date_1", "final_confirmed_start_date_2"]) {
+    assert.equal(expected.btRbt.includes(property), true, property);
   }
   assert.equal(expected.btRbt.includes("btrbt_in_cr_checklist"), true);
   assert.equal(expected.bcba.includes("bcba_in_cr_checklist"), true);
@@ -74,12 +81,16 @@ test("[BR13][3.10] the written properties are the CR ID, the CR link and the six
   assert.deepEqual(written.contact, []);
 });
 
-test("[BR13][3.10] with the real lists, no listed property is one the integration writes", () => {
+test("[BR13][3.10] with the real lists, no listed property is one the integration writes, except entered_in_centralreach (12/22: a person changes it too; the run its own write triggers is a noop)", () => {
   const expected = expectedTriggerProperties();
   const written = writtenProperties();
   for (const object of Object.keys(expected)) {
     for (const property of expected[object]) {
-      assert.equal(written[object].includes(property), false, `${object} ${property}`);
+      assert.equal(
+        written[object].includes(property),
+        property === "entered_in_centralreach",
+        `${object} ${property}`
+      );
     }
   }
 });

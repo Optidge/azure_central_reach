@@ -426,7 +426,7 @@ test("[BR15][3.20] noop that still has to write the CR ID back reports the write
 
 test("[BR15][3.20] skipped: the gate decides, the reason code is the skip reason, no CentralReach call and no HubSpot write", async () => {
   const { cr } = setup();
-  const record = stage3Case({ enter_in_central_reach: "" });
+  const record = stage3Case({ hs_v2_date_entered_1213733979: "" });
   const logs = [];
   const result = await runClientSyncWorkflow(input(), caseDeps({ record, logs }));
   assert.equal(result.status, "skipped");
@@ -744,7 +744,7 @@ test("[BR15][3.20] a run that fails after the CentralReach writes still logs one
 
 test("[BR15][3.20] the line goes through the injected logger (safeLog) once per run, also when nothing else is logged", async () => {
   const { cr } = setup();
-  const record = linkedCase(cr, { enter_in_central_reach: "Yes", dealstage: "1383894301" });
+  const record = linkedCase(cr, { hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", dealstage: "1383894301" });
   const logs = [];
   const result = await runClientSyncWorkflow(input(), caseDeps({ record, logs }));
   assert.equal(result.status, "skipped");

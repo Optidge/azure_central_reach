@@ -1,7 +1,7 @@
 // Zeke 12/18, entered_in_centralreach on BCBA and BT/RBT (src/lib/enteredInCentralReach.mjs):
 // 1. "Anything marked No-made inactive does not need updates in Central reach." A linked employee
 //    marked "No- Made Inactive" gets no CentralReach call of any kind and no HubSpot write
-//    (skipped, made_inactive). A create is not changed by it (assumption i).
+//    (skipped, made_inactive). 12/23: an employee not linked yet is not created while marked.
 // 2. "update the Enter into CentralReach field to Yes - Generic when their start dates are
 //    unknown. Then, when start dates are known, flip 'Entered into CentralReach' = yes and the
 //    employee record in CentralReach to active." A placeholder create writes "Yes - Generic"; its
@@ -32,7 +32,7 @@ import {
   ENTERED_IN_CENTRALREACH_WRITABLE
 } from "../../constants/hubspot.mjs";
 import { employeeRequestProperties } from "../../mappings/employees/employeeProperties.mjs";
-import { employeeConfig, employeeWorkflowDeps, httpError } from "./stage2Fakes.mjs";
+import { createdBefore1222, employeeConfig, employeeWorkflowDeps, httpError } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
   BT_LINK,
@@ -61,7 +61,7 @@ const TYPES = [
     filled: (date) => date,
     // The value a placeholder create writes: the BT/RBT property holds "Yes - Generic".
     placeholderValue: GENERIC,
-    newRecord: (properties = {}) => stage3Bt({ employee_id: "", ...properties })
+    newRecord: (properties = {}) => stage3Bt({ employee_id: "", final_confirmed_start_date_1: "", ...properties })
   },
   {
     name: "BCBA",
@@ -81,7 +81,7 @@ const TYPES = [
 function run(type, record, logs = [], dependencies = {}) {
   return runEmployeeSyncWorkflow(
     { recordId: type.recordId, employeeType: type.employeeType },
-    { ...employeeWorkflowDeps({ record, logs, config: employeeConfig() }), ...dependencies }
+    { ...employeeWorkflowDeps({ record, logs, config: employeeConfig() }), ...createdBefore1222, ...dependencies }
   );
 }
 
@@ -177,8 +177,8 @@ test("[Zeke-12/18] enteredWritebackPatch: written only when HubSpot does not sho
   assert.equal(enteredPendingOf({}), null);
 });
 
-test("[Zeke-12/18] employeeSyncEligibility: a linked employee in No- Made Inactive is skipped (made_inactive); unlinked, Yes - Generic or Yes are not; the earlier gates keep their reason", () => {
-  const signalOn = { send_to_onboarding: "true" };
+test("[Zeke-12/18] employeeSyncEligibility: a linked employee in No- Made Inactive is skipped (made_inactive), an unlinked one is not created (12/23); Yes - Generic or Yes are not skipped; the earlier gates keep their reason", () => {
+  const signalOn = { ucaba_email_address: "pat@unitedcareaba.com" };
   const madeInactive = { ...signalOn, [ENTERED]: MADE_INACTIVE };
   assert.deepEqual(
     employeeSyncEligibility({ properties: madeInactive, linked: true, hubspotHasCrId: true }),
@@ -189,8 +189,10 @@ test("[Zeke-12/18] employeeSyncEligibility: a linked employee in No- Made Inacti
     employeeSyncEligibility({ properties: madeInactive, linked: true, hubspotHasCrId: false }).reason,
     SKIP_REASONS.MADE_INACTIVE
   );
-  // Assumption (i): a create is unchanged.
-  assert.equal(employeeSyncEligibility({ properties: madeInactive, linked: false }).eligible, true);
+  // 12/23: not linked: not created, except that a create already sent is looked up first.
+  const unlinked = { employeeType: "bcba", properties: madeInactive, linked: false };
+  assert.deepEqual(employeeSyncEligibility(unlinked), { eligible: false, reason: SKIP_REASONS.INACTIVE_NOT_CREATED });
+  assert.equal(employeeSyncEligibility({ ...unlinked, createPending: true }).eligible, true);
   for (const value of [GENERIC, YES, "", null]) {
     assert.equal(
       employeeSyncEligibility({ properties: { [ENTERED]: value }, linked: true, hubspotHasCrId: true }).eligible,
@@ -217,12 +219,15 @@ test("[Zeke-12/18] employeeSyncEligibility: a linked employee in No- Made Inacti
 // --- The worker, end to end against the fakes ---
 
 for (const type of TYPES) {
-  test(`[Zeke-12/18] ${type.name}: a linked employee marked No- Made Inactive gets no CentralReach call and no HubSpot write (made_inactive), with a mapped change`, async () => {
+  test(`[Zeke-12/18][12/22] ${type.name}: a linked employee marked No- Made Inactive gets that one change; after it no CentralReach call and no HubSpot write (made_inactive), with a mapped change`, async () => {
     const { cr } = setup();
     const record = linkedByHand(cr, type);
     assert.equal((await run(type, record)).status, "success");
+    record.properties[ENTERED] = MADE_INACTIVE;
+    assert.equal((await run(type, record)).status, "success");
+    assert.deepEqual(isActivePuts(cr).slice(-1), [false]);
 
-    Object.assign(record.properties, { [ENTERED]: MADE_INACTIVE, last_name: "Okonkwo" });
+    record.properties.last_name = "Okonkwo";
     const calls = cr.calls.length;
     const writes = record.writes.length;
     const logs = [];
@@ -239,11 +244,6 @@ for (const type of TYPES) {
       logs.some((entry) => entry.message === "Employee sync skipped by eligibility gate." && entry.meta.reason === "made_inactive"),
       true
     );
-
-    // Marked back (Yes): updates land again.
-    record.properties[ENTERED] = YES;
-    assert.equal((await run(type, record)).status, "success");
-    assert.equal(cr.count(EMPLOYEE_PUT) > 0, true);
   });
 
   test(`[Zeke-12/18] ${type.name}: a linked employee in Yes - Generic still receives updates`, async () => {
@@ -302,72 +302,55 @@ for (const type of TYPES) {
     assert.deepEqual(enteredWrites(record), [YES]);
   });
 
-  test(`[Zeke-12/18] ${type.name}: a placeholder marked No- Made Inactive is not activated by its start date (QAC); nothing is written over the mark`, async () => {
+  test(`[Zeke-12/18][12/22] ${type.name}: a placeholder marked No- Made Inactive is not activated by its start date; marked Active later, it is`, async () => {
     const { container, cr } = setup();
     keepIsActive(cr);
     const record = type.newRecord();
     const id = String((await run(type, record)).crContactId);
-    const statusBefore = savedLink(container, type.link).placeholderStatus;
-    assert.equal(statusBefore, PLACEHOLDER_STATUS.AWAITING_START_DATE);
+    assert.equal(savedLink(container, type.link).placeholderStatus, PLACEHOLDER_STATUS.AWAITING_START_DATE);
 
     Object.assign(record.properties, {
       [ENTERED]: MADE_INACTIVE,
       [type.dateProperty]: type.filled(START_DATE)
     });
-    const calls = cr.calls.length;
-    const writes = record.writes.length;
-    const result = await run(type, record);
-    assert.equal(result.status, "skipped");
-    assert.equal(result.reason, "made_inactive");
-    assert.equal(cr.calls.length, calls);
-    assert.equal(record.writes.length, writes);
-    assert.equal(cr.employees.get(id).isActive, false);
+    assert.equal((await run(type, record)).status, "success");
+    assert.equal(isActivePuts(cr).includes(true), false);
     assert.equal(record.properties[ENTERED], MADE_INACTIVE);
-    // The placeholder status is kept: unmarked later, the start date still activates it.
-    assert.equal(savedLink(container, type.link).placeholderStatus, statusBefore);
+    assert.equal((await run(type, record)).reason, "made_inactive");
+    assert.equal(cr.employees.get(id).isActive, false);
+
+    record.properties[ENTERED] = YES;
+    assert.equal((await run(type, record)).status, "success");
+    assert.equal(cr.employees.get(id).isActive, true);
   });
 
-  test(`[Zeke-12/18] ${type.name}: an unlinked record marked No- Made Inactive is still created (assumption i), and the mark is not written over`, async () => {
+  test(`[12/23] ${type.name}: an unlinked record marked No- Made Inactive is not created, and the mark is not written over`, async () => {
     for (const dated of [false, true]) {
       const { cr } = setup();
       const record = type.newRecord({
         [ENTERED]: MADE_INACTIVE,
         ...(dated ? { [type.dateProperty]: type.filled(START_DATE) } : {})
       });
-      const before = cr.count(EMPLOYEE_POST);
-      const result = await run(type, record);
-      assert.equal(result.operation, "create", `dated ${dated}`);
-      assert.equal(cr.count(EMPLOYEE_POST), before + 1);
+      assert.equal((await run(type, record)).reason, SKIP_REASONS.INACTIVE_NOT_CREATED, `dated ${dated}`);
+      assert.equal(cr.count(EMPLOYEE_POST), 0);
       assert.equal(record.properties[ENTERED], MADE_INACTIVE, `dated ${dated}`);
-      assert.deepEqual(enteredWrites(record), [], `dated ${dated}`);
-      // The next run is an update: skipped.
-      assert.equal((await run(type, record)).reason, "made_inactive", `dated ${dated}`);
+      assert.deepEqual(record.writes, [], `dated ${dated}`);
     }
   });
 }
 
-test("[Zeke-12/18] BCBA: a linked BCBA with the Inactive signal and No- Made Inactive is not set Inactive (assumption iii: no CentralReach call of any kind)", async () => {
+test("[Zeke-12/18][12/22] BCBA: the Inactive signal and No- Made Inactive together: set Inactive once", async () => {
   const bcba = TYPES.find((type) => type.employeeType === "bcba");
-  const { container, cr } = setup();
+  const { cr } = setup();
   keepIsActive(cr);
   const record = linkedByHand(cr, bcba);
   assert.equal((await run(bcba, record)).status, "success");
   Object.assign(record.properties, SIGNAL, { [ENTERED]: MADE_INACTIVE });
+  assert.equal((await run(bcba, record)).status, "success");
+  assert.equal(cr.employees.get("5100").isActive, false);
   const calls = cr.calls.length;
   assert.equal((await run(bcba, record)).reason, "made_inactive");
   assert.equal(cr.calls.length, calls);
-  assert.equal(cr.employees.get("5100").isActive, true);
-  assert.equal(savedLink(container, bcba.link).inactiveSignalContactId ?? null, null);
-});
-
-test("[Zeke-12/18] BCBA: created with the Inactive signal on (start date known): set Inactive, nothing written to entered_in_centralreach", async () => {
-  const bcba = TYPES.find((type) => type.employeeType === "bcba");
-  const { cr } = setup();
-  const record = bcba.newRecord({ ...SIGNAL, [bcba.dateProperty]: bcba.filled(START_DATE) });
-  const created = await run(bcba, record);
-  assert.equal(created.operation, "create");
-  assert.deepEqual(isActivePuts(cr), [false]);
-  assert.deepEqual(enteredWrites(record), []);
 });
 
 test("[Zeke-12/18] BT/RBT: the placeholder's Inactive PUT fails at create (503): Yes - Generic is kept for the next run, which writes it", async () => {

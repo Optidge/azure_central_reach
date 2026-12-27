@@ -15,6 +15,7 @@ import {
   getEmployeeByContactId,
   buildEmployeePayloadForContactId,
   checkHeldSsnSendable,
+  PRIMARY_EMAIL_DIFFERS_WARNING,
   heldEmployeeContact,
   updateClientMetadata
 } from "../lib/centralReachClient.mjs";
@@ -92,6 +93,14 @@ import {
   enteredValueAfterIsActive,
   enteredWritebackPatch
 } from "../lib/enteredInCentralReach.mjs";
+import {
+  STATUS_CODES,
+  STATUS_SENDING,
+  hubspotIsActive,
+  statusChangeDue,
+  statusFields,
+  statusIsFirstSeenActive
+} from "../lib/employeeStatus.mjs";
 import { createSyncRunSummary, reasonCodeOfError } from "../lib/syncRunSummary.mjs";
 import {
   FAILURE_KINDS,
@@ -114,7 +123,8 @@ import { STATE_TYPES } from "../constants/state.mjs";
 import {
   BCBA_CHECKLIST_PROPERTY,
   BT_RBT_CHECKLIST_PROPERTY,
-  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
+  BCBA_CREATE_EMAIL_PROPERTY,
+  BT_RBT_CREATE_CHECKPOINT_PROPERTY,
   EMPLOYEE_INACTIVE_SIGNAL,
   ENTERED_IN_CENTRALREACH,
   HUBSPOT_EMPLOYEE_TYPES,
@@ -126,6 +136,7 @@ import {
   crIdNotDigits,
   missingPropertiesReason,
   RETRIES_USED_UP,
+  STATUS_IDENTITY_NOT_CONFIRMED,
   unreadableDate,
   unreadableValue,
   unreadableValuesSkipped,
@@ -138,10 +149,12 @@ import {
   RECORD_ID_WITH_CHECKLIST_TICKED,
   checklistTicked,
   employeeCreateLookupDecision,
-  linkedEmployeeIdentity
+  linkedEmployeeIdentity,
+  statusIdentityConfirmed
 } from "../lib/syncDecisions.mjs";
 import {
   SKIP_REASONS,
+  employeeIsMarkedInactive,
   employeeSyncEligibility,
   gateProperties,
   gatePropertyNames
@@ -169,7 +182,8 @@ const DECIDED_CODES = Object.freeze({
 
 // Rule 5.4: the code of each identity check sentence (src/lib/syncDecisions.mjs).
 const IDENTITY_CODES = new Map([
-  [WORKDAY_ID_MISMATCH, "WORKDAY_ID_MISMATCH"]
+  [WORKDAY_ID_MISMATCH, "WORKDAY_ID_MISMATCH"],
+  [STATUS_IDENTITY_NOT_CONFIRMED, "STATUS_IDENTITY_NOT_CONFIRMED"]
 ]);
 
 // Rule 5.4 (Q-070): the info line of each checklist note.
@@ -328,17 +342,36 @@ function missingMappedProperties(employeeType, properties) {
 
 // The requested properties, besides the mapped ones, that the gate and the status check read
 // before anything is mapped (rule 5.1, row 3.7). The configured gate properties (record gate and
-// update gate) are added by the worker. The create signal (Zeke 12/15: send_to_onboarding) is
-// read on every run. The CR ID property and the checklist are checked after the gate.
+// update gate) are added by the worker, and so are the create signal's properties
+// (createSignalProperties, 12/22), read on every run. The CR ID property and the checklist are checked after the gate.
 // Zeke 12/18: entered_in_centralreach too ("No- Made Inactive" skips a linked employee): a key
 // not read decides nothing.
 const EMPLOYEE_GATE_AND_STATUS_PROPERTIES = Object.freeze([
   TEST_RECORD_PROPERTY,
-  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
   ENTERED_IN_CENTRALREACH.property,
   "last_sync_status",
   "last_sync_error"
 ]);
+
+// 12/22: the properties that decide a create (employeeCreateSignalIsSet, syncEligibility.mjs).
+function createSignalProperties(employeeType) {
+  return employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA
+    ? [BCBA_CREATE_EMAIL_PROPERTY]
+    : [BT_RBT_CREATE_CHECKPOINT_PROPERTY, ...startDateProperties(employeeType)];
+}
+
+// Rule 5.7: the employee read cannot supply the date of birth the PUT must send back.
+function unusableDateOfBirthError(answer) {
+  return unreadableAnswerError({
+    code: "CR_EMPLOYEE_READ_FAILED",
+    call: "GET /contacts/employee/{id}",
+    status: null,
+    expected: "the employee's date of birth under contact, blank or starting with YYYY-MM-DD",
+    expectedFields: ["contact", "contact.dateOfBirth"],
+    reasonField: "contact.dateOfBirth",
+    answer
+  });
+}
 
 // Row 3.20: the operation of the summary line from the answer of createOrUpdateEmployee. A create
 // that CentralReach rejected was still sent; a create that is turned off was not.
@@ -400,6 +433,7 @@ export async function runEmployeeSyncWorkflow(
   const unlock = dependencies.releaseLease || releaseLease;
   const mapPayload = dependencies.buildEmployeePayload || buildEmployeePayload;
   const validatePayload = dependencies.validateEmployeePayload || validateEmployeePayload;
+  const decideEligibility = dependencies.employeeSyncEligibility || employeeSyncEligibility;
   const digestPayload = dependencies.hashPayload || hashPayload;
   const logger = dependencies.safeLog || safeLog;
   const buildError = dependencies.buildErrorLog || buildErrorLog;
@@ -577,6 +611,7 @@ export async function runEmployeeSyncWorkflow(
     // 5.1: the gate has not passed); the run is retried.
     const missingGateKeys = missingKeys(hubspotProps, [
       ...EMPLOYEE_GATE_AND_STATUS_PROPERTIES,
+      ...createSignalProperties(normalizedEmployeeType),
       ...gatePropertyNames(gates)
     ]);
     if (missingGateKeys.length > 0) {
@@ -589,29 +624,35 @@ export async function runEmployeeSyncWorkflow(
     linkedContactId = existingContactId;
     hubspotHasContactId = Boolean(hubspotContactId);
     let linkSaved = false;
+    // Zeke 12/18: what decides whether the Inactive signal applies to this record (its type, its
+    // `inactive` value and the BCBA_INACTIVE_SIGNAL_DEACTIVATE setting; src/lib/config.mjs).
+    const signalRule = {
+      employeeType: normalizedEmployeeType,
+      properties: hubspotProps,
+      bcbaInactiveSignalDeactivate: config.features?.bcbaInactiveSignalDeactivate
+    };
 
-    const eligibility = employeeSyncEligibility({
+    const eligibility = decideEligibility({
+      employeeType: normalizedEmployeeType,
       properties: hubspotProps,
       linked: Boolean(existingContactId),
       hubspotHasCrId: hubspotHasContactId,
       portalId,
       includeTestRecords: Boolean(config.sync?.includeTestRecords),
-      gates
+      gates,
+      createPending: String(prior.pendingCreateExternalId ?? "").trim() !== "",
+      bcbaInactiveSignalDeactivate: signalRule.bcbaInactiveSignalDeactivate
     });
-    if (!eligibility.eligible) {
-      // No Central Reach call and no HubSpot writeback for a skipped employee.
-      // Item 24: only a record_gate skip names its path; setGate throws for anything else.
-      if (eligibility.reason === SKIP_REASONS.RECORD_GATE) {
-        summary.setGate(eligibility.gate);
-      }
-      summary.setOutcome("skipped", eligibility.reason);
+    // No Central Reach call and no HubSpot writeback for a skipped employee.
+    const skipRun = (reason, gate = null) => {
+      summary.setOutcome("skipped", reason);
       logger("info", "Employee sync skipped by eligibility gate.", {
         workflow: "employeeSync",
         recordId: normalizedRecordId,
         employeeType: normalizedEmployeeType,
         source: source || null,
-        reason: eligibility.reason,
-        gate: eligibility.gate || null,
+        reason,
+        gate,
         linked: Boolean(existingContactId),
         invocationId: context?.invocationId || null
       });
@@ -620,8 +661,24 @@ export async function runEmployeeSyncWorkflow(
         recordId: normalizedRecordId,
         employeeType: normalizedEmployeeType,
         status: "skipped",
-        reason: eligibility.reason
+        reason
       };
+    };
+    // 12/22: an employee marked Inactive in HubSpot gets that one change (setInactiveOnly below) and
+    // is skipped from then on.
+    const statusDue = statusChangeDue({
+      properties: hubspotProps,
+      linkData: prior,
+      contactId: existingContactId
+    });
+    const setInactiveOnly =
+      eligibility.reason === SKIP_REASONS.MADE_INACTIVE && statusDue === false;
+    if (!eligibility.eligible && !setInactiveOnly) {
+      // Item 24: only a record_gate skip names its path; setGate throws for anything else.
+      if (eligibility.reason === SKIP_REASONS.RECORD_GATE) {
+        summary.setGate(eligibility.gate);
+      }
+      return skipRun(eligibility.reason, eligibility.gate || null);
     }
     // 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what
     // handles the creates. The pollers are for back ups only." An unlinked employee queued by the
@@ -726,6 +783,100 @@ export async function runEmployeeSyncWorkflow(
         reason: missingPropertiesReason([employeeIdProperty]),
         code: DECIDED_CODES.HUBSPOT_PROPERTY_MISSING,
         fail: true
+      });
+    }
+
+    // 12/22: Active to Inactive. One PUT: this run's read of the employee with isActive false. No
+    // mapped field, metadata or label is sent, so a field problem never holds up the change.
+    if (setInactiveOnly) {
+      if (hubspotContactId && !isDigitsOnly(hubspotContactId)) {
+        linkedContactId = null;
+        return await decided({
+          status: "error",
+          reason: crIdNotDigits(employeeIdProperty),
+          code: DECIDED_CODES.CR_ID_NOT_DIGITS,
+          fail: true
+        });
+      }
+      if (missingKeys(hubspotProps, ["workday_id", checklistProperty]).length > 0) {
+        throw new HubSpotReadError("employee");
+      }
+      const crEmployee = await fetchCrEmployeeById(existingContactId, { onCall });
+      const heldContact = heldEmployeeContact(crEmployee?.contact, existingContactId);
+      const preserved = preserveIdentifiers({ isActive: false }, crEmployee);
+      // The same check as an update, and a positive match (12/23): never deactivate an employee that
+      // is another person's record. The status is not saved, so a later run sends it again.
+      const held = linkedEmployeeIdentity({
+        crExternalSystemId: preserved.crExternalSystemId,
+        workdayId: hubspotProps.workday_id,
+        recordId: normalizedRecordId,
+        checklistIsTicked: checklistTicked(hubspotProps[checklistProperty])
+      });
+      const confirmed = statusIdentityConfirmed({
+        crExternalSystemId: preserved.crExternalSystemId,
+        workdayId: hubspotProps.workday_id,
+        recordId: normalizedRecordId
+      });
+      if (!held.sendUpdate || !confirmed) {
+        const reason = held.reason || STATUS_IDENTITY_NOT_CONFIRMED;
+        return await decided({
+          status: "error",
+          reason,
+          code: identityCode(reason),
+          fail: true,
+          contactId: existingContactId
+        });
+      }
+      // 12/23: as an update with every HubSpot field blank: each core field is sent back as this read
+      // holds it. The date of birth must be named here: updateBodyFromRead never carries it, and a
+      // date left out of the PUT is cleared.
+      if (unusableHeldEmployeeDateOfBirth(preserved.payload, heldContact)) {
+        throw unusableDateOfBirthError(crEmployee);
+      }
+      const payload = keepUnwrittenCoreFields(preserved.payload, null, heldContact);
+      if (!mappedKeysMatchRead(payload, heldContact)) {
+        checkHeldSsnSendable("employee", heldContact);
+        await saveLinkFields(statusFields(existingContactId, STATUS_SENDING));
+      }
+      try {
+        const result = await upsertEmployee({
+          payload,
+          heldContact,
+          employeeType: normalizedEmployeeType,
+          existingContactId,
+          allowEmployeeCreate: Boolean(config.features?.allowEmployeeCreate),
+          putOnlyMode: config.features?.putOnlyMode !== false,
+          onCall
+        });
+        summary.setOperation(operationOf(result));
+      } catch (error) {
+        logger("warn", "Employee isActive was not set in CentralReach; the next run sends it again.", {
+          workflow: "employeeSync",
+          recordId: normalizedRecordId,
+          employeeType: normalizedEmployeeType,
+          crContactId: String(existingContactId),
+          code: STATUS_CODES.DEACTIVATE_FAILED,
+          errorCode: error?.code ?? null,
+          status: error?.response?.status ?? null,
+          invocationId: context?.invocationId || null
+        });
+        throw error;
+      }
+      // No start date re-activates it: only HubSpot's status does.
+      await saveLinkFields({ ...statusFields(existingContactId, false), ...NO_PLACEHOLDER });
+      logger("info", "Employee isActive is set in CentralReach.", {
+        workflow: "employeeSync",
+        recordId: normalizedRecordId,
+        employeeType: normalizedEmployeeType,
+        crContactId: String(existingContactId),
+        code: STATUS_CODES.DEACTIVATED,
+        invocationId: context?.invocationId || null
+      });
+      return await decided({
+        status: "success",
+        reason: "",
+        code: STATUS_CODES.DEACTIVATED,
+        contactId: existingContactId
       });
     }
 
@@ -902,6 +1053,9 @@ export async function runEmployeeSyncWorkflow(
     }
 
     let outboundPayload = mapped.employeePayload;
+    // Zeke 12/19 (INA-B4): true when this run's CentralReach read holds another primary email than
+    // HubSpot's (the update kept CentralReach's).
+    let primaryEmailDiffers = false;
     // BR16, row 3.13: `contact` of the CentralReach read before an update. The update body is
     // built from it (createOrUpdateEmployee). Never logged or saved.
     let crContact = null;
@@ -912,13 +1066,6 @@ export async function runEmployeeSyncWorkflow(
     let placeholderAtCreate = null;
     // Zeke 12/11: the Inactive signal applied when this run's create was sent.
     let signalAtCreate = false;
-    // Zeke 12/18: what decides whether the Inactive signal applies to this record (its type, its
-    // `inactive` value and the BCBA_INACTIVE_SIGNAL_DEACTIVATE setting; src/lib/config.mjs).
-    const signalRule = {
-      employeeType: normalizedEmployeeType,
-      properties: hubspotProps,
-      bcbaInactiveSignalDeactivate: config.features?.bcbaInactiveSignalDeactivate
-    };
     // True when this run linked the record to its own earlier create (rule 5.3).
     let linkedToOwnCreate = false;
     // Danny item 4 (review B2-S3, B2-S4, N1): true only when the CentralReach employee holds the ID
@@ -981,6 +1128,10 @@ export async function runEmployeeSyncWorkflow(
               // unbound and never counts.
               ...(placeholderOwnedThisRun ? { placeholderContactId: String(contactId) } : {})
             }
+          : {}),
+        // 12/22: a create lands Active in CentralReach.
+        ...(createdThisRun && !placeholderAtCreate && !signalAtCreate
+          ? statusFields(contactId, true)
           : {})
       });
       linkSaved = true;
@@ -1170,6 +1321,10 @@ export async function runEmployeeSyncWorkflow(
             await saveLinkFields({ ...NO_PENDING_CREATE, ...NO_PLACEHOLDER });
           }
         }
+        // 12/23: the earlier create does not exist and HubSpot marks the employee Inactive.
+        if (!decision && employeeIsMarkedInactive(signalRule)) {
+          return skipRun(SKIP_REASONS.INACTIVE_NOT_CREATED);
+        }
         if (!decision) {
           const byRecord = await lookup(normalizedRecordId);
           const workday = String(hubspotProps.workday_id || "").trim();
@@ -1231,6 +1386,7 @@ export async function runEmployeeSyncWorkflow(
           placeholderAtCreate = placeholderStatusAtCreate(normalizedEmployeeType, hubspotProps);
           // Zeke 12/11: the Inactive signal already on at create sets it Inactive after it too.
           // Zeke 12/18: BCBA only, and only while BCBA_INACTIVE_SIGNAL_DEACTIVATE is on.
+          // 12/23: never true any more, an employee marked Inactive is not created.
           signalAtCreate = inactiveSignalApplies(signalRule);
           if (createAllowed) {
             // Rows 2.3, 2.4 and 3.15: the ID about to be used is saved with the time, and the
@@ -1308,6 +1464,8 @@ export async function runEmployeeSyncWorkflow(
       }
     }
 
+    // OUT OF DATE (marked 2026-12-27): since 12/22 no create reaches this step, because the create signal needs the
+    // start date or the United Care email. Kept for now; the text below describes the earlier rule.
     // Danny item 4 (QW a): an employee this run created with no start date is set Inactive right
     // after the create, before labels and metadata. The PUT is built as an update is: the read of
     // the new employee with the mapped keys laid over it, plus isActive false. If it fails, the
@@ -1376,6 +1534,21 @@ export async function runEmployeeSyncWorkflow(
       !createdThisRun &&
       inactiveSignalDue({ ...signalRule, linkData: prior, contactId: existingContactId });
 
+    // 12/22: Inactive to Active. It goes in this run's PUT, and the fields held while the employee was
+    // Inactive go with it. The BCBA Inactive signal still wins while it is on.
+    const statusActivate =
+      !createdThisRun && statusDue === true && !inactiveSignalApplies(signalRule);
+    if (
+      !createdThisRun &&
+      statusIsFirstSeenActive({
+        properties: hubspotProps,
+        linkData: prior,
+        contactId: existingContactId
+      })
+    ) {
+      await saveLinkFields(statusFields(existingContactId, true));
+    }
+
     // Rows 2.2 and 3.7: the saved hashes count only for the CR id they were synced to and for
     // the current mapping version. Otherwise every field is treated as changed.
     const previousFieldHashes = hashesForContact(prior, existingContactId);
@@ -1411,7 +1584,8 @@ export async function runEmployeeSyncWorkflow(
       Boolean(previousFieldHashes) &&
       changedFields.length === 0 &&
       placeholderActive === null &&
-      !signalDeactivate;
+      !signalDeactivate &&
+      !statusActivate;
 
     // Row 3.7: nothing changed, so nothing is sent to CentralReach and nothing is saved. HubSpot
     // is written only when it does not show what this run would write: the status, or the CR id.
@@ -1488,7 +1662,41 @@ export async function runEmployeeSyncWorkflow(
       // (its contactId). Checked here, before the record is marked in progress below, so a read
       // that cannot be used leaves the saved hashes as they were.
       heldEmployeeContact(crContact, existingContactId);
+      // 12/22: HubSpot shows Active, CentralReach Inactive, and nothing the integration did or is
+      // about to do explains it (someone changed it in CentralReach). Not changed; staff decide.
+      if (
+        crContact.isActive === false &&
+        hubspotIsActive(hubspotProps) === true &&
+        !statusActivate &&
+        placeholderActive === null &&
+        !inactiveSignalApplies(signalRule)
+      ) {
+        logger("warn", "Employee is Active in HubSpot and Inactive in CentralReach; not changed.", {
+          workflow: "employeeSync",
+          recordId: normalizedRecordId,
+          employeeType: normalizedEmployeeType,
+          crContactId: String(existingContactId),
+          code: STATUS_CODES.DIFFERS,
+          invocationId: context?.invocationId || null
+        });
+      }
       const preserved = preserveIdentifiers(mapped.employeePayload, existingCrEmployee);
+      // Zeke 12/19 (INA-B4): the update keeps CentralReach's primary email (the API cannot change
+      // it). When HubSpot's differs, one warning says so, so staff change it by hand; the run is
+      // not failed for it. Kind and IDs only, never an address. Its code joins the run's mapping
+      // warning codes (the success attempt record).
+      if (preserved.primaryEmailDiffers) {
+        primaryEmailDiffers = true;
+        logger("warn", PRIMARY_EMAIL_DIFFERS_WARNING.message, {
+          workflow: "employeeSync",
+          kind: "employee",
+          recordId: normalizedRecordId,
+          employeeType: normalizedEmployeeType,
+          crContactId: String(existingContactId),
+          code: PRIMARY_EMAIL_DIFFERS_WARNING.code,
+          invocationId: context?.invocationId || null
+        });
+      }
       // Row 3.13: a blank core field the integration did not write carries the value this read
       // holds. A copy: the mapped payload that the stale check hashes is not changed.
       // Q8: a core field skipped for an unreadable value always carries the value this read holds,
@@ -1521,6 +1729,8 @@ export async function runEmployeeSyncWorkflow(
       // is on, so the two never disagree).
       if (signalDeactivate) {
         outboundPayload = { ...outboundPayload, isActive: false };
+      } else if (statusActivate) {
+        outboundPayload = { ...outboundPayload, isActive: true };
       } else if (placeholderActive !== null) {
         outboundPayload = { ...outboundPayload, isActive: placeholderActive };
       }
@@ -1552,6 +1762,23 @@ export async function runEmployeeSyncWorkflow(
           contactId: existingContactId
         });
       }
+      // 12/23: a status needs a positive match. Nothing is sent and the status is not saved.
+      if (
+        (statusActivate || signalDeactivate) &&
+        !statusIdentityConfirmed({
+          crExternalSystemId: preserved.crExternalSystemId,
+          workdayId: hubspotProps.workday_id,
+          recordId: normalizedRecordId
+        })
+      ) {
+        return await decided({
+          status: "error",
+          reason: STATUS_IDENTITY_NOT_CONFIRMED,
+          code: identityCode(STATUS_IDENTITY_NOT_CONFIRMED),
+          fail: true,
+          contactId: existingContactId
+        });
+      }
       // Row 3.7: the ID check ran; with no change only the status can differ.
       if (unchanged) {
         return await finishUnchanged({ status: identity.status, reason: identity.reason });
@@ -1560,15 +1787,7 @@ export async function runEmployeeSyncWorkflow(
       // read holds. A read that cannot supply it is a failed read and no update is sent: a date
       // left out of the PUT is cleared, and an update never sends the placeholder.
       if (unusableHeldEmployeeDateOfBirth(mapped.employeePayload, crContact)) {
-        throw unreadableAnswerError({
-          code: "CR_EMPLOYEE_READ_FAILED",
-          call: "GET /contacts/employee/{id}",
-          status: null,
-          expected: "the employee's date of birth under contact, blank or starting with YYYY-MM-DD",
-          expectedFields: ["contact", "contact.dateOfBirth"],
-          reasonField: "contact.dateOfBirth",
-          answer: existingCrEmployee
-        });
+        throw unusableDateOfBirthError(existingCrEmployee);
       }
       // Q8: a skipped core field must carry the value this read holds. A read without the key
       // cannot supply it, and a key left out of the PUT is cleared: no update is sent.
@@ -1615,7 +1834,8 @@ export async function runEmployeeSyncWorkflow(
         ...inProgressFields(
           writtenFieldHashes(unfinishedFieldHashes, nextFieldHashes),
           existingContactId
-        )
+        ),
+        ...(statusActivate ? statusFields(existingContactId, STATUS_SENDING) : {})
       });
       // BR16 (2026-11-24): the update body is this read with the mapped keys laid over it, and
       // no PUT is sent when CentralReach already holds every mapped value: the answer is still
@@ -1636,6 +1856,8 @@ export async function runEmployeeSyncWorkflow(
         // Zeke 12/11: so is a failed Inactive-signal PUT, with its own code.
         if (signalDeactivate) {
           warnIsActiveNotSet(error, existingContactId, INACTIVE_SIGNAL_CODES.DEACTIVATE_FAILED);
+        } else if (statusActivate) {
+          warnIsActiveNotSet(error, existingContactId, STATUS_CODES.ACTIVATE_FAILED);
         } else if (placeholderActive !== null) {
           warnIsActiveNotSet(error, existingContactId, placeholderFailureCode(placeholderActive));
         }
@@ -1661,12 +1883,31 @@ export async function runEmployeeSyncWorkflow(
       // Danny item 4: CentralReach holds the placeholder's isActive now. Once Active, nothing is
       // left to do (QY a). Zeke 12/11: once Inactive for the signal, nothing is left to do either,
       // ever (the placeholder fields are cleared with it, so no start date re-activates it).
-      if (signalDeactivate || placeholderActive !== null) {
-        await saveLinkFields(
-          signalDeactivate
+      if (statusActivate && !signalDeactivate) {
+        // The Inactive signal's marker goes too, so a later signal is sent again.
+        await saveLinkFields({
+          ...statusFields(existingContactId, true),
+          ...NO_PLACEHOLDER,
+          inactiveSignalContactId: null
+        });
+        logger("info", "Employee isActive is set in CentralReach.", {
+          workflow: "employeeSync",
+          recordId: normalizedRecordId,
+          employeeType: normalizedEmployeeType,
+          crContactId: existingContactId,
+          code: STATUS_CODES.ACTIVATED,
+          invocationId: context?.invocationId || null
+        });
+      } else if (signalDeactivate || placeholderActive !== null) {
+        await saveLinkFields({
+          ...(signalDeactivate
             ? inactiveSignalFieldsAfter(existingContactId)
-            : placeholderFieldsAfter(placeholderActive, existingContactId)
-        );
+            : placeholderFieldsAfter(placeholderActive, existingContactId)),
+          // The activation also writes "Yes" to HubSpot, so that is the status last sent.
+          ...(!signalDeactivate && placeholderActive === true
+            ? statusFields(existingContactId, true)
+            : {})
+        });
         // Zeke 12/18: activated: "Yes"; the placeholder's Inactive step sent again: "Yes - Generic".
         if (!signalDeactivate) {
           enteredThisRun = enteredValueAfterIsActive({
@@ -1861,7 +2102,10 @@ export async function runEmployeeSyncWorkflow(
       metadataUpdatedCount: metadataSyncSummary?.updatedCount ?? null,
       metadataFailedCount: metadataSyncSummary?.failedCount ?? null,
       writebackFallbackUsed: Boolean(writebackResult?.fallbackUsed),
-      mappingWarningCodes: mappingWarnings.map((item) => item?.code).filter(Boolean)
+      mappingWarningCodes: [
+        ...mappingWarnings.map((item) => item?.code).filter(Boolean),
+        ...(primaryEmailDiffers ? [PRIMARY_EMAIL_DIFFERS_WARNING.code] : [])
+      ]
     });
 
     return {

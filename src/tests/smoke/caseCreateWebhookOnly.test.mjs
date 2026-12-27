@@ -1,8 +1,8 @@
 // 12/02 Zeke (refines 11/26): the HubSpot workflow webhook creates a Case first. The hourly poller
-// and the daily sweep are a backup: they may create an unlinked Case with Entered in CentralReach
-// = Yes only once it has waited at least the waiting time (CASE_BACKUP_CREATE_WAIT_MINUTES, 60
-// for now; final duration to be determined). The clock is `entered_in_centralreach_at` (a HubSpot
-// workflow stamps it when Entered becomes Yes) when it is filled, else hs_lastmodifieddate.
+// and the daily sweep are a backup: they may create an unlinked Case that reached Intake Complete
+// (12/22) only once it has waited at least the waiting time (CASE_BACKUP_CREATE_WAIT_MINUTES, 60
+// for now; final duration to be determined). The clock is the date HubSpot stamps when the Case
+// enters Intake Complete, else hs_lastmodifieddate.
 // Employees (BCBA, BT/RBT) follow the same rule from 12/04 (employeeCreateWebhookOnly.test.mjs).
 // HubSpot is faked, Cosmos is the in-memory container and CentralReach the fake HTTP adapter.
 // No live call.
@@ -31,11 +31,14 @@ import {
   recordIds,
   setupPoller
 } from "./stage3PollerFakes.mjs";
-import { CREATE_SIGNAL, SANDBOX_PORTAL, clientWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
+import { BCBA_SIGNAL, BT_SIGNAL, SANDBOX_PORTAL, clientWorkflowDeps, workflowConfig } from "./stage2Fakes.mjs";
 import { CASE_LINK, counters, linkedCase, setup, stage3Case } from "./stage3WorkerFakes.mjs";
 
 const REQ = "12/02 Zeke: backup create only after the waiting time";
-const STAMP = "entered_in_centralreach_at";
+const STAMP = "hs_v2_date_entered_1213733979";
+const INTAKE_COMPLETE = "1213733979";
+// The webhook can arrive before HubSpot has filled the date.
+const NOT_STAMPED = { [STAMP]: "", dealstage: INTAKE_COMPLETE };
 const CLIENT_POST = "POST /contacts/client";
 const gated = (properties) => ({ [GATE]: "true", ...properties });
 
@@ -56,11 +59,11 @@ function runCase({ record, source, config = workflowConfig(), now = () => WORKER
 for (const source of ["intakePoller", "dailySweep"]) {
   for (const [label, clock] of [
     ["stamped 59 minutes ago", { [STAMP]: minutesBefore(59), hs_lastmodifieddate: minutesBefore(59) }],
-    ["not stamped, last changed 59 minutes ago", { hs_lastmodifieddate: minutesBefore(59) }],
+    ["at Intake Complete, not stamped yet, last changed 59 minutes ago", { ...NOT_STAMPED, hs_lastmodifieddate: minutesBefore(59) }],
     // A Case edited after it waited: the stamp decides, so it is due (next loop); here the stamp
     // is young and hs_lastmodifieddate (hand-made) old: the stamp still decides.
     ["stamped 10 minutes ago, last changed 2 hours ago", { [STAMP]: minutesBefore(10), hs_lastmodifieddate: minutesBefore(120) }],
-    ["with no readable clock", { hs_lastmodifieddate: "not a date" }]
+    ["with no readable clock", { ...NOT_STAMPED, hs_lastmodifieddate: "not a date" }]
   ]) {
     test(`[BR1][3.9] ${REQ}: a ${source} message for an unlinked Case ${label} is skipped: no CentralReach call, no HubSpot write`, async () => {
       const { container, cr } = setup();
@@ -82,8 +85,8 @@ for (const source of ["intakePoller", "dailySweep"]) {
   for (const [label, clock] of [
     ["stamped 61 minutes ago and edited 5 minutes ago", { [STAMP]: minutesBefore(61), hs_lastmodifieddate: minutesBefore(5) }],
     ["stamped exactly 60 minutes ago (the boundary)", { [STAMP]: minutesBefore(60), hs_lastmodifieddate: minutesBefore(60) }],
-    ["not stamped, last changed exactly 60 minutes ago", { hs_lastmodifieddate: minutesBefore(60) }],
-    ["not stamped, last changed 3 hours ago (epoch milliseconds)", { [STAMP]: "", hs_lastmodifieddate: String(WORKER_NOW - 180 * 60000) }]
+    ["at Intake Complete, not stamped yet, last changed exactly 60 minutes ago", { ...NOT_STAMPED, hs_lastmodifieddate: minutesBefore(60) }],
+    ["at Intake Complete, not stamped yet, last changed 3 hours ago (epoch milliseconds)", { ...NOT_STAMPED, hs_lastmodifieddate: String(WORKER_NOW - 180 * 60000) }]
   ]) {
     test(`[BR1][3.9] ${REQ}: a ${source} message for an unlinked Case ${label} creates the client once and writes its CR ID`, async () => {
       const { cr } = setup();
@@ -169,30 +172,32 @@ test(`[BR1][3.9] ${REQ}: the worker reads the wait and the clock property from c
       }
     );
     assert.equal(result.reason, BACKUP_CREATE_NOT_DUE);
-    assert.equal(requested.includes(STAMP), false);
+    // Still read: it is the create signal, only not the clock.
+    assert.equal(requested.includes(STAMP), true);
     assert.equal(cr.calls.length, 0);
   }
 });
 
-test(`[BR1][3.9] ${REQ}: a Case whose HubSpot answer has no ${STAMP} key (the property does not exist yet) falls back to hs_lastmodifieddate and is not an error`, async () => {
+test(`[BR1][3.9] ${REQ}: a Case whose HubSpot answer has no ${STAMP} key is a failed read (it decides the create): no CentralReach call, no create`, async () => {
   const { cr } = setup();
   const record = stage3Case({ hs_lastmodifieddate: minutesBefore(61) });
-  const result = await runClientSyncWorkflow(
-    { dealId: "deal-1", source: "dailySweep" },
-    {
-      ...clientWorkflowDeps({ record }),
-      now: () => WORKER_NOW,
-      // HubSpot leaves an unknown requested property out of its answer.
-      getDealById: async (dealId, properties) => ({
-        id: "deal-1",
-        properties: Object.fromEntries(
-          properties.filter((name) => name !== STAMP).map((name) => [name, record.properties[name] ?? null])
-        )
-      })
-    }
+  await assert.rejects(
+    runClientSyncWorkflow(
+      { dealId: "deal-1", source: "dailySweep" },
+      {
+        ...clientWorkflowDeps({ record }),
+        now: () => WORKER_NOW,
+        getDealById: async (dealId, properties) => ({
+          id: "deal-1",
+          properties: Object.fromEntries(
+            properties.filter((name) => name !== STAMP).map((name) => [name, record.properties[name] ?? null])
+          )
+        })
+      }
+    ),
+    (error) => error.code === "HUBSPOT_READ_FAILED"
   );
-  assert.equal(result.status, "success");
-  assert.equal(cr.count(CLIENT_POST), 1);
+  assert.equal(cr.calls.length, 0);
 });
 
 test(`[BR1][3.15] ${REQ}: a backup message that meets the webhook run's lease makes no CentralReach call and is retried; after the webhook created the client it is an update`, async () => {
@@ -216,24 +221,30 @@ test(`[BR1][3.15] ${REQ}: a backup message that meets the webhook run's lease ma
 // The hourly poller and the daily sweep
 // ---------------------------------------------------------------------------------------------
 
+const LONG_AGO = "2026-11-01T12:00:00.000Z";
+// The clock's window in each group: the stamp property is also the create signal (HAS_PROPERTY).
+const clockOf = (request, name) =>
+  request.body.filterGroups.map((group) =>
+    group.filters.find((filter) => filter.propertyName === name && filter.operator === "BETWEEN")
+  );
 const backupQueued = (poller) =>
   poller.queues.client.filter((message) => message.body.source === "intakePoller");
 
-test(`[BR1][3.2] ${REQ}: the hourly backup search queues an unlinked Case with Entered = Yes only once its clock is at least 60 minutes old, the boundary included; younger is not queued`, async () => {
+test(`[BR1][3.2] ${REQ}: the hourly backup search queues an unlinked Case that reached Intake Complete only once its clock is at least 60 minutes old, the boundary included; younger is not queued`, async () => {
   // Before 08:00 UTC, so only the hourly poll runs. The first run's window is 2 h to 1 h ago.
   const poller = setupPoller({ now: "2026-12-02T06:00:00.000Z" });
   const ago = poller.minutesAgo;
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", [STAMP]: ago(59), hs_lastmodifieddate: ago(59) }));
-  poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", [STAMP]: ago(60), hs_lastmodifieddate: ago(60) }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ [STAMP]: ago(59), hs_lastmodifieddate: ago(59) }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ [STAMP]: ago(60), hs_lastmodifieddate: ago(60) }));
   // Stamped 90 minutes ago, edited since: the stamp counts.
-  poller.hubspot.add(CASE_TYPE, "3", gated({ enter_in_central_reach: "Yes", [STAMP]: ago(90), hs_lastmodifieddate: ago(10) }));
-  // Never stamped: hs_lastmodifieddate counts.
-  poller.hubspot.add(CASE_TYPE, "4", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: ago(75) }));
-  poller.hubspot.add(CASE_TYPE, "5", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: ago(30) }));
-  // Not Yes, linked, or outside the gate: never a backup create.
-  poller.hubspot.add(CASE_TYPE, "6", gated({ enter_in_central_reach: "No", hs_lastmodifieddate: ago(75) }));
-  poller.hubspot.add(CASE_TYPE, "7", gated({ enter_in_central_reach: "Yes", client_id_number: "5007", hs_lastmodifieddate: ago(75) }));
-  poller.hubspot.add(CASE_TYPE, "8", { enter_in_central_reach: "Yes", hs_lastmodifieddate: ago(75) });
+  poller.hubspot.add(CASE_TYPE, "3", gated({ [STAMP]: ago(90), hs_lastmodifieddate: ago(10) }));
+  // Reached long ago and edited 75 minutes ago (say, its CR ID was cleared): hs_lastmodifieddate counts.
+  poller.hubspot.add(CASE_TYPE, "4", gated({ [STAMP]: LONG_AGO, hs_lastmodifieddate: ago(75) }));
+  poller.hubspot.add(CASE_TYPE, "5", gated({ [STAMP]: LONG_AGO, hs_lastmodifieddate: ago(30) }));
+  // Never at Intake Complete, linked, or outside the gate: never a backup create.
+  poller.hubspot.add(CASE_TYPE, "6", gated({ enter_in_central_reach: "Yes", dealstage: "1", hs_lastmodifieddate: ago(75) }));
+  poller.hubspot.add(CASE_TYPE, "7", gated({ [STAMP]: LONG_AGO, client_id_number: "5007", hs_lastmodifieddate: ago(75) }));
+  poller.hubspot.add(CASE_TYPE, "8", { [STAMP]: LONG_AGO, hs_lastmodifieddate: ago(75) });
 
   const summary = await poller.run();
 
@@ -246,7 +257,7 @@ test(`[BR1][3.2] ${REQ}: the hourly backup search queues an unlinked Case with E
   const [request] = poller.hubspot.backupCreateRequests;
   assert.equal(request.objectTypeId, CASE_TYPE);
   const window = { value: ago(120), highValue: ago(60) };
-  assert.deepEqual(filtersOf(request, STAMP), [{ propertyName: STAMP, operator: "BETWEEN", ...window }, undefined]);
+  assert.deepEqual(clockOf(request, STAMP), [{ propertyName: STAMP, operator: "BETWEEN", ...window }, undefined]);
   assert.deepEqual(filtersOf(request, "hs_lastmodifieddate"), [
     undefined,
     { propertyName: "hs_lastmodifieddate", operator: "BETWEEN", ...window }
@@ -254,10 +265,10 @@ test(`[BR1][3.2] ${REQ}: the hourly backup search queues an unlinked Case with E
   for (const group of request.body.filterGroups) {
     assert.ok(group.filters.length <= 6);
     assert.deepEqual(
-      group.filters.filter((filter) => [GATE, "enter_in_central_reach", "client_id_number"].includes(filter.propertyName)),
+      group.filters.filter((filter) => [GATE, "client_id_number"].includes(filter.propertyName) || filter.operator === "HAS_PROPERTY"),
       [
         { propertyName: GATE, operator: "EQ", value: "true" },
-        { propertyName: "enter_in_central_reach", operator: "CONTAINS_TOKEN", value: "Yes" },
+        { propertyName: STAMP, operator: "HAS_PROPERTY" },
         { propertyName: "client_id_number", operator: "NOT_HAS_PROPERTY" }
       ]
     );
@@ -266,7 +277,7 @@ test(`[BR1][3.2] ${REQ}: the hourly backup search queues an unlinked Case with E
 
 test(`[BR1][3.2] ${REQ}: the hourly backup search queues a Case once, in the first run after it waited, not at every hourly run`, async () => {
   const poller = setupPoller({ now: "2026-12-02T03:00:00.000Z" });
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", [STAMP]: "2026-12-02T02:30:00.000Z", hs_lastmodifieddate: "2026-12-02T02:30:00.000Z" }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ [STAMP]: "2026-12-02T02:30:00.000Z", hs_lastmodifieddate: "2026-12-02T02:30:00.000Z" }));
 
   const queuedAt = [];
   for (let hour = 3; hour <= 7; hour += 1) {
@@ -288,7 +299,7 @@ test(`[BR1][3.2] ${REQ}: the hourly backup search queues a Case once, in the fir
 
 test(`[BR14][3.3] ${REQ}: a failed backup search keeps its window for the next run and does not hold up the Case's changed-since search or the employees`, async () => {
   const poller = setupPoller({ now: "2026-12-02T05:00:00.000Z" });
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: "2026-12-02T03:30:00.000Z" }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ [STAMP]: LONG_AGO, hs_lastmodifieddate: "2026-12-02T03:30:00.000Z" }));
   poller.hubspot.add(CASE_TYPE, "2", gated({ client_id_number: "5002", hs_lastmodifieddate: "2026-12-02T04:30:00.000Z" }));
   poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ employee_id: "7001", hs_lastmodifieddate: "2026-12-02T04:30:00.000Z" }));
   // The backup search fails once (told apart by the shape of its body); every other search works.
@@ -326,14 +337,14 @@ test(`[BR1][3.2] ${REQ}: with the clock property "none" the hourly backup search
   const config = pollerConfig();
   config.sync.caseBackupCreate = { waitMinutes: 60, clockProperty: null };
   const poller = setupPoller({ config, now: "2026-12-02T06:00:00.000Z" });
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", [STAMP]: poller.minutesAgo(90), hs_lastmodifieddate: poller.minutesAgo(10) }));
-  poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: poller.minutesAgo(90) }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ [STAMP]: poller.minutesAgo(90), hs_lastmodifieddate: poller.minutesAgo(10) }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ [STAMP]: LONG_AGO, hs_lastmodifieddate: poller.minutesAgo(90) }));
 
   await poller.run();
 
   const [request] = poller.hubspot.backupCreateRequests;
   assert.equal(request.body.filterGroups.length, 1);
-  assert.deepEqual(filtersOf(request, STAMP), [undefined]);
+  assert.deepEqual(clockOf(request, STAMP), [undefined]);
   assert.deepEqual(dealIds(backupQueued(poller)), ["2"]);
 });
 
@@ -341,12 +352,12 @@ test(`[BR1][3.2] ${REQ}: the hourly backup search uses the configured wait: 120 
   const config = pollerConfig();
   config.sync.caseBackupCreate = { waitMinutes: 120, clockProperty: STAMP };
   const poller = setupPoller({ config, now: "2026-12-02T06:00:00.000Z" });
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", [STAMP]: poller.minutesAgo(90), hs_lastmodifieddate: poller.minutesAgo(90) }));
-  poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", [STAMP]: poller.minutesAgo(150), hs_lastmodifieddate: poller.minutesAgo(150) }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ [STAMP]: poller.minutesAgo(90), hs_lastmodifieddate: poller.minutesAgo(90) }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ [STAMP]: poller.minutesAgo(150), hs_lastmodifieddate: poller.minutesAgo(150) }));
 
   await poller.run();
 
-  assert.deepEqual(filtersOf(poller.hubspot.backupCreateRequests[0], STAMP)[0], {
+  assert.deepEqual(clockOf(poller.hubspot.backupCreateRequests[0], STAMP)[0], {
     propertyName: STAMP,
     operator: "BETWEEN",
     value: poller.minutesAgo(180),
@@ -355,15 +366,15 @@ test(`[BR1][3.2] ${REQ}: the hourly backup search uses the configured wait: 120 
   assert.deepEqual(dealIds(backupQueued(poller)), ["2"]);
 });
 
-test(`[BR10][3.5] ${REQ}: the daily sweep queues an unlinked Case with Entered = Yes last changed at least 60 minutes ago, the boundary included, and not a younger one`, async () => {
+test(`[BR10][3.5] ${REQ}: the daily sweep queues an unlinked Case that reached Intake Complete last changed at least 60 minutes ago, the boundary included, and not a younger one`, async () => {
   const eight = "2026-12-02T08:00:00.000Z";
   const poller = setupPoller({ now: eight });
   const ago = poller.minutesAgo;
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: ago(600) }));
-  poller.hubspot.add(CASE_TYPE, "2", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: ago(60) }));
-  poller.hubspot.add(CASE_TYPE, "3", gated({ enter_in_central_reach: "Yes", hs_lastmodifieddate: ago(59) }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ [STAMP]: LONG_AGO, hs_lastmodifieddate: ago(600) }));
+  poller.hubspot.add(CASE_TYPE, "2", gated({ [STAMP]: LONG_AGO, hs_lastmodifieddate: ago(60) }));
+  poller.hubspot.add(CASE_TYPE, "3", gated({ [STAMP]: LONG_AGO, hs_lastmodifieddate: ago(59) }));
   poller.hubspot.add(CASE_TYPE, "4", gated({ client_id_number: "5004", hs_lastmodifieddate: ago(600) }));
-  poller.hubspot.add(CASE_TYPE, "5", gated({ enter_in_central_reach: "No", hs_lastmodifieddate: ago(600) }));
+  poller.hubspot.add(CASE_TYPE, "5", gated({ enter_in_central_reach: "Yes", dealstage: "1", hs_lastmodifieddate: ago(600) }));
 
   await poller.run();
 
@@ -379,14 +390,13 @@ test(`[BR10][3.5] ${REQ}: the daily sweep queues an unlinked Case with Entered =
 });
 
 test(`[BR1][3.2] ${REQ}: from 12/04 the employees follow the same rule: their changed-since search has the linked group only, each has its own backup search, and none uses the Case's stamp property`, async () => {
-  // 12/15: the employee backup search is on the record gate and send_to_onboarding = true.
-  const poller = setupPoller({
+    const poller = setupPoller({
     now: "2026-12-02T06:00:00.000Z",
     config: pollerConfig()
   });
   const recent = poller.minutesAgo(30);
-  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ [CREATE_SIGNAL]: "true", hs_lastmodifieddate: recent }));
-  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ [CREATE_SIGNAL]: "true", hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "11", gated({ ...BT_SIGNAL, hs_lastmodifieddate: recent }));
+  poller.hubspot.add(SANDBOX_BCBA_TYPE, "21", gated({ ...BCBA_SIGNAL, hs_lastmodifieddate: recent }));
 
   await poller.run();
 

@@ -8,20 +8,20 @@
 //   mustTrigger  a HubSpot workflow must trigger on these although no mapper reads them
 //   system       gate, status, link and ID properties. The integration writes most of them
 //                (BR13), so a HubSpot workflow must not trigger on them. Zeke 12/18:
-//                entered_in_centralreach is one: read on every run ("No- Made Inactive" skips a
-//                linked employee) and written by the integration ("Yes - Generic", "Yes").
+//                entered_in_centralreach was one. 12/22: it is in mustTrigger now, because a person's
+//                change to Active or Inactive must reach CentralReach. The integration also writes
+//                it (only when the value differs), and the run that write triggers is a noop.
 //
 // `npm run check:triggers` (row 3.10) reads mapped, signalOnly and mustTrigger.
-// The create signal (Zeke 12/15: `send_to_onboarding`, EMPLOYEE_CREATE_SIGNAL_PROPERTY) is in
-// mustTrigger, as the Case's `enter_in_central_reach` is: the create workflow enrols on it and
-// the worker reads it to decide a create.
+// The create signals (12/22) must send the webhook too: BT/RBT Hiring Checkpoints and the start dates
+// are in mustTrigger; the BCBA's `ucaba_email_address` is mapped.
 // The CR ID property (employee_id unless configured otherwise) and the record gate property come
 // from configuration; the workflow adds them to the request.
 import { CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS } from "../../constants/centralReach.mjs";
 import {
   BCBA_CHECKLIST_PROPERTY,
   BT_RBT_CHECKLIST_PROPERTY,
-  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
+  BT_RBT_CREATE_CHECKPOINT_PROPERTY,
   EMPLOYEE_INACTIVE_SIGNAL,
   EMPLOYEE_START_DATE_PROPERTIES,
   ENTERED_IN_CENTRALREACH,
@@ -65,13 +65,15 @@ export const BT_RBT_PROPERTIES = Object.freeze({
     "postal_code__work_"
   ]),
   signalOnly: Object.freeze([]),
+  // OUT OF DATE (marked 2026-12-27): placeholders are only those created before 12/22.
   // Danny item 4: a filled start date sets a placeholder employee Active, so it must send the
   // webhook (src/lib/placeholderActivation.mjs; names pending Sara, src/constants/hubspot.mjs).
   // Zeke 12/11 (S6): `inactive` = Inactive sets the employee Inactive, so it must send it too.
   // Not mapped: no hash, no MAPPING_VERSION change.
-  // Zeke 12/15: the create signal `send_to_onboarding` (read by the gate, not mapped).
+  // 12/22: Hiring Checkpoints, half of the create signal (read by the gate, not mapped).
   mustTrigger: Object.freeze([
-    EMPLOYEE_CREATE_SIGNAL_PROPERTY,
+    BT_RBT_CREATE_CHECKPOINT_PROPERTY,
+    ENTERED_IN_CENTRALREACH.property,
     BT_RBT_CHECKLIST_PROPERTY,
     ...EMPLOYEE_START_DATE_PROPERTIES[HUBSPOT_EMPLOYEE_TYPES.BT_RBT],
     EMPLOYEE_INACTIVE_SIGNAL.property
@@ -87,8 +89,7 @@ export const BT_RBT_PROPERTIES = Object.freeze({
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "central_reach_link_to_rt_rbt",
-    ENTERED_IN_CENTRALREACH.property
+    "central_reach_link_to_rt_rbt"
   ])
 });
 
@@ -133,9 +134,8 @@ export const BCBA_PROPERTIES = Object.freeze({
   signalOnly: Object.freeze([]),
   // Zeke 12/11 (S6): the Inactive signal, as for BT/RBT above. The BCBA activation property
   // (Danny item 4; Zeke 12/14: `ucaba_email_address`) is mapped above, so it is not listed here.
-  // Zeke 12/15: the create signal `send_to_onboarding` (read by the gate, not mapped).
   mustTrigger: Object.freeze([
-    EMPLOYEE_CREATE_SIGNAL_PROPERTY,
+    ENTERED_IN_CENTRALREACH.property,
     BCBA_CHECKLIST_PROPERTY,
     EMPLOYEE_INACTIVE_SIGNAL.property
   ]),
@@ -150,8 +150,7 @@ export const BCBA_PROPERTIES = Object.freeze({
     "last_sync_at",
     "last_sync_status",
     "last_sync_error",
-    "central_reach_record_link",
-    ENTERED_IN_CENTRALREACH.property
+    "central_reach_record_link"
   ])
 });
 

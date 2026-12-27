@@ -65,6 +65,14 @@ export function linkedEmployeeIdentity({
   return { sendUpdate: true, status: "success", reason: "" };
 }
 
+// 12/23: isActive takes away or gives back a person's access, so a status needs a positive match: the
+// External System ID CentralReach holds is this record's Workday ID or its HubSpot record ID. A blank
+// one on either side is no match. A field update keeps the rule above.
+export function statusIdentityConfirmed({ crExternalSystemId, workdayId, recordId }) {
+  const crId = String(crExternalSystemId ?? "").trim();
+  return crId !== "" && [workdayId, recordId].some((id) => String(id ?? "").trim() === crId);
+}
+
 // Rule 5.3, after both read-only lookups have answered 200 or 404.
 export function employeeCreateLookupDecision({ byRecordId, byWorkday, workdayFilled }) {
   const recordFound = Boolean(byRecordId?.found && byRecordId.crContactId);

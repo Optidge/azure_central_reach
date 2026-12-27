@@ -26,7 +26,7 @@ async function captured(fn) {
 
 test("[BR15][3.20] a ten-digit record ID appears unredacted in the Sync run summary line, through the real safeLog", async () => {
   setup();
-  const record = stage3Case({ enter_in_central_reach: "" });
+  const record = stage3Case({ hs_v2_date_entered_1213733979: "" });
   const lines = await captured(() =>
     runClientSyncWorkflow(
       { dealId: "4821193760", source: "hubspotWorkflow", context: { invocationId: "inv-77" } },

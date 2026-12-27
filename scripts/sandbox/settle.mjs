@@ -88,8 +88,39 @@ export function expectedLabels(stageId, caseStatus, staffingStatus = "") {
   return judgedLabels(requiredLabelIds);
 }
 
+// 12/19 (W4, FZ-2 E4.1): a CentralReach label read lags a label write by about 2 minutes (BL-CLIENT and BL-ALL printed FAIL
+// on a read seconds after the POST; the re-read at about 9 minutes held the labels). A label read-back right after a
+// write is re-read every CR_LABEL_READ_POLL_MS until it holds what was written or CR_LABEL_READ_LAG_MS have passed since
+// the write; only then is it judged (bounded: at most labelReadBackMaxReads() reads).
+export const CR_LABEL_READ_LAG_MS = 150 * 1000;
+export const CR_LABEL_READ_POLL_MS = 60 * 1000;
+export const labelReadBackMaxReads = (lagMs = CR_LABEL_READ_LAG_MS, pollMs = CR_LABEL_READ_POLL_MS) => 1 + Math.ceil(lagMs / pollMs);
+// read() returns the read value; ok(value) says it holds what was written; writeMs is the write time; now and sleep are
+// injected (a fake clock in the tests). Returns { value, ok, reads, waitedMs } (waitedMs: from the write to the last read).
+export async function readBackUntil({ read, ok, writeMs, now = Date.now, sleep, lagMs = CR_LABEL_READ_LAG_MS, pollMs = CR_LABEL_READ_POLL_MS }) {
+  const maxReads = labelReadBackMaxReads(lagMs, pollMs);
+  for (let reads = 1; ; reads += 1) {
+    const value = await read();
+    const held = Boolean(ok(value));
+    const left = writeMs + lagMs - now();
+    if (held || left <= 0 || reads >= maxReads) return { value, ok: held, reads, waitedMs: Math.max(0, now() - writeMs) };
+    await sleep(Math.min(pollMs, left));
+  }
+}
+
 // last_sync_at as HubSpot returns it (epoch ms digits or an ISO date) -> ms, else NaN.
 export const syncAtMs = (raw) => { const s = String(raw ?? "").trim(); return /^\d+$/.test(s) ? Number(s) : Date.parse(s); };
+
+// 12/19 (R-HIRE part 3): a noop integration run (nothing to send) writes no last_sync_at and no last_sync_status, so the
+// only HubSpot sign of a run is missing. When that is the ONLY problem left at the cap, the outcome is "no HubSpot settle
+// signal" (Zeke confirms the noop in App Insights with the step's KQL file), not "not settled"; the step goes on to its
+// check. Any other problem (labels, isActive, no CentralReach record) stays NOT_SETTLED (FAIL). No Azure call here.
+export const NO_RUN_PROBLEM = "no integration run since the write";
+export function settleOutcome(problems = []) {
+  if (!problems.length) return "SETTLED";
+  return problems.every((p) => String(p).includes(NO_RUN_PROBLEM)) ? "NO_HUBSPOT_SIGNAL" : "NOT_SETTLED";
+}
+export const noHubspotSignalText = (kqlFile) => `NO HUBSPOT SETTLE SIGNAL: confirm noop in App Insights (KQL file ${kqlFile ?? "none written"})`;
 
 // Rule 1 in a push (pure): what has not settled on one record, read from HubSpot and CentralReach after a stage update
 // ([] = settled). Only what holds for every push edit is judged; the full row verdicts stay with e2e-check.sh.
@@ -103,7 +134,7 @@ export function pushSettleProblems({ object, props = {}, writeMs, expectRun, jud
   if (object === "deal" && EXCLUDED_CASE_STAGES.includes(stage)) return [];
   const out = [];
   const syncAt = syncAtMs(props.last_sync_at);
-  if (expectRun && !(syncAt >= writeMs - 5000)) out.push(`no integration run since the write (last_sync_at ${props.last_sync_at || "blank"})`);
+  if (expectRun && !(syncAt >= writeMs - 5000)) out.push(`${NO_RUN_PROBLEM} (last_sync_at ${props.last_sync_at || "blank"})`);
   if (cr === null) {
     if (expectRun) out.push("no CentralReach record holds the HubSpot ID");
     return out;

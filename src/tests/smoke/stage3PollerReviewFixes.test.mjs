@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createHubSpotClient, findHubSpotRecordsByEmployeeId } from "../../lib/hubspotClient.mjs";
 import { answeringPortalCheck, portalCheckedHubSpotConfig } from "./hubspotPortalCheckFake.mjs";
 import { intakePoller } from "../../functions/intakePoller.mjs";
-import { CREATE_SIGNAL, SANDBOX_PORTAL } from "./stage2Fakes.mjs";
+import { BT_SIGNAL, SANDBOX_PORTAL } from "./stage2Fakes.mjs";
 import {
   CASE_TYPE,
   GATE,
@@ -133,13 +133,12 @@ test("[BR14][3.2] a block of more than 10,000 records with one timestamp is page
 // ---------------------------------------------------------------------------------------------
 
 test("[BR14][3.2] after the last page the checkpoint moves to five minutes ago, so a record is queued once and not at every hourly run", async () => {
-  // 12/15: the employee backup create search runs on the record gate and send_to_onboarding =
-  // true, so the unlinked employee carries that signal.
+  // The employee backup create search runs on the record gate and the create signal.
   const poller = setupPoller({ now: NOW, config: pollerConfig() });
   // Unlinked. 12/02 Zeke: the Case is a backup create once it has waited 60 minutes.
-  poller.hubspot.add(CASE_TYPE, "1", gated({ enter_in_central_reach: "Yes", [CREATE_SIGNAL]: "true", hs_lastmodifieddate: poller.minutesAgo(30) }));
+  poller.hubspot.add(CASE_TYPE, "1", gated({ hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z", hs_lastmodifieddate: poller.minutesAgo(30) }));
   // Changed two minutes before the first run: inside the five-minute guard.
-  poller.hubspot.add(SANDBOX_BT_TYPE, "2", gated({ [CREATE_SIGNAL]: "true", hs_lastmodifieddate: poller.minutesAgo(2) }));
+  poller.hubspot.add(SANDBOX_BT_TYPE, "2", gated({ ...BT_SIGNAL, hs_lastmodifieddate: poller.minutesAgo(2) }));
 
   const checkpoints = [];
   for (let hour = 6; hour <= 12; hour += 1) {

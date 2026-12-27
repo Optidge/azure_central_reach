@@ -9,13 +9,12 @@
 // - 12/04 Zeke: "The workflow in hubspot that contains a webhook sending the event is what handles
 //   the creates. The pollers are for back ups only." The BT/RBT and BCBA have no create branch in
 //   the changed-since search any more. They are backup creates like the Case below: an unlinked
-//   employee whose create signal (12/15 Zeke: send_to_onboarding, EMPLOYEE_CREATE_SIGNAL_PROPERTY)
-//   is true and whose hs_lastmodifieddate is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES old
+//   employee whose create signal may be set (12/22; EMPLOYEE_BACKUP_CREATE_FILTERS below) and whose hs_lastmodifieddate is at least EMPLOYEE_BACKUP_CREATE_WAIT_MINUTES old
 //   (config.mjs employeeBackupCreateSettings). The create gate box centralreach_creates_only
 //   (12/11) is no longer searched. The worker checks the signal and the clock again.
 // - 11/26 Zeke: the Case's changed-since search and its sweep branch find linked Cases.
 // - 12/02 Zeke: the webhook creates a Case first; the poller and the sweep are a backup. They
-//   queue an unlinked Case with Entered in CentralReach = Yes once its clock is at least the
+//   queue an unlinked Case that reached Intake Complete (12/22) once its clock is at least the
 //   waiting time old (config.mjs caseBackupCreateSettings): hourly, every Case whose clock passed
 //   that age since the last run (pollBackupCreates); daily, every such Case whose
 //   hs_lastmodifieddate is that old. The worker checks the clock again.
@@ -41,10 +40,12 @@ import {
   sendEmployeeSyncMessage
 } from "../lib/serviceBusClient.mjs";
 import {
-  CASE_ENTRY_PROPERTY,
+  BCBA_CREATE_EMAIL_PROPERTY,
+  BT_RBT_CREATE_CHECKPOINT_PROPERTY,
+  BT_RBT_CREATE_CHECKPOINT_VALUES,
+  CASE_CREATE_REACHED_PROPERTY,
   CASE_EXCLUDED_STAGE_IDS,
-  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
-  ENTRY_YES_VALUE,
+  EMPLOYEE_START_DATE_PROPERTIES,
   HUBSPOT_EMPLOYEE_TYPES
 } from "../constants/hubspot.mjs";
 
@@ -91,9 +92,28 @@ export function portalSenders(
 // The three synced objects. `entryFilter` is only the search filter that finds records asking
 // for a create; the create signal itself is decided in src/lib/syncEligibility.mjs. An object
 // with `entryFilter: null` has no create branch in the changed-since search: since 12/04 none has
-// (only the webhook creates). `backupCreateFilter` finds the backup creates (null: no backup
-// create branch), and `backupCreate` holds that object's waiting time and clock property
-// (pollBackupCreates, the daily sweep).
+// (only the webhook creates). `backupCreateFilters` finds the backup creates: each entry is a list
+// of filters that must all match, and a record that matches any entry is queued. `backupCreate`
+// holds that object's waiting time and clock property (pollBackupCreates, the daily sweep).
+
+// The searches for unlinked employees whose create signal may be set (12/22). The worker decides
+// (employeeCreateSignalIsSet): a BCBA whose email is not a valid United Care one is queued and skipped.
+const EMPLOYEE_BACKUP_CREATE_FILTERS = Object.freeze({
+  [HUBSPOT_EMPLOYEE_TYPES.BCBA]: [
+    [{ propertyName: BCBA_CREATE_EMAIL_PROPERTY, operator: "HAS_PROPERTY" }]
+  ],
+  [HUBSPOT_EMPLOYEE_TYPES.BT_RBT]: EMPLOYEE_START_DATE_PROPERTIES[HUBSPOT_EMPLOYEE_TYPES.BT_RBT].map(
+    (startDate) => [
+      {
+        propertyName: BT_RBT_CREATE_CHECKPOINT_PROPERTY,
+        operator: "IN",
+        values: [...BT_RBT_CREATE_CHECKPOINT_VALUES]
+      },
+      { propertyName: startDate, operator: "HAS_PROPERTY" }
+    ]
+  )
+});
+
 function pollerEntities(config, { sendClient, sendEmployee }) {
   const employee = (employeeType, objectTypeId) => ({
     key: employeeType,
@@ -102,13 +122,7 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
     stageFilters: [],
     // 12/04 Zeke: no create branch; the creates are backup creates (hs_lastmodifieddate clock).
     entryFilter: null,
-    // 12/15 Zeke: the employee create signal, send_to_onboarding = true. "EQ true" matches only
-    // the value the worker accepts (employeeCreateSignalIsSet).
-    backupCreateFilter: {
-      propertyName: EMPLOYEE_CREATE_SIGNAL_PROPERTY,
-      operator: "EQ",
-      value: "true"
-    },
+    backupCreateFilters: EMPLOYEE_BACKUP_CREATE_FILTERS[employeeType],
     backupCreate: employeeBackupCreateOf(config.sync),
     pollSource: "employeePoller",
     send: (recordId, message) =>
@@ -125,11 +139,9 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
       // 11/26 Zeke: no create branch in the Case's changed-since search. 12/02 Zeke: the Case's
       // creates are searched as backup creates instead (pollBackupCreates, the daily sweep).
       entryFilter: null,
-      backupCreateFilter: {
-        propertyName: CASE_ENTRY_PROPERTY,
-        operator: "CONTAINS_TOKEN",
-        value: ENTRY_YES_VALUE
-      },
+      backupCreateFilters: [
+        [{ propertyName: CASE_CREATE_REACHED_PROPERTY, operator: "HAS_PROPERTY" }]
+      ],
       backupCreate: caseBackupCreateOf(config.sync),
       pollSource: "intakePoller",
       send: (recordId, message) => sendClient({ workflow: "clientSync", dealId: recordId, ...message })
@@ -148,7 +160,7 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
 // search with two gates on a path (the record gate and the update gate) and a record ID to page
 // after would need seven; that search leaves out the stage exclusion. The gates are never left
 // out, and the worker skips an excluded stage itself (excluded_stage: no CentralReach call, no
-// HubSpot write). 12/15: a Case backup create group (record gate, stage, Entered = Yes, no CR
+// HubSpot write). A Case backup create group (record gate, stage, Intake Complete reached, no CR
 // ID, clock, record ID to page after) is exactly six.
 // An exact repeat of a filter in the same group is sent once (no group has one today).
 function buildFilterGroups({ entity, branches, shared, stageFilters = entity.stageFilters }) {
@@ -369,11 +381,10 @@ async function pollEntity({
 }
 
 // 12/02 Zeke: the hourly backup create of the Case; from 12/04 also of the BT/RBT and BCBA (Send
-// to Credentialing = Yes, its own waiting time, hs_lastmodifieddate as the only clock). Queues
-// every unlinked Case with Entered in CentralReach = Yes whose clock passed the waiting time since
-// the last run: the clock property
-// (stamped when Entered became Yes) in the window, or hs_lastmodifieddate in the window (a Case
-// that was never stamped; hs_lastmodifieddate is never earlier than the stamp, so every Case it
+// to Credentialing then; 12/22: backupCreateFilters; its own waiting time, hs_lastmodifieddate as the
+// only clock). Queues every unlinked record with its create signal whose clock passed the waiting
+// time since the last run: the clock property (Case: the date Intake Complete was entered) in the
+// window, or hs_lastmodifieddate in the window (a Case edited since; hs_lastmodifieddate is never earlier than the stamp, so every Case it
 // finds is due too). The window runs from the end of the last window queued in full to now minus
 // the waiting time, and has its own checkpoint: a failure here keeps its place and never holds
 // up the Case's changed-since search. A window is fixed in the past, so a record can only leave it
@@ -418,10 +429,12 @@ async function pollBackupCreates({
   const branches = [
     ...(backupCreate.clockProperty ? [backupCreate.clockProperty] : []),
     "hs_lastmodifieddate"
-  ].map((clock) => ({
-    gates: gates.create,
-    filter: [entity.backupCreateFilter, unlinked, between(clock)]
-  }));
+  ].flatMap((clock) =>
+    entity.backupCreateFilters.map((signal) => ({
+      gates: gates.create,
+      filter: [...signal, unlinked, between(clock)]
+    }))
+  );
   const enqueuedAt = new Date(nowMs).toISOString();
 
   let afterId = null;
@@ -517,7 +530,7 @@ async function runDailySweep({
         // The waiting branch and the backup create branch are on the create path's gates (the
         // record gate); with no gate on the create path, linked records only.
         // The Case (12/02 Zeke) and, from 12/04, the BT/RBT and BCBA have a backup create branch
-        // instead: Case Entered = Yes / employee send_to_onboarding true (12/15) and
+        // instead: the create signal (12/22, backupCreateFilters) and
         // hs_lastmodifieddate at least that object's waiting time old, and no CR ID (12/15: a
         // linked record is never searched as a create; it is in the first branch, on its own gate).
         const page = await searchPage({
@@ -534,21 +547,19 @@ async function runDailySweep({
                     }
                   ]
                 : []),
-              ...(gates.create.length > 0 && entity.backupCreateFilter
-                ? [
-                    {
-                      gates: gates.create,
-                      filter: [
-                        entity.backupCreateFilter,
-                        { propertyName: entity.idProperty, operator: "NOT_HAS_PROPERTY" },
-                        {
-                          propertyName: "hs_lastmodifieddate",
-                          operator: "LTE",
-                          value: new Date(nowMs - entity.backupCreate.waitMs).toISOString()
-                        }
-                      ]
-                    }
-                  ]
+              ...(gates.create.length > 0
+                ? entity.backupCreateFilters.map((signal) => ({
+                    gates: gates.create,
+                    filter: [
+                      ...signal,
+                      { propertyName: entity.idProperty, operator: "NOT_HAS_PROPERTY" },
+                      {
+                        propertyName: "hs_lastmodifieddate",
+                        operator: "LTE",
+                        value: new Date(nowMs - entity.backupCreate.waitMs).toISOString()
+                      }
+                    ]
+                  }))
                 : [])
             ],
             shared: progress.afterId
@@ -650,7 +661,7 @@ export async function runIntakePollerWorkflow(context, dependencies = {}) {
       // record gate). With none (production without SYNC_RECORD_GATE_PROPERTY, or the sandbox's
       // "none"), the search would be on the create signal alone, so it is not run: fail closed,
       // as the daily sweep's backup create branch does.
-      if (entity.backupCreateFilter && gates.create.length > 0) {
+      if (gates.create.length > 0) {
         try {
           await pollBackupCreates({ entity, ...shared, onQueued });
         } catch (error) {

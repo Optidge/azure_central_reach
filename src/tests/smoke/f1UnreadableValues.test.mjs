@@ -386,15 +386,15 @@ test("[B4][1.3] 12/02 Zeke (Q-058): BCBA primary email from ucaba_email_address:
 });
 
 test("[B9][6.4] F-1 BCBA personal email (Meta 138069, decision 50): `personal_email` is read, never `email`; a filled one that fails the check is unreadable and not sent; 11/26 Zeke: blank is left out and kept, never a blank", () => {
-  const read = bcba({ ucaba_email_address: "pat@uca.example", personal_email: "Pat@Home.example" });
+  const read = bcba({ ucaba_email_address: "pat@unitedcareaba.com", personal_email: "Pat@Home.example" });
   assert.equal(read.metadataValues[PERSONAL_EMAIL], "pat@home.example");
-  assert.equal(read.employeePayload.primaryEmail, "pat@uca.example");
-  const bad = bcba({ ucaba_email_address: "pat@uca.example", personal_email: BAD.email });
+  assert.equal(read.employeePayload.primaryEmail, "pat@unitedcareaba.com");
+  const bad = bcba({ ucaba_email_address: "pat@unitedcareaba.com", personal_email: BAD.email });
   // Q8: an unreadable one is left out and kept like a blank (a null would clear 138069).
   assert.equal(Object.hasOwn(bad.metadataValues, PERSONAL_EMAIL), false);
-  assert.equal(bad.employeePayload.primaryEmail, "pat@uca.example");
+  assert.equal(bad.employeePayload.primaryEmail, "pat@unitedcareaba.com");
   assert.deepEqual(bad.unreadableValueProperties, ["personal_email"]);
-  const blank = bcba({ ucaba_email_address: "pat@uca.example", personal_email: "" });
+  const blank = bcba({ ucaba_email_address: "pat@unitedcareaba.com", personal_email: "" });
   assert.equal(Object.hasOwn(blank.metadataValues, PERSONAL_EMAIL), false);
   assert.deepEqual(blank.keepFieldIds, [PERSONAL_EMAIL]);
   assert.deepEqual(blank.unreadableValueProperties, []);
@@ -570,15 +570,22 @@ test("[T4][5.9] F-1 / Q8 BT/RBT update: a filled phone, email, state or gender t
   }
 });
 
-test("[B7][5.2] F-1 / Q8 BCBA create: a bad ucaba_email_address with `email` blank still ends as error with no CentralReach write (Zeke 12/14: with `email` filled it is created from `email`); a bad phone, personal email, state or gender is skipped and the employee is created", async () => {
+test("[B7][5.2] F-1 / Q8 BCBA create: a bad ucaba_email_address is not the create signal (12/22), so nothing is created, whatever `email` holds; a bad phone, personal email, state or gender is skipped and the employee is created", async () => {
   for (const [property, value] of BCBA_BAD) {
     const { container, cr } = setup();
     const record = stage3Bcba({
       employee_id: "",
-      email: property === "ucaba_email_address" ? "" : "pat@uca.example",
-      ucaba_email_address: "pat@uca.example",
+      email: "pat@uca.example",
+      ucaba_email_address: "pat@unitedcareaba.com",
       [property]: value
     });
+    if (property === "ucaba_email_address") {
+      const result = await runBcba(record);
+      assert.equal(result.reason, "entry_not_yes");
+      assert.deepEqual(cr.calls, []);
+      assert.deepEqual(record.writes, []);
+      continue;
+    }
     if (CREATE_REQUIRED.has(property)) {
       await assertUnreadableRun({ container, cr, record, run: runBcba, link: BCBA_LINK, property, value });
       continue;

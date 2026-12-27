@@ -19,8 +19,8 @@
  * to the update gate setting (decision 77).
  * No longer read (Zeke 2026-12-15): SYNC_CREATE_GATE_PROPERTY. The app runs the same with it set
  * to any value or left out; when it is set, one warning per process says it is ignored. A create
- * needs the record gate and the object's create signal (Case enter_in_central_reach = Yes; BCBA
- * and BT/RBT send_to_onboarding = true). In production with no record gate the create path is
+ * needs the record gate and the object's create signal (12/22;
+ * src/lib/syncEligibility.mjs). In production with no record gate the create path is
  * refused (syncEligibility.createPathRefused) until the production gate re-review.
  * Optional, read here: BCBA_INACTIVE_SIGNAL_DEACTIVATE (Zeke 12/18), whether the Inactive signal
  * sets a BCBA Inactive in CentralReach. true or not set: yes (the 12/11 rule); false: never. Any
@@ -28,6 +28,7 @@
  * poller does not read it. BT/RBT are never set Inactive for the signal.
  * See README.md → Configuration Notes for optional keys that are read elsewhere in src/.
  */
+import { CASE_CREATE_REACHED_PROPERTY } from "../constants/hubspot.mjs";
 import { safeLog } from "./safeLog.mjs";
 
 const REQUIRED_ENV_NAMES = [
@@ -377,18 +378,18 @@ function invalidGateEnvNames(env) {
 }
 
 // The backup create of a Case (Zeke 12/02). The HubSpot workflow webhook is the first and normal
-// create path. The hourly poller and the daily sweep may create an unlinked Case with Entered in
-// CentralReach = Yes only once its clock is at least the waiting time old. The clock is the
-// clock property (a HubSpot workflow stamps it when Entered becomes Yes) when it is filled, else
+// create path. The hourly poller and the daily sweep may create an unlinked Case that has
+// reached Intake Complete (12/22) only once its clock is at least the waiting time old. The clock is
+// the clock property (HubSpot's own date Intake Complete was entered) when it is filled, else
 // hs_lastmodifieddate.
 // Optional app settings:
 //   CASE_BACKUP_CREATE_WAIT_MINUTES   a whole number of minutes above 0; 60 when not set.
-//   CASE_BACKUP_CREATE_CLOCK_PROPERTY the Case's stamp property; entered_in_centralreach_at when
-//                                     not set; "none" = hs_lastmodifieddate only (a portal where
+//   CASE_BACKUP_CREATE_CLOCK_PROPERTY the Case's clock property; the date Intake Complete was entered
+//                                     when not set; "none" = hs_lastmodifieddate only (a portal where
 //                                     the property does not exist yet).
 // Backup create wait for Cases (Zeke 12/02): 60 minutes for now; final duration to be determined.
 export const DEFAULT_CASE_BACKUP_CREATE_WAIT_MINUTES = 60;
-export const DEFAULT_CASE_BACKUP_CREATE_CLOCK_PROPERTY = "entered_in_centralreach_at";
+export const DEFAULT_CASE_BACKUP_CREATE_CLOCK_PROPERTY = CASE_CREATE_REACHED_PROPERTY;
 
 // A whole number of minutes above 0; `fallback` when not set; anything else is invalid.
 function backupCreateWaitMinutes(env, name, fallback) {
@@ -425,8 +426,8 @@ export function caseBackupCreateOf(sync) {
 
 // The backup create of a BT/RBT or BCBA (Zeke 12/04: "The workflow in hubspot that contains a
 // webhook sending the event is what handles the creates. The pollers are for back ups only."). The
-// poller and the daily sweep may create an unlinked employee whose create signal (Zeke 12/15:
-// send_to_onboarding = true) is set only once its clock is at least the waiting time old. There
+// poller and the daily sweep may create an unlinked employee whose create signal (12/22:
+// employeeCreateSignalIsSet, syncEligibility.mjs) is set only once its clock is at least the waiting time old. There
 // is no stamp property for "the signal was set", so the clock is hs_lastmodifieddate: setting it
 // moves it, so it is never earlier than that moment, and a record is never created early (an edit
 // after it only makes the wait longer).

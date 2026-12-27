@@ -4,7 +4,8 @@
 // stay true while the mappings change.
 import { getState, useStateContainer } from "../../lib/cosmosState.mjs";
 import {
-  CREATE_SIGNAL,
+  BCBA_SIGNAL,
+  BT_SIGNAL,
   FAKE_OWNER_ID,
   SANDBOX_PORTAL,
   clientWorkflowDeps,
@@ -35,7 +36,7 @@ export function setup() {
 export function stage3Case(properties = {}) {
   return hubspotRecord({
     hs_object_id: "deal-1",
-    enter_in_central_reach: "Yes",
+    hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z",
     client_id_number: "",
     dealstage: "1",
     phi_first_name__cloned_: "Alex",
@@ -52,11 +53,11 @@ export function stage3Case(properties = {}) {
   });
 }
 
-// 12/15 Zeke: the employee create signal is send_to_onboarding = true (CREATE_SIGNAL).
+// 12/22: the fixtures carry their type's create signal.
 export function stage3Bt(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS1",
-    [CREATE_SIGNAL]: "true",
+    ...BT_SIGNAL,
     employee_id: "",
     first_name: "Alex",
     last_name: "Rivera",
@@ -75,7 +76,7 @@ export function stage3Bt(properties = {}) {
 export function stage3Bcba(properties = {}) {
   return hubspotRecord({
     hs_object_id: "HS2",
-    [CREATE_SIGNAL]: "true",
+    ...BCBA_SIGNAL,
     employee_id: "5002",
     first_name: "Pat",
     last_name: "Morgan",

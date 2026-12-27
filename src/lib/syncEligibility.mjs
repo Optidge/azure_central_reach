@@ -1,12 +1,18 @@
 import {
-  CASE_ENTRY_PROPERTY,
+  BCBA_CREATE_EMAIL_DOMAIN,
+  BCBA_CREATE_EMAIL_PROPERTY,
+  BT_RBT_CREATE_CHECKPOINT_PROPERTY,
+  BT_RBT_CREATE_CHECKPOINT_VALUES,
+  CASE_CREATE_REACHED_PROPERTY,
+  CASE_CREATE_STAGE_ID,
   CASE_EXCLUDED_STAGE_IDS,
-  EMPLOYEE_CREATE_SIGNAL_PROPERTY,
-  ENTRY_YES_VALUE,
+  HUBSPOT_EMPLOYEE_TYPES,
   TEST_RECORD_PROPERTY
 } from "../constants/hubspot.mjs";
 import { PRODUCTION_PORTAL_ID } from "./config.mjs";
 import { isMadeInactive } from "./enteredInCentralReach.mjs";
+import { readEmail } from "./fieldFormats.mjs";
+import { hasConfirmedStartDate, inactiveSignalApplies } from "./placeholderActivation.mjs";
 
 const EXCLUDED_STAGES = new Set(CASE_EXCLUDED_STAGE_IDS);
 
@@ -17,33 +23,58 @@ export const SKIP_REASONS = Object.freeze({
   EXCLUDED_STAGE: "excluded_stage",
   ENTRY_NOT_YES: "entry_not_yes",
   // Zeke 12/18: a linked BCBA or BT/RBT marked entered_in_centralreach = "No- Made Inactive".
-  MADE_INACTIVE: "made_inactive"
+  MADE_INACTIVE: "made_inactive",
+  // 12/23: an unlinked BCBA or BT/RBT that HubSpot marks Inactive is not created.
+  INACTIVE_NOT_CREATED: "inactive_not_created"
 });
 
-export function caseEntryIsYes(value) {
-  return String(value ?? "")
-    .split(";")
-    .map((item) => item.trim())
-    .includes(ENTRY_YES_VALUE);
+// The Case create signal (12/22): the Case is at Intake Complete, or has been. The stage is asked too
+// because the webhook can arrive before HubSpot has filled the "Date entered" property.
+export function caseReachedIntakeComplete(properties) {
+  return (
+    String(properties?.dealstage ?? "").trim() === CASE_CREATE_STAGE_ID ||
+    String(properties?.[CASE_CREATE_REACHED_PROPERTY] ?? "").trim() !== ""
+  );
 }
 
 export function isTestRecord(value) {
   return value === true || String(value ?? "").trim().toLowerCase() === "true";
 }
 
-// The employee create signal (Zeke 2026-12-15): `send_to_onboarding` is true (true or "true";
-// blank, false, NA or anything else is not). The create gate box `centralreach_creates_only`
-// (12/11) is no longer read.
-export function employeeCreateSignalIsSet(properties) {
-  return isTestRecord(properties?.[EMPLOYEE_CREATE_SIGNAL_PROPERTY]);
+// The employee create signal (12/22). BCBA: a valid United Care email. BT/RBT: cleared to be assigned
+// and a final confirmed start date. Any other type never has it.
+export function employeeCreateSignalIsSet(employeeType, properties) {
+  if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA) {
+    const email = readEmail(properties?.[BCBA_CREATE_EMAIL_PROPERTY]);
+    return email.status === "value" && email.value.endsWith(`@${BCBA_CREATE_EMAIL_DOMAIN}`);
+  }
+  if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BT_RBT) {
+    const checkpoints = String(properties?.[BT_RBT_CREATE_CHECKPOINT_PROPERTY] ?? "")
+      .split(";")
+      .map((item) => item.trim());
+    return (
+      BT_RBT_CREATE_CHECKPOINT_VALUES.some((value) => checkpoints.includes(value)) &&
+      hasConfirmedStartDate(employeeType, properties)
+    );
+  }
+  return false;
+}
+
+// 12/23: HubSpot marks the employee Inactive: "No- Made Inactive", or for a BCBA the Inactive signal
+// while it applies (BCBA_INACTIVE_SIGNAL_DEACTIVATE).
+export function employeeIsMarkedInactive({ employeeType, properties, bcbaInactiveSignalDeactivate }) {
+  return (
+    isMadeInactive(properties) ||
+    inactiveSignalApplies({ employeeType, properties, bcbaInactiveSignalDeactivate })
+  );
 }
 
 // Item 24 (D18), Zeke 2026-11-25 and 2026-12-15: the gate properties of each path; a record must
 // have every one of them true. The record gate (SYNC_RECORD_GATE_PROPERTY, when set and not
 // "none") is on both paths; SYNC_UPDATE_GATE_PROPERTY adds its property to the update path. The
 // create path has no path property of its own (12/15: SYNC_CREATE_GATE_PROPERTY is not read); a
-// create also needs the object's create signal (Case: enter_in_central_reach contains Yes;
-// BCBA and BT/RBT: send_to_onboarding true), checked in decide() below. So:
+// create also needs the object's create signal (12/22: caseReachedIntakeComplete,
+// employeeCreateSignalIsSet), checked in decide() below. So:
 //   record gate only:                 create [record gate], update [record gate]
 //   record gate and the update gate:  create [record gate], update [record gate, updates]
 //   update gate only (production):    create [],            update [updates]
@@ -108,8 +139,8 @@ function decide({
   return { eligible: true, reason: null };
 }
 
-// Requirement 1: create only when the entry property is Yes and no CR record is linked.
-// Requirement 2: a linked Case keeps syncing whatever the entry value is.
+// Requirement 1: create only when the Case has reached Intake Complete and no CR record is linked.
+// Requirement 2: a linked Case keeps syncing whatever the create signal says.
 export function caseSyncEligibility({
   properties,
   linked,
@@ -126,25 +157,30 @@ export function caseSyncEligibility({
     includeTestRecords,
     gates,
     excludedStage: EXCLUDED_STAGES.has(String(properties?.dealstage ?? "").trim()),
-    entryIsYes: caseEntryIsYes(properties?.[CASE_ENTRY_PROPERTY])
+    entryIsYes: caseReachedIntakeComplete(properties)
   });
 }
 
 // Same rules for BCBA and BT/RBT, except the create signal: an unlinked employee is created only
-// when send_to_onboarding is true (employeeCreateSignalIsSet); the skip reason is still
+// when its create signal is set (employeeCreateSignalIsSet); the skip reason is still
 // entry_not_yes. There is no stage exclusion for employees.
 // Zeke 12/18: "Anything marked No-made inactive does not need updates in Central reach." A linked
 // employee (a CR ID in HubSpot or in its link record) whose entered_in_centralreach is
-// "No- Made Inactive" is skipped (made_inactive): no CentralReach call of any kind and no HubSpot
-// write. Checked after the gates above, so a record they skip keeps its reason. A create (not
-// linked) is not changed by it (src/lib/enteredInCentralReach.mjs).
+// "No- Made Inactive" is skipped (made_inactive): no field or label update. 12/22: the change to
+// Inactive itself is sent once by the worker (src/lib/employeeStatus.mjs). Checked after the gates above, so a record they skip keeps its reason.
+// 12/23: an employee that is not linked and is marked Inactive is not created (inactive_not_created);
+// it is created, Active, once HubSpot says otherwise. createPending: a create was sent and its answer
+// never arrived, so the worker looks it up first and decides there (it may exist in CentralReach).
 export function employeeSyncEligibility({
+  employeeType,
   properties,
   linked,
   hubspotHasCrId = false,
   portalId = null,
   includeTestRecords = false,
-  gates = null
+  gates = null,
+  createPending = false,
+  bcbaInactiveSignalDeactivate
 }) {
   const decision = decide({
     properties,
@@ -154,10 +190,18 @@ export function employeeSyncEligibility({
     includeTestRecords,
     gates,
     excludedStage: false,
-    entryIsYes: employeeCreateSignalIsSet(properties)
+    entryIsYes: employeeCreateSignalIsSet(employeeType, properties)
   });
   if (decision.eligible && linked && isMadeInactive(properties)) {
     return { eligible: false, reason: SKIP_REASONS.MADE_INACTIVE };
+  }
+  if (
+    decision.eligible &&
+    !linked &&
+    !createPending &&
+    employeeIsMarkedInactive({ employeeType, properties, bcbaInactiveSignalDeactivate })
+  ) {
+    return { eligible: false, reason: SKIP_REASONS.INACTIVE_NOT_CREATED };
   }
   return decision;
 }

@@ -59,6 +59,8 @@ function matches(properties, filter) {
       return filled && String(value) === String(filter.value);
     case "CONTAINS_TOKEN":
       return filled && String(value).split(";").includes(String(filter.value));
+    case "IN":
+      return filled && String(value).split(";").some((item) => filter.values.map(String).includes(item));
     case "NOT_IN":
       return !filter.values.map(String).includes(String(value ?? ""));
     case "GTE":

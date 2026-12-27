@@ -94,7 +94,7 @@ test("[B11] a linked BCBA with an owner sends 140495 as the owner's first name, 
 
 test("[B11] a new BCBA created with an owner gets 140495 too", async () => {
   const { container, cr } = setup();
-  const record = stage3Bcba({ employee_id: "", email: "pat.work@example.com", ucaba_email_address: "pat.work@example.com", ...ownedBy("101") });
+  const record = stage3Bcba({ employee_id: "", email: "pat.work@example.com", ucaba_email_address: "pat.work@unitedcareaba.com", ...ownedBy("101") });
   const { result, puts } = await runCounted({ container, cr, record });
 
   assert.equal(result.operation, "create");
@@ -306,7 +306,7 @@ test("[B11][12/04] a BCBA create with no owner sends nothing to 140495: no PUT a
   const record = stage3Bcba({
     employee_id: "",
     email: "pat.work@example.com",
-    ucaba_email_address: "pat.work@example.com",
+    ucaba_email_address: "pat.work@unitedcareaba.com",
     ...ownedBy("")
   });
   const { result, puts, deletes } = await runCounted({ container, cr, record });
