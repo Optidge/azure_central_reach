@@ -60,6 +60,8 @@ const CASE_MAPPED = [
   "service__stateregion_2",
   "service__postal_code",
   "service_address__other",
+  // C20 (12/29): a BT 2 is on the case
+  "primary_bt_2__record_id__for_automation",
   // C26 (4.9), C27 (4.2), C28 (4.3)
   "allergies",
   "allergies__yes__explain",

@@ -180,7 +180,24 @@ test("[C19][4.5] Client Availability is blank when both sources are blank, and c
 
 // --- 4.6, C20: Total Assigned Hours ---
 
-const hours = (bt1, bt2) => meta({ hours_bt_work_schedule_1: bt1, bt_rbt_2_work_schedule: bt2 })[134331];
+const hours = (bt1, bt2) => meta({
+    hours_bt_work_schedule_1: bt1,
+    bt_rbt_2_work_schedule: bt2,
+    primary_bt_2__record_id__for_automation: "7002"
+  })[134331];
+
+// 12/29 (Danny): the BT 2 hours count only while a BT 2 is on the case, as HubSpot's own total.
+test("[C20][12/29] the BT 2 hours do not count without a BT 2 record ID, or at Ongoing-2nd BT Needed or Paused", () => {
+  const both = { hours_bt_work_schedule_1: "9", bt_rbt_2_work_schedule: "7" };
+  for (const blank of [undefined, null, "", "  "]) {
+    assert.equal(meta({ ...both, primary_bt_2__record_id__for_automation: blank })[134331], "9");
+  }
+  const withBt2 = { ...both, primary_bt_2__record_id__for_automation: "7002" };
+  assert.equal(meta({ ...withBt2, dealstage: "1341412767" })[134331], "9");
+  assert.equal(meta({ ...withBt2, dealstage: "1344955718" })[134331], "9");
+  assert.equal(meta({ ...withBt2, dealstage: "1213733979" })[134331], "16");
+  assert.equal(meta({ bt_rbt_2_work_schedule: "7" })[134331], null);
+});
 
 test("[C20][4.6] Total Assigned Hours is the sum of hours_bt_work_schedule_1 and bt_rbt_2_work_schedule (9 + 7 = 16)", () => {
   assert.equal(hours("9", "7"), "16");

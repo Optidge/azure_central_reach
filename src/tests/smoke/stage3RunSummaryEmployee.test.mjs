@@ -90,7 +90,7 @@ const CALL_KINDS = {
   "GET /contacts/{id}/labels": "labelRead",
   "POST /contacts/{id}/labels": "labelPost",
   "PUT /contacts/{id}/metadata/{fieldId}": "metadata",
-  "DELETE /contacts/{id}/metadata/{fieldId}": "metadata"
+  "CLEAR /contacts/{id}/metadata/{fieldId}": "metadata"
 };
 
 // The fake CentralReach's request log as summary entries. A lookup by External System ID that

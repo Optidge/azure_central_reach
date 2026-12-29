@@ -26,29 +26,37 @@ function trimOrNull(value) {
 // record ID (hs_object_id) as the CentralReach External System ID, whether or not workday_id is
 // filled; workday_id goes to the Workday ID metadata field (148668) instead. An update never sets
 // or changes an External System ID (buildEmployeePayloadForContactId in centralReachClient.mjs).
-export function externalSystemIdForCreate(recordId) {
+// If Sara confirms that the Workday ID is the External System ID: the app setting
+// EMPLOYEE_EXTERNAL_SYSTEM_ID = workday_id (src/lib/config.mjs) sends a valid Workday ID instead; a
+// blank or invalid one still sends the record ID. The worker's lookups cover both IDs either way.
+export function externalSystemIdForCreate(recordId, { workdayId = null, config = null } = {}) {
+  if (config?.features?.workdayIdIsExternalSystemId === true && workdayIdIsValid(workdayId)) {
+    return String(workdayId).trim();
+  }
   return String(recordId ?? "").trim();
 }
 
 // 12/04 Zeke: workday_id (BCBA and BT/RBT) goes to CentralReach employee metadata 148668 "Workday
 // ID" on create and on update, as soon as it is filled. A blank workday_id sends nothing and never
 // clears the field: 148668 is named in keepFieldIds, so the worker leaves it out (not sent, not
-// cleared, saved hash kept). The client's format (7 digits starting with 1 or 2) is not enforced:
-// any other filled value is still sent (production holds one 18-character value) and raises the
-// warning workday_id_unexpected_format, which names the property, never the value.
+// cleared, saved hash kept). Zeke 12/28 ("Yes, only send 7
+// digits starting with 1 or 2"): any other filled value may be a Social Security number, so it is
+// treated as a blank one and raises the warning workday_id_unexpected_format, never the value.
 function addWorkdayIdField({ properties, metadataValues, keepFieldIds, warnings }) {
   const workdayId = trimOrNull(properties?.workday_id);
   if (workdayId === null) {
     keepFieldIds.push(CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID);
     return;
   }
-  metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID] = workdayId;
   if (!workdayIdIsValid(workdayId)) {
+    keepFieldIds.push(CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID);
     warnings.push({
       code: "workday_id_unexpected_format",
-      message: "workday_id is not 7 digits starting with 1 or 2; it is sent as it is."
+      message: "workday_id is not 7 digits starting with 1 or 2; it is not sent."
     });
+    return;
   }
+  metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID] = workdayId;
 }
 
 // The HubSpot property each employee type reads its date of birth from. Both are `date_of_birth`
@@ -282,7 +290,7 @@ function readWorkStates(properties) {
         "location holds a Work State option with no CentralReach mapping; no state label is sent for it."
     });
   }
-  return { workStates: [...new Set(codes)].sort(), warnings };
+  return { workStates: [...new Set(codes)].sort(), workLocationCount: new Set(options).size, warnings };
 }
 
 function requiredBtRbtLabels({ btRbtType, workStates }) {
@@ -330,7 +338,7 @@ function buildBtRbtPayload({ record, config }) {
   const { valueOf, unreadableValueProperties } = createValueReader(properties);
   // T4, row 5.9: the mailing state is state_home. The Work States (`location`) drive the labels.
   const stateCode = valueOf(readStateCode, "state_home");
-  const { workStates, warnings } = readWorkStates(properties);
+  const { workStates, workLocationCount, warnings } = readWorkStates(properties);
   const btRbtType = String(properties.bt_rbt_type || "").trim().toUpperCase() || null;
   if (btRbtType && !Object.hasOwn(ROLE_LABELS, btRbtType)) {
     warnings.push({
@@ -340,7 +348,7 @@ function buildBtRbtPayload({ record, config }) {
   }
 
   const employeePayload = {
-    externalSystemId: externalSystemIdForCreate(recordId),
+    externalSystemId: externalSystemIdForCreate(recordId, { workdayId: properties.workday_id, config }),
     firstName: trimOrNull(properties.first_name),
     lastName: trimOrNull(properties.last_name),
     gender: valueOf(readGender, "gender", GENDER_OPTIONS),
@@ -404,6 +412,7 @@ function buildBtRbtPayload({ record, config }) {
     requiredLabelIds: requiredBtRbtLabels({ btRbtType, workStates }),
     managedLabelIds: managedBtRbtLabels(btRbtType),
     workStates,
+    workLocationCount,
     stateCode,
     employeeFamily: HUBSPOT_EMPLOYEE_TYPES.BT_RBT,
     emailField: "email",
@@ -426,7 +435,7 @@ function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback 
   // the labels.
   const { valueOf, unreadableValueProperties } = createValueReader(properties);
   const stateCode = valueOf(readStateCode, "state_home");
-  const { workStates, warnings } = readWorkStates(properties);
+  const { workStates, workLocationCount, warnings } = readWorkStates(properties);
   warnings.push(...unmappedCredentialOptionWarnings(properties));
   const emailProperty = bcbaPrimaryEmailProperty(properties, { allowEmailFallback });
   if (emailProperty !== BCBA_PRIMARY_EMAIL_PROPERTY) {
@@ -435,7 +444,7 @@ function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback 
   }
 
   const employeePayload = {
-    externalSystemId: externalSystemIdForCreate(recordId),
+    externalSystemId: externalSystemIdForCreate(recordId, { workdayId: properties.workday_id, config }),
     firstName: trimOrNull(properties.first_name),
     lastName: trimOrNull(properties.last_name),
     // B6, row 5.1: gender_new, never the archived gender.
@@ -511,6 +520,7 @@ function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback 
     requiredLabelIds: requiredBcbaLabels({ properties, workStates }),
     managedLabelIds: [...BCBA_MANAGED_LABEL_IDS],
     workStates,
+    workLocationCount,
     stateCode,
     employeeFamily: HUBSPOT_EMPLOYEE_TYPES.BCBA,
     emailField: emailProperty,
@@ -550,7 +560,9 @@ function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback 
 //               Only Colorado, New Jersey and New York have a code today. Any other `location`
 //               option is left out of workStates, and the mapper adds a warning that names the
 //               property, never the value. It is not an error: the record still syncs, gets no
-//               state label for that option, and rule 5.9 picks the form from the codes left.
+//               state label for that option, and an update works as usual; a create is held (next).
+//   workLocationCount  how many options `location` holds, the ones with no code included. More
+//               than one holds a create (Zeke 12/29).
 // The worker passes workStates to createOrUpdateEmployee on a create, and getEmployeeContactForm
 // (src/lib/centralReachClient.mjs) picks the form from the employee type and these codes.
 //

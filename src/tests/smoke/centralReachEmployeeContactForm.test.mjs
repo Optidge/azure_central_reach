@@ -8,46 +8,33 @@ import { linkedBcba, linkedBt, setup } from "./stage3WorkerFakes.mjs";
 
 const { BT_RBT, BCBA } = HUBSPOT_EMPLOYEE_TYPES;
 
-test("AWS contact forms are matched exactly by employee type", () => {
-  assert.equal(getEmployeeContactForm(HUBSPOT_EMPLOYEE_TYPES.BT_RBT), "Behavior Technician NY");
-  assert.equal(getEmployeeContactForm(HUBSPOT_EMPLOYEE_TYPES.BCBA), "Admin");
-});
-
 test("unsupported employee type has no contact form", () => {
   assert.equal(getEmployeeContactForm("unknown"), null);
 });
 
-// Row 5.13 (BUILD-PLAN rule 5.9, decision 17). Guide [GER-REQ], "Employee · ContactForm": set by
-// the integration, BCBA: Admin, BT/RBT: Behavior Technician NY, sent on every employee create.
-// Decision 17 adds the Colorado form. workStates are the mapper's codes (contract P.5 (d)).
+// 12/29 (Zeke; replaces row 5.13 and decision 17): the integration's own forms, set by the
+// integration on every employee create. workStates are the mapper's codes (contract P.5 (d)). A New
+// Jersey BCBA gets BCBA NY. Several states: no form, the create waits for a selection.
+const FORMS = [
+  [BT_RBT, ["NY"], "CentralReach Integration Behavior Technician NY"],
+  [BT_RBT, ["CO"], "CentralReach Integration RBT CO"],
+  [BT_RBT, ["NJ"], "CentralReach Integration RBT NJ"],
+  [BCBA, ["NY"], "CentralReach Integration BCBA NY"],
+  [BCBA, ["CO"], "CentralReach Integration BCBA CO"],
+  [BCBA, ["NJ"], "CentralReach Integration BCBA NY"]
+];
 
-test("[T1][5.13] a BT/RBT whose work states hold Colorado and not New York gets the form RBT CO", () => {
-  assert.equal(getEmployeeContactForm(BT_RBT, ["CO"]), "RBT CO");
-  assert.equal(getEmployeeContactForm(BT_RBT, ["CO", "NJ"]), "RBT CO");
-  assert.equal(getEmployeeContactForm(BT_RBT, ["NJ", "CO"]), "RBT CO");
+test("[T1][B1][12/29] the contact form follows the employee type and the work states", () => {
+  for (const [type, workStates, form] of FORMS) {
+    assert.equal(getEmployeeContactForm(type, workStates), form, `${type} ${workStates}`);
+  }
 });
 
-test("[T1][5.13] a BT/RBT whose work states hold New York gets Behavior Technician NY, also with Colorado", () => {
-  assert.equal(getEmployeeContactForm(BT_RBT, ["NY"]), "Behavior Technician NY");
-  assert.equal(getEmployeeContactForm(BT_RBT, ["CO", "NY"]), "Behavior Technician NY");
-  assert.equal(getEmployeeContactForm(BT_RBT, ["NY", "CO"]), "Behavior Technician NY");
-  assert.equal(getEmployeeContactForm(BT_RBT, ["CO", "NJ", "NY"]), "Behavior Technician NY");
-});
-
-test("[T1][5.13] New Jersey has no form of its own: a New Jersey BT/RBT gets Behavior Technician NY", () => {
-  assert.equal(getEmployeeContactForm(BT_RBT, ["NJ"]), "Behavior Technician NY");
-  assert.equal(getEmployeeContactForm(BT_RBT, ["NJ", "NY"]), "Behavior Technician NY");
-});
-
-test("[T1][5.13] a BT/RBT with blank work states gets Behavior Technician NY", () => {
-  assert.equal(getEmployeeContactForm(BT_RBT, []), "Behavior Technician NY");
-  assert.equal(getEmployeeContactForm(BT_RBT), "Behavior Technician NY");
-  assert.equal(getEmployeeContactForm(BT_RBT, null), "Behavior Technician NY");
-});
-
-test("[B1][5.13] every BCBA gets the form Admin, for every state", () => {
-  for (const workStates of [[], ["NY"], ["NJ"], ["CO"], ["CO", "NJ"], ["CO", "NY"]]) {
-    assert.equal(getEmployeeContactForm(BCBA, workStates), "Admin");
+test("[T1][B1][12/29] no work state or several: no contact form", () => {
+  for (const type of [BT_RBT, BCBA]) {
+    for (const none of [[], undefined, null, ["NY", "CO"], ["NJ", "NY"], ["CO", "NJ", "NY"]]) {
+      assert.equal(getEmployeeContactForm(type, none), null, type);
+    }
   }
 });
 
@@ -68,29 +55,14 @@ function createEmployee(employeeType, workStates) {
   });
 }
 
-test("[T1][5.13] a Colorado BT is created with the form RBT CO", async () => {
-  const cr = fakeCentralReach();
-  const result = await createEmployee(BT_RBT, ["CO"]);
-  assert.equal(result.operation, "create");
-  const post = cr.calls.find((call) => call.name === "POST /contacts/employee");
-  assert.equal(post.body.ContactForm, "RBT CO");
-  assert.equal(Object.prototype.hasOwnProperty.call(post.body, "workStates"), false);
-});
-
-test("[T1][5.13] a New York, a New Jersey and a New York plus Colorado BT/RBT are created with Behavior Technician NY", async () => {
-  for (const workStates of [["NY"], ["NJ"], ["CO", "NY"], []]) {
+test("[T1][B1][12/29] an employee is created with its form, and workStates is never sent", async () => {
+  for (const [type, workStates, form] of FORMS) {
     const cr = fakeCentralReach();
-    await createEmployee(BT_RBT, workStates);
+    assert.equal((await createEmployee(type, workStates)).operation, "create");
     const post = cr.calls.find((call) => call.name === "POST /contacts/employee");
-    assert.equal(post.body.ContactForm, "Behavior Technician NY");
+    assert.equal(post.body.ContactForm, form);
+    assert.equal(Object.hasOwn(post.body, "workStates"), false);
   }
-});
-
-test("[B1][5.13] a Colorado BCBA is created with the form Admin", async () => {
-  const cr = fakeCentralReach();
-  await createEmployee(BCBA, ["CO"]);
-  const post = cr.calls.find((call) => call.name === "POST /contacts/employee");
-  assert.equal(post.body.ContactForm, "Admin");
 });
 
 // BT-113 ([GER-REQ] L337): the form is set on a create only. An employee update PUT never

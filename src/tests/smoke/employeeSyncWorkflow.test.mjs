@@ -46,6 +46,7 @@ function buildDeps(overrides = {}) {
       }
     }),
     buildEmployeePayload: () => ({
+      workStates: ["NY"],
       employeePayload: { externalSystemId: "1", firstName: "Alex", lastName: "Rivera" },
       metadataValues: {},
       requiredLabelIds: []
@@ -206,6 +207,7 @@ test("workflow writes BCBA CentralReach link property", async () => {
   const { deps, calls } = buildDeps({
     createOrUpdateEmployee: async () => ({ operation: "update", crContactId: "200" }),
     buildEmployeePayload: () => ({
+      workStates: ["NY"],
       employeePayload: { externalSystemId: "2", firstName: "Pat", lastName: "Morgan" },
       metadataValues: {},
       requiredLabelIds: [],
@@ -243,6 +245,7 @@ test("workflow keeps link writeback when employee_id fallback is used", async ()
 test("workflow logs warning and skips hubspot-link metadata when portal id missing", async () => {
   const { deps, calls } = buildDeps({
     buildEmployeePayload: () => ({
+      workStates: ["NY"],
       employeePayload: { externalSystemId: "1", firstName: "Alex", lastName: "Rivera" },
       metadataValues: { 133819: "Work Address" },
       requiredLabelIds: [],
@@ -281,6 +284,7 @@ test("BT/RBT metadata changes prevent hash-based noop", async () => {
       }
     }),
     buildEmployeePayload: () => ({
+      workStates: ["NY"],
       employeePayload: { externalSystemId: "1", firstName: "Alex", lastName: "Rivera" },
       metadataValues: { 138703: "https://app.hubspot.com/contacts/50850427/record/2-btrbt/1" },
       requiredLabelIds: [],
@@ -307,6 +311,7 @@ test("BT/RBT metadata changes prevent hash-based noop", async () => {
 test("workflow logs warning when metadata write reports failed fields", async () => {
   const { deps, calls } = buildDeps({
     buildEmployeePayload: () => ({
+      workStates: ["NY"],
       employeePayload: { externalSystemId: "1", firstName: "Alex", lastName: "Rivera" },
       metadataValues: { 138703: "https://app.hubspot.com/contacts/50850427/record/2-btrbt/1" },
       requiredLabelIds: [],

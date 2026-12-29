@@ -3,7 +3,7 @@ import { EXTERNAL_SYSTEM_ID_CHECKLIST_VALUE } from "../constants/hubspot.mjs";
 
 // The Workday ID format the client gave (12/04): 7 digits, the first one 1 or 2, once trimmed.
 // 12/04: it is no longer a reason to stop a sync (workday_id is no longer the External System
-// ID); a value that does not match is still sent to 148668 with a warning (buildEmployeePayload).
+// ID); 12/28: a value that does not match is never sent, only warned about (buildEmployeePayload).
 // If the format changes, change only this line.
 export function workdayIdIsValid(value) {
   return /^[12]\d{6}$/.test(String(value ?? "").trim());

@@ -30,7 +30,7 @@
 //   - no core field was written before and is now blank (keepUnwrittenCoreFields gets no saved hashes):
 //     a blank core field carries the value CentralReach holds.
 //   - the Inactive signal has not yet been applied to 5429328 (inactiveSignalContactId not saved).
-//   - BCBA_INACTIVE_SIGNAL_DEACTIVATE is read from local.settings.json (not given = true, as in config.mjs).
+//   - BCBA_INACTIVE_SIGNAL_DEACTIVATE is read from local.settings.json (12/29: not given = false in config.mjs).
 //
 // Usage (from the repo root; the sandbox needs NODE_USE_ENV_PROXY=1 and the HubSpot and CentralReach hosts):
 //   node scripts/sandbox/replay-cr-update.mjs                    dry run: GETs only, prints the request

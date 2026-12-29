@@ -144,7 +144,7 @@ for (const entered of ["Yes - Generic", "No- Made Inactive"]) {
       "PUT /contacts/employee/{id}",
       "POST /contacts/{id}/labels",
       METADATA_PUT,
-      "DELETE /contacts/{id}/metadata/{fieldId}"
+      "CLEAR /contacts/{id}/metadata/{fieldId}"
     ]);
     for (const call of cr.writes()) {
       assert.equal(allowed.has(call.name), true, call.name);
@@ -215,7 +215,7 @@ function assertUpdateWritesOnly(cr, heldIsActive) {
     "PUT /contacts/employee/{id}",
     "POST /contacts/{id}/labels",
     METADATA_PUT,
-    "DELETE /contacts/{id}/metadata/{fieldId}"
+    "CLEAR /contacts/{id}/metadata/{fieldId}"
   ]);
   for (const call of cr.writes()) {
     assert.equal(allowed.has(call.name), true, call.name);

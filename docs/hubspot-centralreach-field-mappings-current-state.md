@@ -156,7 +156,7 @@ Hash is SHA-256 of a stable-sorted JSON payload. Match + existing CR contact id 
 #### Client (Deal) — contact body, metadata, labels, and staffing associations
 
 **Code:** `hashMappedState` of `{ core, metadata, labels, relationships }` vs deal `last_sync_hash`.  
-On a full hash match, the contact PUT and the metadata/label writes are skipped. A metadata clear is attempted with HTTP DELETE only when a previously synced metadata value becomes blank. Empty-string PUT is not used as a clear. DELETE responses 400, 405, and 501 are recorded as `clear_unsupported` and do not advance `last_sync_hash`. Staffing comparison uses association ids and type ids from the v4 associations API, not name fields. Unlabeled and candidate-only type ids are excluded.
+On a full hash match, the contact PUT and the metadata/label writes are skipped. A metadata clear is attempted, with a PUT whose value is null, only when a previously synced metadata value becomes blank. Empty-string PUT is not used as a clear. Responses 400, 405, and 501 are recorded as `clear_unsupported` and do not advance `last_sync_hash`. Staffing comparison uses association ids and type ids from the v4 associations API, not name fields. Unlabeled and candidate-only type ids are excluded.
 
 | HubSpot property | Role in hash |
 | --- | --- |
@@ -394,7 +394,7 @@ Values come from the sync result (CR contact ID) or the workflow (timestamps, ha
 | `employee_phone` | `phoneCell` | Digits; 11 digits with leading `1` → last 10 | HubSpot → CentralReach |
 | `street_address__work_`, `city__work_`, `state__work_`, `postal_code__work_` | Work address (`133819`) | `"street, city, state zip"` joined segments; omitted if empty | HubSpot → CentralReach |
 | `hs_object_id` | HubSpot link to BT/RBT record (`138703`) | Built URL: `https://app.hubspot.com/contacts/{portalId}/record/{btRbtObjectTypeId}/{recordId}`; omitted if `HUBSPOT_PORTAL_ID` missing (warning logged) | HubSpot → CentralReach |
-| *(create only)* | `ContactForm` | Hardcoded `"Behavior Technician NY"` on employee create | HubSpot → CentralReach |
+| *(create only)* | `ContactForm` | By `location`; see `one-way-launch-requirements.md` | HubSpot → CentralReach |
 | `bt_rbt_type`, `location_home` | *(label IDs)* | Drives label set; see section 7 | HubSpot → CentralReach |
 
 > **Note:** When updating an existing CR employee by contact ID, `buildEmployeePayloadForContactId` in `src/lib/centralReachClient.mjs` may **replace** mapped `externalSystemId` and `primaryEmail` with values already stored on the CR employee before PUT.
@@ -423,7 +423,7 @@ Values come from the sync result (CR contact ID) or the workflow (timestamps, ha
 | `medicaid_id__co` | BCBA Medicaid ID CO (`138113`) | Trim | HubSpot → CentralReach |
 | `credentialed_insurances__ny` | BCBA credentialed with Medicaid NY (`134444`) | Trim | HubSpot → CentralReach |
 | `hs_object_id` | HubSpot link to BCBA record (`138703`) | Same metadata field ID as BT/RBT link; built URL with BCBA object type ID | HubSpot → CentralReach |
-| *(create only)* | `ContactForm` | Hardcoded `"Admin"` on employee create | HubSpot → CentralReach |
+| *(create only)* | `ContactForm` | By `location`; see `one-way-launch-requirements.md` | HubSpot → CentralReach |
 
 BCBA employee contact body does **not** map HubSpot zip or gender fields to CentralReach.
 

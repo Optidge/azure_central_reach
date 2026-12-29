@@ -37,7 +37,7 @@ import {
   BT_LINK,
   CASE_LINK,
   EMPLOYEE_GET,
-  METADATA_DELETE,
+  METADATA_CLEAR,
   METADATA_PUT,
   STAFF_LABEL,
   STORED_EMPLOYEE,
@@ -116,7 +116,7 @@ const EMPLOYEE_TYPES = [
     recordId: "HS1",
     contactId: "5001",
     workdayId: "1000001",
-    record: (properties = {}) => stage3Bt({ employee_id: "5001", ...properties }),
+    record: (properties = {}) => stage3Bt({ employee_id: "5001", location: "", ...properties }),
     // A label-only change: a Work State (TL1), which adds the state label.
     otherChange: (record) => {
       record.properties.location = "New York";
@@ -790,7 +790,7 @@ test("[BR16][3.13][B3][T2] the SSN guard inside createOrUpdateEmployee: a held m
 // found them, whatever the failure (rule 5.8: a failed read is never a clear).
 // ---------------------------------------------------------------------------------------------
 
-test("[BR16][3.13][C28] SG-1: a client read that fails with 503 three times after HubSpot set a field leaves the link record as it was, so when HubSpot blanks the field again the next run sends no metadata DELETE", async () => {
+test("[BR16][3.13][C28] SG-1: a client read that fails with 503 three times after HubSpot set a field leaves the link record as it was, so when HubSpot blanks the field again the next run sends no metadata clear", async () => {
   const { container, cr } = setup();
   const record = stage3Case({ client_id_number: "2001", severity_level_clinical: "" });
   seedClientAsMapped(cr, record);
@@ -813,7 +813,7 @@ test("[BR16][3.13][C28] SG-1: a client read that fails with 503 three times afte
   record.properties.severity_level_clinical = "";
   const next = cr.calls.length;
   assert.equal((await runCase(record)).status, "noop");
-  assert.equal(namesSince(cr, next).includes(METADATA_DELETE), false);
+  assert.equal(namesSince(cr, next).includes(METADATA_CLEAR), false);
   assert.equal(namesSince(cr, next).includes(METADATA_PUT), false);
 });
 

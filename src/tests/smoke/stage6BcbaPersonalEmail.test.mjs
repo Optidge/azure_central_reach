@@ -27,7 +27,7 @@ import {
   hubspotAnswer
 } from "./stage2Fakes.mjs";
 import {
-  METADATA_DELETE,
+  METADATA_CLEAR,
   METADATA_PUT,
   counters,
   linkedBcba,
@@ -123,7 +123,7 @@ for (const side of SIDES) {
 
     assert.equal(result.status, "success");
     const metadataCalls = done.crCalls.filter(
-      (call) => call.name === METADATA_PUT || call.name === METADATA_DELETE
+      (call) => call.name === METADATA_PUT || call.name === METADATA_CLEAR
     );
     assert.equal(metadataCalls.length, 1);
     assert.equal(Number(metadataCalls[0].url.split("/").at(-1)), PERSONAL_EMAIL);
@@ -148,7 +148,7 @@ for (const side of SIDES) {
     const done = count.since(start);
 
     assert.equal(personalEmailCalls(done.crCalls, METADATA_PUT).length, 0);
-    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_CLEAR).length, 0);
   });
 
   // 11/26 Zeke (final): a blank BCBA Personal Email never clears CentralReach 138069. Before
@@ -166,7 +166,7 @@ for (const side of SIDES) {
     const done = count.since(start);
 
     assert.equal(["success", "noop"].includes(result.status), true, result.status);
-    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_CLEAR).length, 0);
     assert.equal(personalEmailCalls(done.crCalls, METADATA_PUT).length, 0);
     assert.equal(changedFieldNames(logs).includes(`metadata.${PERSONAL_EMAIL}`), false);
   });
@@ -186,7 +186,7 @@ for (const side of SIDES) {
 
     assert.equal(result.status, "success");
     assert.notEqual(record.properties.last_sync_error, "SYNC_STALE");
-    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_CLEAR).length, 0);
     assert.equal(personalEmailCalls(done.crCalls, METADATA_PUT).length, 0);
     assert.equal(changedFieldNames(logs).length, 1, "the medicaid change only");
     assert.equal(changedFieldNames(logs).includes(`metadata.${PERSONAL_EMAIL}`), false);
@@ -209,7 +209,7 @@ for (const side of SIDES) {
     const puts = personalEmailCalls(done.crCalls, METADATA_PUT);
     assert.equal(puts.length, 1);
     assert.equal(JSON.stringify(puts[0].body).includes("pat.refilled@example.com"), true);
-    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_CLEAR).length, 0);
   });
 
   test(`[${side.id}][6.4] ${side.label}: a blank personal_email with no saved copy sends no value and no clear for 138069`, async () => {
@@ -223,10 +223,10 @@ for (const side of SIDES) {
 
     assert.equal(result.status, "success");
     assert.equal(personalEmailCalls(done.crCalls, METADATA_PUT).length, 0);
-    assert.equal(personalEmailCalls(done.crCalls, METADATA_DELETE).length, 0);
+    assert.equal(personalEmailCalls(done.crCalls, METADATA_CLEAR).length, 0);
   });
 
-  test(`[${side.id}][6.4] Q8 ${side.label}: a badly formed personal_email the integration wrote before is skipped: no PUT and no DELETE of 138069 (nothing else changed, so no CentralReach call), status success naming the property`, async () => {
+  test(`[${side.id}][6.4] Q8 ${side.label}: a badly formed personal_email the integration wrote before is skipped: no PUT and no clear of 138069 (nothing else changed, so no CentralReach call), status success naming the property`, async () => {
     const { container, cr } = setup();
     const record = side.linked(cr, { personal_email: "pat.personal@example.com" });
     await side.run(record);

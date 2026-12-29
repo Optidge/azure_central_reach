@@ -21,7 +21,7 @@ export const BT_LINK = { pk: "sync:employee", id: `${SANDBOX_PORTAL}:bt_rbt:HS1`
 export const BCBA_LINK = { pk: "sync:employee", id: `${SANDBOX_PORTAL}:bcba:HS2` };
 
 export const METADATA_PUT = "PUT /contacts/{id}/metadata/{fieldId}";
-export const METADATA_DELETE = "DELETE /contacts/{id}/metadata/{fieldId}";
+export const METADATA_CLEAR = "CLEAR /contacts/{id}/metadata/{fieldId}";
 export const EMPLOYEE_GET = "GET /contacts/employee/{id}";
 
 // One in-memory Cosmos container and one fake CentralReach (HTTP level) per test.

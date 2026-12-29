@@ -38,7 +38,7 @@ import {
 import {
   BT_LINK,
   CASE_LINK,
-  METADATA_DELETE,
+  METADATA_CLEAR,
   METADATA_PUT,
   NOTHING_POSTED_CONFIRMED,
   STORED_EMPLOYEE,
@@ -130,7 +130,7 @@ test("[BR16][3.8] Case: a metadata value written by a run that then failed is cl
   start = count.mark();
   const result = await runCase(record);
   assert.equal(result.status, "success");
-  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_DELETE), [SEVERITY]);
+  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_CLEAR), [SEVERITY]);
   // The clean save drops the in-progress hashes.
   assert.equal(link(container, CASE_LINK).inProgressFieldHashes, null);
   assert.equal(link(container, CASE_LINK).clean, true);
@@ -155,11 +155,11 @@ test("[BR16][3.8] Case: the written value is still cleared when a second run fai
   cr.fail(CLIENT_PUT, httpError(429, { headers: { "retry-after": "120" } }));
   let start = count.mark();
   await assert.rejects(runCase(record));
-  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_DELETE), []);
+  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_CLEAR), []);
 
   start = count.mark();
   await runCase(record);
-  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_DELETE), [SEVERITY]);
+  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_CLEAR), [SEVERITY]);
 });
 
 test("[BR16][3.13] BT/RBT: a core value written by a run that then failed is sent blank when HubSpot is blank again, not sent back from CentralReach", async () => {
@@ -265,7 +265,7 @@ test("[BR16][3.7] Case: after a mapping version change every field is sent once,
   const done = count.since(start);
 
   assert.equal(result.status, "success");
-  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_DELETE), [SEVERITY]);
+  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_CLEAR), [SEVERITY]);
   // Every other field is sent once, as row 3.7 says.
   assert.deepEqual(
     fieldIdsOf(done.crCalls, METADATA_PUT).sort(),
@@ -300,12 +300,12 @@ test("[BR16][3.7] Case: an omitted field keeps its saved hash across a mapping v
   record.properties.severity_level_clinical = "";
   let start = count.mark();
   await runCase(record, { omitFieldIds: [SEVERITY] });
-  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_DELETE), []);
+  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_CLEAR), []);
   assert.equal(link(container, CASE_LINK).fieldHashes[`metadata.${SEVERITY}`], hashAfterSync);
 
   start = count.mark();
   await runCase(record);
-  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_DELETE), [SEVERITY]);
+  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_CLEAR), [SEVERITY]);
 });
 
 // --- B-R4 ---

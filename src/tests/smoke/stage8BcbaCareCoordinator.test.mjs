@@ -13,7 +13,7 @@ import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mj
 import { employeeWorkflowDeps, fakeOwners, httpError, hubspotAnswer } from "./stage2Fakes.mjs";
 import {
   BCBA_LINK,
-  METADATA_DELETE,
+  METADATA_CLEAR,
   METADATA_PUT,
   counters,
   linkedBcba,
@@ -56,7 +56,7 @@ async function runCounted({ container, cr, record, logs, extra, owners }) {
   const start = count.mark();
   const result = await runBcba(record, { logs, extra, owners });
   const done = count.since(start);
-  return { result, puts: fieldCalls(done.crCalls, METADATA_PUT), deletes: fieldCalls(done.crCalls, METADATA_DELETE), done };
+  return { result, puts: fieldCalls(done.crCalls, METADATA_PUT), deletes: fieldCalls(done.crCalls, METADATA_CLEAR), done };
 }
 
 const savedHash = (container) =>
@@ -140,7 +140,7 @@ test("[B11][3.18] 12/04: after a name was written, a blank owner and a removed o
   }
 });
 
-test("[B11][3.18][12/04] an owner ID HubSpot returns no owner for (404 on both reads) leaves 140495 out with the warning care_coordinator_not_ready: no PUT, no DELETE, the saved hash kept", async () => {
+test("[B11][3.18][12/04] an owner ID HubSpot returns no owner for (404 on both reads) leaves 140495 out with the warning care_coordinator_not_ready: no PUT, no clear, the saved hash kept", async () => {
   const { container, cr } = setup();
   const record = linkedBcba(cr, ownedBy("101"));
   assert.equal((await runBcba(record)).status, "success");
@@ -157,7 +157,7 @@ test("[B11][3.18][12/04] an owner ID HubSpot returns no owner for (404 on both r
   assert.deepEqual(warning?.meta?.warningCodes, ["care_coordinator_not_ready"]);
 });
 
-test("[B11][3.18] an owner with all three parts blank leaves 140495 out with the warning care_coordinator_not_ready: no PUT, no DELETE, the saved hash kept, the run not failed", async () => {
+test("[B11][3.18] an owner with all three parts blank leaves 140495 out with the warning care_coordinator_not_ready: no PUT, no clear, the saved hash kept, the run not failed", async () => {
   const { container, cr } = setup();
   const record = linkedBcba(cr, ownedBy("101"));
   assert.equal((await runBcba(record)).status, "success");

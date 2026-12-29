@@ -115,10 +115,12 @@ for (const type of TYPES) {
     }
   });
 
-  test(`[B2][T2][12/04] ${type.name} mapper: a workday_id outside the format is sent as it is, with a warning that holds no value`, () => {
+  test(`[B2][T2][12/04] ${type.name} mapper: [12/28] a workday_id outside the format is not sent, not cleared, with a warning that holds no value`, () => {
     for (const value of OFF_FORMAT_WORKDAY_IDS) {
       const result = mapped(type, { workday_id: value });
-      assert.equal(result.metadataValues[WORKDAY_FIELD], value.trim(), value);
+      assert.equal(Object.hasOwn(result.metadataValues, WORKDAY_FIELD), false, value);
+      assert.equal(result.keepFieldIds.includes(WORKDAY_FIELD), true, value);
+      assert.equal(JSON.stringify(result.employeePayload).includes(value.trim()), false, value);
       const warning = result.warnings.find((item) => item.code === "workday_id_unexpected_format");
       assert.ok(warning, value);
       assert.equal(JSON.stringify(warning).includes(value), false, value);
@@ -138,7 +140,7 @@ for (const type of TYPES) {
     assert.equal(JSON.stringify(writes[0].body).includes("1234567"), true);
   });
 
-  test(`[B2][T2][12/04] ${type.name}: a workday_id outside the format is not rejected: the create is sent, 148668 gets it, and no log or status holds the value`, async () => {
+  test(`[B2][T2][12/04] ${type.name}: a workday_id outside the format is not rejected: the create is sent without it, 148668 is not written, and no CentralReach call, log or status holds the value`, async () => {
     for (const value of ["WD00000000000ZQ123", "3000001", "123456"]) {
       const { cr } = setup();
       const record = type.unlinked({ workday_id: value });
@@ -146,7 +148,8 @@ for (const type of TYPES) {
       const result = await run(type, record, { logs });
       assert.equal(result.status, "success", value);
       assert.equal(cr.count(EMPLOYEE_POST), 1, value);
-      assert.equal(workdayFieldCalls(cr).length, 1, value);
+      assert.deepEqual(workdayFieldCalls(cr), [], value);
+      assert.equal(JSON.stringify(cr.calls).includes(value), false, `${value} never reaches CentralReach`);
       const warned = logs.find((entry) => entry.message === "Employee mapping warnings.");
       assert.equal(warned.meta.warningCodes.includes("workday_id_unexpected_format"), true, value);
       assert.equal(JSON.stringify(logs).includes(value), false, `${value} is never logged`);
@@ -211,7 +214,7 @@ for (const type of TYPES) {
       record.write({ workday_id: "" });
       cr.calls.length = 0;
       await run(type, record);
-      assert.deepEqual(workdayFieldCalls(cr), [], "no PUT and no DELETE of 148668");
+      assert.deepEqual(workdayFieldCalls(cr), [], "no PUT and no clear of 148668");
     });
   }
 

@@ -20,7 +20,7 @@ import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { clientWorkflowDeps, httpError, timeoutError } from "./stage2Fakes.mjs";
 import {
   CASE_LINK,
-  METADATA_DELETE,
+  METADATA_CLEAR,
   STAFF_LABEL,
   setup,
   stage3Case,
@@ -341,7 +341,7 @@ test("[BR16][3.13] a blanked metadata field the integration wrote is still clear
   assert.equal((await runCase(record)).status, "success");
   const clears = cr.calls
     .slice(start)
-    .filter((call) => call.name === METADATA_DELETE)
+    .filter((call) => call.name === METADATA_CLEAR)
     .map((call) => Number(call.url.split("/").at(-1)));
   assert.deepEqual(clears, [SEVERITY]);
   assert.equal(putsOf(cr).at(-1).body.PhoneCell, STORED_CLIENT.phoneCell);

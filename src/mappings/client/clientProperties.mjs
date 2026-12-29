@@ -54,6 +54,7 @@ export const CASE_PROPERTIES = Object.freeze({
     // C20, row 4.6 (owner's decision 2026-11-21): Total Assigned Hours is the sum of the two hours.
     "hours_bt_work_schedule_1",
     "bt_rbt_2_work_schedule",
+    "primary_bt_2__record_id__for_automation",
     "initial_auth_tracks",
     "n97153_approved_assessment_hours_auth_req",
     "ia_hours_from_the_ia",

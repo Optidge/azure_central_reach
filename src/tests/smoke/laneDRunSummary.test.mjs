@@ -131,7 +131,7 @@ const KIND_BY_ROUTE = {
   "GET /contacts/labels": "labelRead",
   "POST /contacts/{id}/labels": "labelPost",
   "PUT /contacts/{id}/metadata/{fieldId}": "metadata",
-  "DELETE /contacts/{id}/metadata/{fieldId}": "metadata"
+  "CLEAR /contacts/{id}/metadata/{fieldId}": "metadata"
 };
 
 function requestLogAsCalls(cr, statuses = {}) {

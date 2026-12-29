@@ -341,10 +341,12 @@ const CR_ROUTES = [
     name: () => "PUT /contacts/{id}/metadata/{fieldId}",
     handle: () => ({})
   },
+  // A PUT with a null value (12/29): recorded with the method CLEAR, so a test can tell it from a
+  // written value.
   {
-    method: "DELETE",
+    method: "CLEAR",
     pattern: /^\/contacts\/(\w+)\/metadata\/(\d+)$/,
-    name: () => "DELETE /contacts/{id}/metadata/{fieldId}",
+    name: () => "CLEAR /contacts/{id}/metadata/{fieldId}",
     handle: () => ({})
   }
 ];
@@ -379,6 +381,9 @@ export function fakeCentralReach() {
     onRequest: null,
     // The next `times` calls to this route fail. With `afterHandling` the request is applied
     // first, as when CentralReach did the work but the answer never arrived.
+    clearFailures: () => {
+      failures.length = 0;
+    },
     fail: (name, error, { times = 1, afterHandling = false } = {}) => {
       failures.push({ name, error, times, afterHandling });
     },
@@ -395,8 +400,14 @@ export function fakeCentralReach() {
   };
 
   const adapter = async (requestConfig) => {
-    const method = String(requestConfig.method || "get").toUpperCase();
+    const sentMethod = String(requestConfig.method || "get").toUpperCase();
     const url = String(requestConfig.url || "");
+    const sentBody = parseBody(requestConfig.data);
+    const clears =
+      sentMethod === "PUT" &&
+      /\/metadata\/\d+$/.test(url) &&
+      Object.values(sentBody || {}).every((value) => value === null);
+    const method = clears ? "CLEAR" : sentMethod;
     const respond = (data) => ({ data, status: 200, headers: {}, config: requestConfig });
     if (url.includes("token.test")) {
       return respond({ access_token: "t", expires_in: 3600 });
@@ -407,7 +418,7 @@ export function fakeCentralReach() {
     }
     const match = url.match(route.pattern);
     const name = route.name(match);
-    const body = parseBody(requestConfig.data);
+    const body = sentBody;
     calls.push({ method, url, name, body });
     cr.onRequest?.(name, {
       method,
@@ -466,9 +477,14 @@ export function fakeCentralReach() {
 export const CASE_SIGNAL = Object.freeze({ hs_v2_date_entered_1213733979: "2026-01-01T00:00:00.000Z" });
 export const BT_SIGNAL = Object.freeze({
   checkpoints__hiring: "1. Cleared to be Assigned",
-  final_confirmed_start_date_1: "2027-01-04"
+  final_confirmed_start_date_1: "2027-01-04",
+  // 12/29: a create needs a work location; it picks the contact form.
+  location: "New York"
 });
-export const BCBA_SIGNAL = Object.freeze({ ucaba_email_address: "pat@unitedcareaba.com" });
+export const BCBA_SIGNAL = Object.freeze({
+  ucaba_email_address: "pat@unitedcareaba.com",
+  location: "New York"
+});
 // The create gate box of 12/11. The code no longer reads it; tests use it to prove that.
 export const CREATES_BOX = "centralreach_creates_only";
 

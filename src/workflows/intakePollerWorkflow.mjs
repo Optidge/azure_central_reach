@@ -163,15 +163,40 @@ function pollerEntities(config, { sendClient, sendEmployee }) {
 // HubSpot write). A Case backup create group (record gate, stage, Intake Complete reached, no CR
 // ID, clock, record ID to page after) is exactly six.
 // An exact repeat of a filter in the same group is sent once (no group has one today).
-function buildFilterGroups({ entity, branches, shared, stageFilters = entity.stageFilters }) {
-  return branches.map(({ gates, filter }) => ({
-    filters: withoutRepeats([
+// 12/29: `exist` adds the exist_in_central_reach filter: true for the update path, false for a create.
+// The worker asks for the same values. With it a group can pass six, so the filters the
+// worker checks itself are left out in this order until it fits: the stage exclusion, then the CR ID
+// filter of a create, then the exist filter of an update. The path gates and the exist filter of a
+// create are never left out.
+function buildFilterGroups({ entity, branches, shared, exist = null, stageFilters = entity.stageFilters }) {
+  return branches.map(({ gates, filter, create = false }) => {
+    const existFilters = exist
+      ? [{ propertyName: exist, operator: "EQ", value: create ? "false" : "true" }]
+      : [];
+    const own = [filter].flat();
+    const filters = withoutRepeats([
       ...gates.map((gate) => ({ propertyName: gate, operator: "EQ", value: "true" })),
+      ...existFilters,
       ...stageFilters,
       ...shared,
-      ...[filter].flat()
-    ])
-  }));
+      ...own
+    ]);
+    if (!exist) {
+      return { filters };
+    }
+    const leaveOut = [
+      ...stageFilters,
+      ...(create ? own.filter(({ operator }) => operator === "NOT_HAS_PROPERTY") : existFilters)
+    ];
+    while (filters.length > HUBSPOT_MAX_FILTERS_PER_GROUP && leaveOut.length > 0) {
+      const next = JSON.stringify(leaveOut.shift());
+      const at = filters.findIndex((item) => JSON.stringify(item) === next);
+      if (at >= 0) {
+        filters.splice(at, 1);
+      }
+    }
+    return { filters };
+  });
 }
 
 function withoutRepeats(filters) {
@@ -282,6 +307,7 @@ async function pollEntity({
         entity,
         branches,
         shared,
+        exist: gates.exist,
         stageFilters: fitsWithStage(shared) ? entity.stageFilters : []
       }),
       sorts: [{ propertyName: sortProperty, direction: "ASCENDING" }],
@@ -432,6 +458,7 @@ async function pollBackupCreates({
   ].flatMap((clock) =>
     entity.backupCreateFilters.map((signal) => ({
       gates: gates.create,
+      create: true,
       filter: [...signal, unlinked, between(clock)]
     }))
   );
@@ -451,6 +478,7 @@ async function pollBackupCreates({
         entity,
         branches,
         shared,
+        exist: gates.exist,
         stageFilters: fits ? entity.stageFilters : []
       }),
       sorts: [{ propertyName: "hs_object_id", direction: "ASCENDING" }],
@@ -543,6 +571,7 @@ async function runDailySweep({
                 ? [
                     {
                       gates: gates.create,
+                      create: true,
                       filter: { propertyName: STATUS_PROPERTY, operator: "EQ", value: WAITING_STATUS }
                     }
                   ]
@@ -550,6 +579,7 @@ async function runDailySweep({
               ...(gates.create.length > 0
                 ? entity.backupCreateFilters.map((signal) => ({
                     gates: gates.create,
+                    create: true,
                     filter: [
                       ...signal,
                       { propertyName: entity.idProperty, operator: "NOT_HAS_PROPERTY" },
@@ -562,6 +592,7 @@ async function runDailySweep({
                   }))
                 : [])
             ],
+            exist: gates.exist,
             shared: progress.afterId
               ? [{ propertyName: "hs_object_id", operator: "GT", value: progress.afterId }]
               : []
@@ -661,6 +692,8 @@ export async function runIntakePollerWorkflow(context, dependencies = {}) {
       // record gate). With none (production without SYNC_RECORD_GATE_PROPERTY, or the sandbox's
       // "none"), the search would be on the create signal alone, so it is not run: fail closed,
       // as the daily sweep's backup create branch does.
+      // So in production only the HubSpot create workflows start a create (Zeke 12/29: creates begin
+      // "when I turn the create workflows on").
       if (gates.create.length > 0) {
         try {
           await pollBackupCreates({ entity, ...shared, onQueued });

@@ -37,11 +37,20 @@ export function missingPropertiesReason(names) {
   return `Missing from the HubSpot answer: ${listed}${more}`;
 }
 
+// 12/29 (Zeke: "Hold the create until the location is filled"; several states: "require a selection").
+export const WORK_LOCATION_NEEDED =
+  "Not created yet: the work location (location) needs exactly one state: New York, New Jersey or Colorado. Others can be added after the create.";
+
 export const EMPLOYEE_CREATE_TURNED_OFF = "Employee create is turned off";
 
 // 12/04 Zeke: no longer written by the integration (rule 5.4 has no waiting outcome). Kept only
 // because scripts/sandbox/e2e-plan.test.mjs imports it; delete it when that plan is updated.
 export const WAITING_FOR_WORKDAY_ID = "Waiting for the Workday ID";
+
+// 12/29: the record was found in CentralReach, not created by this run. Only the ID and the link are
+// written; an update waits until staff tick eligible_for_cr_integration_update.
+export const FOUND_IN_CENTRALREACH_NOT_UPDATED =
+  "Found in CentralReach and linked; not updated until it is marked eligible for updates.";
 
 export const WORKDAY_ID_MISMATCH =
   "Workday ID in HubSpot does not match the External System ID in CentralReach.";

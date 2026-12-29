@@ -30,7 +30,7 @@ import {
   BCBA_LINK,
   BT_LINK,
   CASE_LINK,
-  METADATA_DELETE,
+  METADATA_CLEAR,
   METADATA_PUT,
   counters,
   linkedBcba,
@@ -118,7 +118,7 @@ test("[BR16][3.18] Case, three runs: a value is synced; the field is omitted (no
   const cleared = await run();
   done = count.since(start);
   assert.equal(cleared.status, "success");
-  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_DELETE), [SEVERITY]);
+  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_CLEAR), [SEVERITY]);
   assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_PUT), []);
 });
 
@@ -142,7 +142,7 @@ test("[BR16][3.18] Case: when another field changes in the run that omits a fiel
   assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_PUT), [
     CENTRAL_REACH_CLIENT_METADATA_FIELDS.POLICY_HOLDER_NAME
   ]);
-  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_DELETE), []);
+  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_CLEAR), []);
   assert.equal(savedHash(container, CASE_LINK, SEVERITY), hashAfterSync);
 });
 
@@ -176,7 +176,7 @@ test("[BR16][3.18] BCBA, three runs: a value is synced; the field is omitted (no
   const cleared = await run();
   done = count.since(start);
   assert.equal(cleared.status, "success");
-  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_DELETE), [MEDICAID_NY]);
+  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_CLEAR), [MEDICAID_NY]);
   assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_PUT), []);
 });
 

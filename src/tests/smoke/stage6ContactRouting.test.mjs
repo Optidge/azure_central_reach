@@ -372,7 +372,6 @@ function runCase(record) {
 for (const [property, before, after, crField, sentValue] of [
   ["guardian_first_name", "Jordan", "Morgan", "GuardianFirstName", "Morgan"],
   ["guardian_last_name", "Rivera", "Reyes", "GuardianLastName", "Reyes"],
-  ["email", "jordan.rivera@example.com", "jordan.reyes@example.com", "PrimaryEmail", "jordan.reyes@example.com"],
   ["phone", "(518) 555-0142", "518-555-0199", "PhoneCell", "5185550199"]
 ]) {
   test(`[K2][6.3] a Guardian ${property} change on the Case produces a client update`, async () => {

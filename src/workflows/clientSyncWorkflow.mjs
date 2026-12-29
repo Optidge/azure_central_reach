@@ -14,6 +14,7 @@ import {
   createOrUpdateClient,
   findClientByExternalSystemId,
   lookupWithoutContactId,
+  PRIMARY_EMAIL_DIFFERS_WARNING,
   updateClientMetadata
 } from "../lib/centralReachClient.mjs";
 import { acquireLease, createStateClient, getState, putState, releaseLease } from "../lib/cosmosState.mjs";
@@ -69,6 +70,12 @@ import {
   metadataWriteFailedError,
   permanentFailureReason
 } from "../lib/retry.mjs";
+import {
+  NO_UPDATE_GRANT,
+  updateGrantFields,
+  updateGrantIsDue,
+  updateGrantProperties
+} from "../lib/updateGrant.mjs";
 import { filterWritebackProperties } from "../lib/writebackAllowlist.mjs";
 import { associationsForComparison } from "../constants/staffingAssociations.mjs";
 import { caseRequestProperties } from "../mappings/client/clientProperties.mjs";
@@ -78,6 +85,7 @@ import { validateClientPayload } from "../mappings/client/validateClientPayload.
 import { STATE_TYPES } from "../constants/state.mjs";
 import {
   CASE_CLIENT_ID_MISMATCH,
+  FOUND_IN_CENTRALREACH_NOT_UPDATED,
   RETRIES_USED_UP,
   crIdNotDigits,
   missingPropertiesReason,
@@ -115,7 +123,8 @@ const FALLBACK_CR_CONTACT_ID_PROPERTY = "client_id_number";
 const DECIDED_CODES = Object.freeze({
   CR_ID_NOT_DIGITS: "CR_ID_NOT_DIGITS",
   VALIDATION_FAILED: "VALIDATION_FAILED",
-  CASE_CLIENT_ID_MISMATCH: "CASE_CLIENT_ID_MISMATCH"
+  CASE_CLIENT_ID_MISMATCH: "CASE_CLIENT_ID_MISMATCH",
+  FOUND_IN_CENTRALREACH: "FOUND_IN_CENTRALREACH"
 });
 
 // A run that is held on purpose and retried: another run holds the record, or a create was sent
@@ -335,6 +344,14 @@ export async function runClientSyncWorkflow(
   // Contract P.5 (e): true once this run created the client or linked the Case to its own
   // earlier create. The catch block then saves labelsPending with the CR id.
   let ownCreate = false;
+  // 12/29: true while the integration's own create still owes HubSpot the update tick
+  // (src/lib/updateGrant.mjs). It goes out with the CR ID, in every write that sends the ID.
+  let gates = gateProperties(null);
+  let grantDue = false;
+  const newLinkProperties = (contactId) => ({
+    ...linkProperties(crContactIdProperty, contactId),
+    ...updateGrantProperties(grantDue)
+  });
   try {
     config = getRuntimeConfig();
     // Any portal that is not in the table is invalid configuration: nothing is read or written.
@@ -358,7 +375,7 @@ export async function runClientSyncWorkflow(
     }
 
     // Item 24: both path gates are read on every run, whichever path the record is on.
-    const gates = gateProperties(config.sync);
+    gates = gateProperties(config.sync);
     const gateNames = gatePropertyNames(gates);
     // 12/02 Zeke: the backup create clock. Requested, never required: a property HubSpot does
     // not have is left out of its answer and read as blank (then hs_lastmodifieddate counts).
@@ -389,6 +406,8 @@ export async function runClientSyncWorkflow(
     const existingContactId = hubspotContactId || String(prior.crContactId || "").trim() || null;
     knownContactId = existingContactId;
     hubspotHasContactId = Boolean(hubspotContactId);
+    const createUnfinished = updateGrantIsDue(gates, prior, existingContactId);
+    grantDue = !hubspotContactId && createUnfinished;
 
     // Rule 5.8, row 4.18: a key the gate reads that is not in the HubSpot answer was not read. A
     // missing `dealstage` or `test_record` would let an excluded-stage or test Case through, and a
@@ -408,7 +427,8 @@ export async function runClientSyncWorkflow(
       hubspotHasCrId: hubspotHasContactId,
       portalId: portal.portalId,
       includeTestRecords: Boolean(config.sync?.includeTestRecords),
-      gates
+      gates,
+      createUnfinished
     });
     if (!eligibility.eligible) {
       // No Central Reach call and no HubSpot writeback for a skipped Case.
@@ -475,7 +495,7 @@ export async function runClientSyncWorkflow(
       const patch = {
         ...(statusIsShown(shown, "error", reason) ? {} : statusProperties("error", reason)),
         ...(knownContactId && !hubspotContactId
-          ? linkProperties(crContactIdProperty, knownContactId)
+          ? newLinkProperties(knownContactId)
           : {})
       };
       if (Object.keys(patch).length > 0) {
@@ -506,6 +526,33 @@ export async function runClientSyncWorkflow(
     if (hubspotContactId && !isDigitsOnly(hubspotContactId)) {
       knownContactId = null;
       return await decidedError(crIdNotDigits(crContactIdProperty), DECIDED_CODES.CR_ID_NOT_DIGITS);
+    }
+
+    // 12/29: a client that is in CentralReach but was not created by the integration. HubSpot gets
+    // the ID and the link; CentralReach gets nothing until the record is eligible for updates.
+    const linkFoundClient = async (contactId) => {
+      knownContactId = String(contactId);
+      await saveLinkFields({
+        ...inProgressAsBefore(prior),
+        ...NO_PENDING_CREATE,
+        workflow: "clientSync",
+        portalId: portal.portalId,
+        crContactId: knownContactId
+      });
+      await writeback({
+        ...statusProperties("waiting", FOUND_IN_CENTRALREACH_NOT_UPDATED),
+        ...linkProperties(crContactIdProperty, knownContactId)
+      });
+      summary.setOutcome("waiting", DECIDED_CODES.FOUND_IN_CENTRALREACH);
+      return {
+        ok: true,
+        dealId: normalizedDealId,
+        status: "waiting",
+        crContactId: knownContactId
+      };
+    };
+    if (gates.exist && existingContactId && !hubspotContactId && !grantDue) {
+      return await linkFoundClient(existingContactId);
     }
 
     // Row 4.18 (rule 5.8): a mapped property that is not a key of the HubSpot answer was not
@@ -717,7 +764,7 @@ export async function runClientSyncWorkflow(
         ...(statusIsShown(shown, "success", skippedReason)
           ? {}
           : statusProperties("success", skippedReason)),
-        ...(hubspotContactId ? {} : linkProperties(crContactIdProperty, existingContactId))
+        ...(hubspotContactId ? {} : newLinkProperties(existingContactId))
       };
       if (Object.keys(patch).length > 0) {
         await writeback(patch);
@@ -819,6 +866,7 @@ export async function runClientSyncWorkflow(
       syncResult = await upsertClient({
         payload,
         existingContactId: targetContactId,
+        ...(gates.exist ? { linkOnlyIfFound: true } : {}),
         ...(externalSystemIdHeld ? { externalSystemIdHeld: true } : {}),
         onCall
       });
@@ -850,7 +898,21 @@ export async function runClientSyncWorkflow(
       throw error;
     }
 
+    if (syncResult?.operation === "found") {
+      return await linkFoundClient(syncResult.crContactId);
+    }
     summary.setOperation(syncResult?.operation === "create" ? "create" : "update");
+    // 12/29: as for employees (INA-B4). IDs only, never an address.
+    if (syncResult?.primaryEmailDiffers) {
+      logger("warn", PRIMARY_EMAIL_DIFFERS_WARNING.message, {
+        workflow: "clientSync",
+        kind: "client",
+        recordId: normalizedDealId,
+        crContactId: String(syncResult.crContactId),
+        code: PRIMARY_EMAIL_DIFFERS_WARNING.code,
+        invocationId: context?.invocationId || null
+      });
+    }
 
     // Row L.3: a label POST that failed with a timeout or a 5xx may still have been applied. The
     // sender attaches it to the error; it is saved, and the caller rethrows the same error. If
@@ -887,16 +949,18 @@ export async function runClientSyncWorkflow(
         labelsPending = true;
         // Set first: if the save below fails, the catch block still saves labelsPending.
         ownCreate = true;
+        grantDue = Boolean(gates.exist);
       }
       await saveLinkFields({
         crContactId: knownContactId,
+        ...(ownCreate ? updateGrantFields(gates, knownContactId) : {}),
         inProgressContactId: knownContactId,
         ...NO_PENDING_CREATE,
         ...(existingContactId ? {} : labelsPendingFields(knownContactId))
       });
       if (!hubspotContactId) {
         try {
-          await writeback(linkProperties(crContactIdProperty, knownContactId));
+          await writeback(newLinkProperties(knownContactId));
         } catch (linkError) {
           // Not fatal: Cosmos holds the id and the final writeback sends it again.
           logger(
@@ -1007,7 +1071,7 @@ export async function runClientSyncWorkflow(
     await writeback({
       ...statusProperties(status, skippedReason),
       last_sync_hash: payloadHash,
-      ...linkProperties(crContactIdProperty, syncResult.crContactId)
+      ...newLinkProperties(syncResult.crContactId)
     });
 
     // Every CentralReach write of this run succeeded, so the run is clean and its hashes are
@@ -1023,6 +1087,7 @@ export async function runClientSyncWorkflow(
       mappingVersion: MAPPING_VERSION,
       ...NO_PENDING_CREATE,
       ...NO_IN_PROGRESS,
+      ...(gates.exist ? NO_UPDATE_GRANT : {}),
       clean: true
     });
     await saveAttempt(STATE_TYPES.SUCCESS, {
@@ -1085,7 +1150,7 @@ export async function runClientSyncWorkflow(
         ? statusProperties("error", errorReason)
         : {}),
       ...(knownContactId && !hubspotHasContactId
-        ? linkProperties(crContactIdProperty, knownContactId)
+        ? newLinkProperties(knownContactId)
         : {})
     };
     let writebackError = null;
@@ -1123,6 +1188,7 @@ export async function runClientSyncWorkflow(
             ...(ownCreate
               ? {
                   ...labelsPendingFields(knownContactId),
+                  ...updateGrantFields(gates, knownContactId),
                   inProgressContactId: knownContactId,
                   ...NO_PENDING_CREATE
                 }

@@ -44,7 +44,7 @@
 //     they'll never be set inactive."
 //   BCBA: unchanged by default. "For the bcba's include an option to also never deactivate bcba's
 //     once Sara confirms": the app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE (src/lib/config.mjs;
-//     default true). True: the signal sets the BCBA Inactive once, blocks its activation by the
+//     default false from 12/29). True: the signal sets the BCBA Inactive once, blocks its activation by the
 //     United Care email, and it is never re-activated (re-hire: "For bcba's leave until Sara
 //     confirms"; no re-activation code). False: the BCBA is treated as a BT/RBT is above.
 //   The placeholder rule is unchanged ("Keep as is").
@@ -104,7 +104,7 @@ export function hasInactiveSignal(properties) {
 
 // Zeke 12/18: the employee types the Inactive signal sets Inactive. BT/RBT never. BCBA unless
 // bcbaInactiveSignalDeactivate is false (app setting BCBA_INACTIVE_SIGNAL_DEACTIVATE, config.mjs
-// features; not given = true, the 12/11 behaviour).
+// features, which always gives a value; a direct call that gives none is on, the 12/11 behaviour).
 export function inactiveSignalCovers(employeeType, { bcbaInactiveSignalDeactivate } = {}) {
   return employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA && bcbaInactiveSignalDeactivate !== false;
 }

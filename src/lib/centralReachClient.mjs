@@ -27,12 +27,21 @@ let tokenCache = {
   accessToken: null,
   expiresAtMs: 0
 };
-const EMPLOYEE_CONTACT_FORMS = {
-  [HUBSPOT_EMPLOYEE_TYPES.BT_RBT]: "Behavior Technician NY",
-  [HUBSPOT_EMPLOYEE_TYPES.BCBA]: "Admin"
-};
-// Rule 5.9: a BT/RBT whose work states hold Colorado and not New York. New Jersey has no form.
-const BT_RBT_COLORADO_CONTACT_FORM = "RBT CO";
+// 12/29 (Zeke): the forms made for the integration, exact names. The login email is on for all five.
+// The one work state decides. There is no New Jersey BCBA form; a New Jersey BCBA gets the New York
+// one for now (to be clarified for production).
+const EMPLOYEE_CONTACT_FORMS = Object.freeze({
+  [HUBSPOT_EMPLOYEE_TYPES.BT_RBT]: Object.freeze({
+    NY: "CentralReach Integration Behavior Technician NY",
+    CO: "CentralReach Integration RBT CO",
+    NJ: "CentralReach Integration RBT NJ"
+  }),
+  [HUBSPOT_EMPLOYEE_TYPES.BCBA]: Object.freeze({
+    NY: "CentralReach Integration BCBA NY",
+    CO: "CentralReach Integration BCBA CO",
+    NJ: "CentralReach Integration BCBA NY"
+  })
+});
 
 // CONTRACT P.5 (d): the contact form of an employee create (rule 5.9, row 5.13).
 //   getEmployeeContactForm(employeeType, workStates)
@@ -40,22 +49,18 @@ const BT_RBT_COLORADO_CONTACT_FORM = "RBT CO";
 //   workStates    the mapper's workStates (src/mappings/employees/buildEmployeePayload.mjs):
 //                 upper-case two-letter state codes, for example ["CO", "NY"]; empty when
 //                 HubSpot `location` is blank
-// Returns the ContactForm name, or null for an unknown employee type.
+// Returns the ContactForm name, or null for an unknown employee type or when there is not exactly one
+// work state (blank `location`, or several: Zeke 12/29, "require a selection rather than choosing the
+// first listed state"). Home state and the Contact's state are never read. The worker then holds the
+// create.
 // The worker passes workStates to createOrUpdateEmployee, which passes it here on a create. It is
-// never part of the request body. Row 5.13: a BCBA gets "Admin" for every state. A BT/RBT gets
-// "RBT CO" when workStates holds CO and not NY, and "Behavior Technician NY" otherwise (New York,
-// New Jersey, several states with New York, or no work state).
+// never part of the request body.
 export function getEmployeeContactForm(employeeType, workStates = []) {
-  const normalizedType = String(employeeType || "").trim();
-  if (normalizedType === HUBSPOT_EMPLOYEE_TYPES.BT_RBT) {
-    const states = new Set(
-      (Array.isArray(workStates) ? workStates : []).map((state) => String(state).trim().toUpperCase())
-    );
-    if (states.has("CO") && !states.has("NY")) {
-      return BT_RBT_COLORADO_CONTACT_FORM;
-    }
-  }
-  return EMPLOYEE_CONTACT_FORMS[normalizedType] || null;
+  const states = [
+    ...new Set((Array.isArray(workStates) ? workStates : []).map((state) => String(state).trim().toUpperCase()))
+  ];
+  const forms = EMPLOYEE_CONTACT_FORMS[String(employeeType || "").trim()] || {};
+  return states.length === 1 ? (forms[states[0]] ?? null) : null;
 }
 
 export function createCentralReachClient(config) {
@@ -292,7 +297,7 @@ async function crRequest(path, options) {
 //              GET /contacts/client/{id} (the client read before an update, item B21)
 //   create     POST /contacts/client and POST /contacts/employee
 //   update     PUT /contacts/client/{id} and PUT /contacts/employee/{id}
-//   metadata   PUT and DELETE of a metadata field, including the second route after a 404
+//   metadata   PUT of a metadata field (a null value clears it), including the second route after a 404
 //   labelRead  GET /contacts/{id}/labels (the read, the read-backs) and GET /contacts/labels
 //   labelPost  POST /contacts/{id}/labels
 // The token request is not listed. With no `onCall` nothing changes. An observer that throws is
@@ -464,12 +469,17 @@ export async function createOrUpdateClient(payloadOrOptions) {
   // Everything before the first write: the lookup, the client read and the SSN guard.
   let plan;
   let putBody = null;
+  let updated = null;
   try {
     let lookedUpContactId = null;
     if (!existingContactId) {
       const lookedUp = await findClientByExternalSystemId(payload.ExternalSystemId, { onCall });
       if (lookedUp.found) {
         lookedUpContactId = lookedUp.crContactId;
+        // 12/29: a client found here was not created by this run, so it is only named.
+        if (isOptionsObject && payloadOrOptions.linkOnlyIfFound === true && lookedUpContactId) {
+          return { operation: "found", crContactId: lookedUpContactId };
+        }
       }
     }
 
@@ -488,11 +498,27 @@ export async function createOrUpdateClient(payloadOrOptions) {
         onCall,
         payload: updatePayload
       });
+      // 12/29: the client PUT takes PrimaryEmail but never changes it (OpenAPI spec: "PrimaryEmail
+      // is not updated by this endpoint"; seen on three test Cases 12/19), and no other call does.
+      // The same rule as the employee PUT (INA-B4): CentralReach's own email goes back, and the
+      // worker warns when HubSpot's differs, so staff change it by hand.
+      const heldEmail = String(heldClient?.primaryEmail ?? "");
+      const primaryEmailDiffers =
+        String(updatePayload.PrimaryEmail ?? "").trim() !== "" &&
+        !sameEmail(updatePayload.PrimaryEmail, heldEmail);
+      if (primaryEmailDiffers) {
+        updatePayload.PrimaryEmail = heldClient.primaryEmail;
+      }
+      updated = {
+        operation: "update",
+        crContactId: plan.crContactId,
+        ...(primaryEmailDiffers ? { primaryEmailDiffers } : {})
+      };
       const mappedBody = keepHeldClientCoreFields(updatePayload, heldClient);
       // BR16 (2026-11-24): no PUT when CentralReach already holds every mapped value; otherwise
       // the whole read goes back with the mapped keys laid over it (updateBodyFromRead).
       if (mappedKeysMatchRead(mappedBody, heldClient, clientCoreReadKey)) {
-        return { operation: "update", crContactId: plan.crContactId };
+        return updated;
       }
       checkHeldSsnSendable("client", heldClient);
       putBody = updateBodyFromRead(mappedBody, heldClient, clientPutKey);
@@ -508,10 +534,7 @@ export async function createOrUpdateClient(payloadOrOptions) {
       kind: "update",
       onCall
     });
-    return {
-      operation: "update",
-      crContactId: plan.crContactId
-    };
+    return updated;
   }
 
   let created;
@@ -890,13 +913,14 @@ function mergeUniqueNumericIds(values) {
   );
 }
 
+function metadataValueKey(fieldId) {
+  return CENTRAL_REACH_METADATA_FIELD_TYPES[Number(fieldId)] === "TextArea"
+    ? "textAreaValue"
+    : "inputValue";
+}
+
 function metadataPutBody(fieldId, value) {
-  const fieldType = CENTRAL_REACH_METADATA_FIELD_TYPES[Number(fieldId)] || "Input";
-  const normalizedValue = String(value).trim();
-  if (fieldType === "TextArea") {
-    return { textAreaValue: normalizedValue };
-  }
-  return { inputValue: normalizedValue };
+  return { [metadataValueKey(fieldId)]: String(value).trim() };
 }
 
 function readLabelIds(data) {
@@ -1169,20 +1193,26 @@ async function updateContactLabels(
   return buildLabelResult("updated", { postedLabelIds: toPost, postedAt, confirmed });
 }
 
+// 12/29: a field is cleared by a PUT with a null value ("If the matching property is omitted or
+// null, the field's value is cleared", OpenAPI spec). The spec has no DELETE for a metadata value:
+// the one sent before 12/29 got 404, was counted as cleared, and the value stayed in CentralReach
+// (test Case, 12/19). A 404 is now a failure, and so is an answer that still shows a value.
 async function clearMetadataField(contactId, fieldId, onCall) {
   const normalizedFieldId = Number(fieldId);
+  const valueKey = metadataValueKey(normalizedFieldId);
   try {
-    await crRequest(`/contacts/${contactId}/metadata/${normalizedFieldId}`, {
-      method: "DELETE",
+    const answer = await crRequest(`/contacts/${contactId}/metadata/${normalizedFieldId}`, {
+      method: "PUT",
+      body: { [valueKey]: null },
       kind: "metadata",
       onCall
     });
+    if (String(answer?.[valueKey] ?? "").trim() !== "") {
+      return failedMetadataField(normalizedFieldId, null, "Metadata clear was not applied");
+    }
     return { fieldId: normalizedFieldId, operation: "cleared" };
   } catch (error) {
     const status = error?.response?.status;
-    if (status === 404) {
-      return { fieldId: normalizedFieldId, operation: "cleared", alreadyAbsent: true };
-    }
     if (status === 400 || status === 405 || status === 501) {
       return { fieldId: normalizedFieldId, operation: "clear_unsupported" };
     }

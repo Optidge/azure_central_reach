@@ -228,6 +228,7 @@ test("[BR5][P.1] the employee worker asks HubSpot for the listed properties plus
         ucaba_email_address: "sam@unitedcareaba.com",
         date_of_birth: "2/3/1988",
         workday_id: "1000002",
+        location: "New York",
         sandbox_test_field: "true"
       }),
       reader: "getBcbaRecordById"

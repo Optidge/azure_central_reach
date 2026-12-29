@@ -161,7 +161,8 @@ test("[Q8][C8][T4][B7] the mappers name the core keys of unreadable values (date
         most_recent_asd_diagnosis_date_1: BAD.pickerDate,
         most_recent_asd_diagnosis_date_medicaid: BAD.pickerDate,
         phi__policy_holder_dob: BAD.pickerDate,
-        bt_rbt_2_work_schedule: BAD.hours
+        bt_rbt_2_work_schedule: BAD.hours,
+        primary_bt_2__record_id__for_automation: "7002"
       }
     },
     portalId: "1"
@@ -400,7 +401,7 @@ test("[Q8][B9][6.4] BCBA personal_email written before, now unreadable, with a p
   record.properties.first_name = "Renamed";
   await assertSkip({ cr, record, run: side.run, properties: ["personal_email"], values: [BAD.email] });
   assert.equal(metadataWriteCount(cr, PERSONAL_EMAIL, "PUT"), 1, "not sent again");
-  assert.equal(metadataWriteCount(cr, PERSONAL_EMAIL, "DELETE"), 0, "not cleared");
+  assert.equal(metadataWriteCount(cr, PERSONAL_EMAIL, "CLEAR"), 0, "not cleared");
   assert.equal(lastCall(cr, EMPLOYEE_PUT).body.firstName, "Renamed");
 });
 
@@ -512,7 +513,8 @@ test("[Q8][C23][C34][C20][4.6][4.8][4.12] Case update: each unreadable metadata 
       most_recent_asd_diagnosis_date_medicaid: "2020-02-06",
       phi__policy_holder_dob: "1980-03-07",
       hours_bt_work_schedule_1: "10",
-      bt_rbt_2_work_schedule: "5"
+      bt_rbt_2_work_schedule: "5",
+      primary_bt_2__record_id__for_automation: "7002"
     };
     const { cr, record } = linkedClient(good);
     assert.equal((await runCase(record)).status, "success", `${property}: first run`);
@@ -522,21 +524,21 @@ test("[Q8][C23][C34][C20][4.6][4.8][4.12] Case update: each unreadable metadata 
     record.properties.location_city = "Schenectady";
     await assertSkip({ cr, record, run: runCase, properties: [property], values: [value] });
     assert.equal(metadataWriteCount(cr, fieldId, "PUT"), 1, `${property}: not sent`);
-    assert.equal(metadataWriteCount(cr, fieldId, "DELETE"), 0, `${property}: not cleared`);
+    assert.equal(metadataWriteCount(cr, fieldId, "CLEAR"), 0, `${property}: not cleared`);
     assert.equal(lastCall(cr, CLIENT_PUT).body.City, "Schenectady", `${property}: the rest syncs`);
   }
 });
 
-test("[Q8][C34][3.13][3.18] Case: an unreadable metadata date, then blank in HubSpot: the saved hash was kept, so the clear (DELETE) is sent", async () => {
+test("[Q8][C34][3.13][3.18] Case: an unreadable metadata date, then blank in HubSpot: the saved hash was kept, so the clear is sent", async () => {
   const { cr, record } = linkedClient();
   await runCase(record);
   record.properties.most_recent_asd_diagnosis_date_1 = BAD.pickerDate;
   await runCase(record);
-  assert.equal(metadataWriteCount(cr, 131195, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, 131195, "CLEAR"), 0);
 
   record.properties.most_recent_asd_diagnosis_date_1 = "";
   assert.equal((await runCase(record)).status, "success");
-  assert.equal(metadataWriteCount(cr, 131195, "DELETE"), 1);
+  assert.equal(metadataWriteCount(cr, 131195, "CLEAR"), 1);
   assert.equal(record.properties.last_sync_error, "");
 });
 

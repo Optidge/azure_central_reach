@@ -44,7 +44,7 @@ import {
 } from "./stage2Fakes.mjs";
 import {
   CASE_LINK,
-  METADATA_DELETE,
+  METADATA_CLEAR,
   METADATA_PUT,
   linkedCase,
   setup,
@@ -173,7 +173,7 @@ test("[C11][4.14] no staff in a role sends a blank field, and a name the integra
 
   // The association is removed: nobody holds the role. The read worked, so this is a real blank.
   await run(record, caseDeps({ record, staff: caseStaff() }));
-  assert.equal(metadataWriteCount(cr, FIELD.ia, "DELETE"), 1);
+  assert.equal(metadataWriteCount(cr, FIELD.ia, "CLEAR"), 1);
 });
 
 test("[BR16][4.14] a refused association read (403) stops the run: no CentralReach write, no clear, nothing saved as synced", async () => {
@@ -639,7 +639,7 @@ test("[C10][3.18] 12/04: after a name was written, a blank owner and a removed o
     const label = String(ownerId);
 
     assert.equal(result.status, "success", label);
-    assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1, label);
+    assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 1, label);
     assert.deepEqual(logged(logs, "Client metadata mapper warning."), [], label);
 
     // Cleared once: the next run with no owner sends nothing more.
@@ -664,7 +664,7 @@ test("[C10][3.18][12/04] an owner ID HubSpot returns no owner for (404 on both r
 
   assert.equal(result.operation, "noop");
   assert.equal(cr.writes().length, writesBefore);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
   assert.equal(savedCoordinatorHash(container), savedHash);
   const warnings = logged(logs, "Client metadata mapper warning.");
   assert.deepEqual(
@@ -688,7 +688,7 @@ test("[C10][3.18] an owner with all parts blank is still left out: no write, no 
 
   assert.equal(result.operation, "noop");
   assert.equal(cr.writes().length, writesBefore);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
   assert.equal(savedCoordinatorHash(container), savedHash);
   const warnings = logged(logs, "Client metadata mapper warning.");
   assert.deepEqual(
@@ -712,7 +712,7 @@ test("[C10][3.18] a Case whose Care Coordinator was never written and has no own
 
   assert.equal(result.status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), 0);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
 });
 
 const isStale = (error) => error.code === "SYNC_STALE";
@@ -914,7 +914,7 @@ test("[BR16][4.18] a blank property (a null key, or an empty text) is a real bla
   assert.deepEqual(missingMappedProperties(hubspotAnswer(record.read(), caseRequestProperties()).properties), []);
 });
 
-test("[BR16][4.18] a missing key never clears a value written before: no DELETE is sent", async () => {
+test("[BR16][4.18] a missing key never clears a value written before: no clear is sent", async () => {
   const { container, cr } = setup();
   const record = linkedCase(cr, { severity_level_clinical: "Level 2" });
   await run(record, caseDeps({ record }));
@@ -935,7 +935,7 @@ test("[BR16][4.18] a missing key never clears a value written before: no DELETE 
   );
   assert.equal(result.status, "error");
   assert.equal(cr.writes().length, writesBefore);
-  assert.equal(cr.calls.some((call) => call.name === METADATA_DELETE), false);
+  assert.equal(cr.calls.some((call) => call.name === METADATA_CLEAR), false);
   assert.equal(container.get(CASE_LINK.pk, CASE_LINK.id).data.fieldHashes[`metadata.${SEVERITY}`] ?? null, savedHash);
 });
 
@@ -1081,7 +1081,7 @@ test("[BR16][4.18] Q8: a filled date that is not a real date is skipped: that fi
     assert.equal(result.status, "success", property);
     assert.equal(cr.count("PUT /contacts/client/{id}"), 1, `${property}: the rest syncs`);
     assert.equal(metadataWriteCount(cr, fieldId, "PUT"), 0, property);
-    assert.equal(metadataWriteCount(cr, fieldId, "DELETE"), 0, property);
+    assert.equal(metadataWriteCount(cr, fieldId, "CLEAR"), 0, property);
     assert.equal(record.properties.last_sync_status, "success", property);
     assert.equal(
       record.properties.last_sync_error,
@@ -1142,7 +1142,7 @@ test("[C10][12/04] a Case create with no owner sends nothing to field 138851: no
   const result = await run(record, ownerDeps({ record }));
   assert.equal(result.operation, "create");
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), 0);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
 });
 
 test("[C10][12/04] a 404 on both reads is cached as not found for OWNER_CACHE_TTL_MS, then the owner is read again; while not found the field is left as it is (no clear), and the name is still there once the owner resolves", async () => {
@@ -1189,12 +1189,12 @@ test("[C10][12/04] a 404 on both reads is cached as not found for OWNER_CACHE_TT
   const putsBefore = metadataWriteCount(cr, FIELD.careCoordinator, "PUT");
   delete directory[11];
   await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
   directory[11] = owner("Casey", "Jordan");
   const back = await run(record, ownerDeps({ record, owners: fakeOwners(directory) }));
   assert.equal(["success", "noop"].includes(back.status), true, back.status);
   assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "PUT"), putsBefore);
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
   assert.equal(sentValue(cr, FIELD.careCoordinator), lines("Casey", "Jordan"));
 });
 
@@ -1227,7 +1227,7 @@ test("[C10][3.18][12/04] a name first sent by a run that then went stale is clea
 
   Object.assign(record.properties, ownedBy(""));
   assert.equal((await run(record, ownerDeps({ record }))).status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 1);
 });
 
 // HEAD scenario "a no_owner run failed before its clear, then not ready: a later no_owner still
@@ -1243,13 +1243,13 @@ test("[C10][3.18][12/04] a clear that failed before it was sent, then an owner w
   cr.fail("GET /contacts/{id}/labels", httpError(400), { times: 1 });
   const failed = await run(record, ownerDeps({ record })).catch((error) => ({ status: "thrown", error }));
   assert.notEqual(failed.status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
 
   Object.assign(record.properties, ownedBy("16"));
   await run(record, ownerDeps({ record }));
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 0);
 
   Object.assign(record.properties, ownedBy(""));
   assert.equal((await run(record, ownerDeps({ record }))).status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "DELETE"), 1);
+  assert.equal(metadataWriteCount(cr, FIELD.careCoordinator, "CLEAR"), 1);
 });

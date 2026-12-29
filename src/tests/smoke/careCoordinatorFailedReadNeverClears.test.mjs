@@ -94,7 +94,7 @@ for (const side of SIDES) {
         outcome = "thrown";
       }
       assert.notEqual(outcome?.status, "success", label);
-      assert.deepEqual(fieldWrites(cr, side.fieldId), [], `${label}: no PUT and no DELETE`);
+      assert.deepEqual(fieldWrites(cr, side.fieldId), [], `${label}: no PUT and no clear`);
       assert.deepEqual(
         cr.calls.filter((call) => call.method !== "GET"),
         [],
@@ -126,7 +126,7 @@ for (const side of SIDES) {
     assert.equal(JSON.stringify(writes[0].body).includes("Dana"), true);
   });
 
-  test(`[${side.id}][12/04] ${side.name}: an owner ID HubSpot returns no owner for (404 on both reads) leaves the field untouched: no PUT, no DELETE, the saved hash stays, the warning names owner_not_found`, async () => {
+  test(`[${side.id}][12/04] ${side.name}: an owner ID HubSpot returns no owner for (404 on both reads) leaves the field untouched: no PUT, no clear, the saved hash stays, the warning names owner_not_found`, async () => {
     const { container, cr } = setup();
     const record = side.record(cr);
     await side.run(record);

@@ -11,6 +11,7 @@ import {
 import {
   createCentralReachClient,
   createOrUpdateEmployee,
+  getEmployeeContactForm,
   findEmployeeByExternalSystemId,
   getEmployeeByContactId,
   buildEmployeePayloadForContactId,
@@ -111,6 +112,12 @@ import {
   metadataWriteFailedError,
   permanentFailureReason
 } from "../lib/retry.mjs";
+import {
+  NO_UPDATE_GRANT,
+  updateGrantFields,
+  updateGrantIsDue,
+  updateGrantProperties
+} from "../lib/updateGrant.mjs";
 import { filterWritebackProperties } from "../lib/writebackAllowlist.mjs";
 import { buildEmployeePayload } from "../mappings/employees/buildEmployeePayload.mjs";
 import {
@@ -141,6 +148,8 @@ import {
   unreadableValue,
   unreadableValuesSkipped,
   WORKDAY_ALREADY_IN_CENTRALREACH,
+  FOUND_IN_CENTRALREACH_NOT_UPDATED,
+  WORK_LOCATION_NEEDED,
   WORKDAY_ID_MISMATCH
 } from "../constants/syncReasons.mjs";
 import { UNREADABLE_SKIP_WARNINGS, UNREADABLE_SKIPPED_REASON_CODE } from "../lib/fieldFormats.mjs";
@@ -150,7 +159,8 @@ import {
   checklistTicked,
   employeeCreateLookupDecision,
   linkedEmployeeIdentity,
-  statusIdentityConfirmed
+  statusIdentityConfirmed,
+  workdayIdIsValid
 } from "../lib/syncDecisions.mjs";
 import {
   SKIP_REASONS,
@@ -176,6 +186,8 @@ const DECIDED_CODES = Object.freeze({
   ANOTHER_HUBSPOT_RECORD_LINKED: "ANOTHER_HUBSPOT_RECORD_LINKED",
   CONFLICTING_EXTERNAL_IDS: "CONFLICTING_EXTERNAL_IDS",
   WORKDAY_ALREADY_IN_CENTRALREACH: "WORKDAY_ALREADY_IN_CENTRALREACH",
+  FOUND_IN_CENTRALREACH: "FOUND_IN_CENTRALREACH",
+  WORK_LOCATION_NEEDED: "WORK_LOCATION_NEEDED",
   EMPLOYEE_CREATE_TURNED_OFF: "EMPLOYEE_CREATE_TURNED_OFF",
   CR_CREATE_REJECTED: "CR_CREATE_REJECTED"
 });
@@ -563,6 +575,13 @@ export async function runEmployeeSyncWorkflow(
   // Contract P.5 (e): true once this run created the employee or linked the record to its own
   // earlier create. The catch block then saves labelsPending with the CR id.
   let ownCreateThisRun = false;
+  // 12/29: true while the integration's own create still owes HubSpot the update tick
+  // (src/lib/updateGrant.mjs). It goes out with the CR ID, in every write that sends the ID.
+  let grantDue = false;
+  const newLinkProperties = (contactId) => ({
+    ...linkProperties({ employeeType: normalizedEmployeeType, employeeIdProperty, contactId }),
+    ...updateGrantProperties(grantDue)
+  });
   // Zeke 12/18: the entered_in_centralreach value this run's CentralReach step decided ("Yes - Generic"
   // or "Yes"; null: none), and whether the final writeback has written it. A run that fails before
   // that keeps it in the link record (enteredInCentralReachPending) for the next run.
@@ -624,6 +643,13 @@ export async function runEmployeeSyncWorkflow(
     linkedContactId = existingContactId;
     hubspotHasContactId = Boolean(hubspotContactId);
     let linkSaved = false;
+    const createUnfinished = updateGrantIsDue(gates, prior, existingContactId);
+    grantDue = !hubspotContactId && createUnfinished;
+    // 12/29: a value outside the Workday ID format may be a Social Security number. From here on it
+    // counts as blank: not compared, looked up, saved (also not as a hash) or sent.
+    const workdayId = workdayIdIsValid(hubspotProps.workday_id)
+      ? String(hubspotProps.workday_id).trim()
+      : "";
     // Zeke 12/18: what decides whether the Inactive signal applies to this record (its type, its
     // `inactive` value and the BCBA_INACTIVE_SIGNAL_DEACTIVATE setting; src/lib/config.mjs).
     const signalRule = {
@@ -640,6 +666,7 @@ export async function runEmployeeSyncWorkflow(
       portalId,
       includeTestRecords: Boolean(config.sync?.includeTestRecords),
       gates,
+      createUnfinished,
       createPending: String(prior.pendingCreateExternalId ?? "").trim() !== "",
       bcbaInactiveSignalDeactivate: signalRule.bcbaInactiveSignalDeactivate
     });
@@ -737,7 +764,7 @@ export async function runEmployeeSyncWorkflow(
               errorMessage: reason || ""
             })),
         ...(contactId && !hubspotHasContactId
-          ? linkProperties({ employeeType: normalizedEmployeeType, employeeIdProperty, contactId })
+          ? newLinkProperties(contactId)
           : {})
       };
       if (Object.keys(patch).length > 0) {
@@ -786,6 +813,29 @@ export async function runEmployeeSyncWorkflow(
       });
     }
 
+    // 12/29: an employee that is in CentralReach but was not created by the integration. HubSpot
+    // gets the ID and the link; CentralReach gets nothing until the record is eligible for updates.
+    const linkFoundEmployee = async (contactId) => {
+      linkedContactId = String(contactId);
+      await saveLinkFields({
+        ...NO_PENDING_CREATE,
+        workflow: "employeeSync",
+        employeeType: normalizedEmployeeType,
+        portalId,
+        crContactId: linkedContactId
+      });
+      linkSaved = true;
+      return await decided({
+        status: "waiting",
+        reason: FOUND_IN_CENTRALREACH_NOT_UPDATED,
+        code: DECIDED_CODES.FOUND_IN_CENTRALREACH,
+        contactId: linkedContactId
+      });
+    };
+    if (gates.exist && existingContactId && !hubspotContactId && !grantDue) {
+      return await linkFoundEmployee(existingContactId);
+    }
+
     // 12/22: Active to Inactive. One PUT: this run's read of the employee with isActive false. No
     // mapped field, metadata or label is sent, so a field problem never holds up the change.
     if (setInactiveOnly) {
@@ -808,13 +858,13 @@ export async function runEmployeeSyncWorkflow(
       // is another person's record. The status is not saved, so a later run sends it again.
       const held = linkedEmployeeIdentity({
         crExternalSystemId: preserved.crExternalSystemId,
-        workdayId: hubspotProps.workday_id,
+        workdayId,
         recordId: normalizedRecordId,
         checklistIsTicked: checklistTicked(hubspotProps[checklistProperty])
       });
       const confirmed = statusIdentityConfirmed({
         crExternalSystemId: preserved.crExternalSystemId,
-        workdayId: hubspotProps.workday_id,
+        workdayId,
         recordId: normalizedRecordId
       });
       if (!held.sendUpdate || !confirmed) {
@@ -1035,7 +1085,7 @@ export async function runEmployeeSyncWorkflow(
       (status === "success" && skippedReason ? UNREADABLE_SKIPPED_REASON_CODE : null);
 
     // 12/04: a workday_id outside the client's format no longer stops the run (item 15 of
-    // 2026-11 did, when workday_id was the External System ID). The mapper sends it to 148668 and
+    // 2026-11 did, when workday_id was the External System ID). The mapper leaves it out and
     // warns workday_id_unexpected_format (src/mappings/employees/buildEmployeePayload.mjs).
 
     const validation = validatePayload(mapped.employeePayload, {
@@ -1109,6 +1159,7 @@ export async function runEmployeeSyncWorkflow(
         labelsPending = true;
         ownCreateThisRun = true;
         placeholderOwnedThisRun = createdThisRun || crHoldsPendingCreate;
+        grantDue = Boolean(gates.exist) && placeholderOwnedThisRun;
       }
       await saveLinkFields({
         workflow: "employeeSync",
@@ -1117,6 +1168,7 @@ export async function runEmployeeSyncWorkflow(
         crContactId: String(contactId),
         ...(externalSystemId ? { externalSystemId: String(externalSystemId) } : {}),
         ...NO_PENDING_CREATE,
+        ...(grantDue ? updateGrantFields(gates, contactId) : {}),
         // The in-progress hashes a create saved before it had a CR id belong to this contact.
         ...(ownCreate
           ? {
@@ -1140,10 +1192,10 @@ export async function runEmployeeSyncWorkflow(
           objectTypeId,
           recordId: normalizedRecordId,
           employeeIdProperty,
-          properties: filterWritebackProperties(
-            linkProperties({ employeeType: normalizedEmployeeType, employeeIdProperty, contactId }),
-            { kind: "employee", idProperty: employeeIdProperty }
-          )
+          properties: filterWritebackProperties(newLinkProperties(contactId), {
+            kind: "employee",
+            idProperty: employeeIdProperty
+          })
         });
         summary.noteWriteback();
       } catch (linkError) {
@@ -1197,7 +1249,9 @@ export async function runEmployeeSyncWorkflow(
       ),
       labels: canonicalizeLabels(mappedRecord.requiredLabelIds),
       identity: {
-        workdayId: String(recordProperties?.workday_id ?? "").trim() || null,
+        workdayId: workdayIdIsValid(recordProperties?.workday_id)
+          ? String(recordProperties.workday_id).trim()
+          : null,
         checklistTicked: checklistTicked(recordProperties?.[checklistProperty])
       }
     });
@@ -1213,7 +1267,7 @@ export async function runEmployeeSyncWorkflow(
       // HubSpot records with one Workday ID never create at the same time. Note: from 12/04 the
       // second record's lookups no longer find the first record's create once it is done (its
       // External System ID is the first record's ID, the Workday ID is only in 148668).
-      const lockWorkdayId = String(hubspotProps.workday_id ?? "").trim();
+      const lockWorkdayId = workdayId;
       const createLockId = `${portalId}:${lockWorkdayId || externalId}`;
       let createLease = null;
       try {
@@ -1248,7 +1302,7 @@ export async function runEmployeeSyncWorkflow(
         // 12/04 review fix: true when another BCBA or BT/RBT record holding this workday_id is
         // linked (a CR ID in HubSpot or in its Cosmos link record) or has a pending create.
         const otherHolderOfWorkday = async () => {
-          const workday = String(hubspotProps.workday_id ?? "").trim();
+          const workday = workdayId;
           if (!workday) {
             return false;
           }
@@ -1327,7 +1381,7 @@ export async function runEmployeeSyncWorkflow(
         }
         if (!decision) {
           const byRecord = await lookup(normalizedRecordId);
-          const workday = String(hubspotProps.workday_id || "").trim();
+          const workday = workdayId;
           const byWorkday = workday ? await lookup(workday) : { found: false, crContactId: null };
           decision = employeeCreateLookupDecision({
             byRecordId: byRecord,
@@ -1360,6 +1414,9 @@ export async function runEmployeeSyncWorkflow(
             fail: false
           });
         }
+        if (decision.outcome === "link_own" && gates.exist && !crHoldsPendingCreate) {
+          return await linkFoundEmployee(decision.crContactId);
+        }
         if (decision.outcome === "link_own") {
           // This record's own earlier create: save the link and go on as linked (rule 5.4).
           existingContactId = decision.crContactId;
@@ -1378,6 +1435,19 @@ export async function runEmployeeSyncWorkflow(
               reason: ANOTHER_HUBSPOT_RECORD_LINKED,
               code: DECIDED_CODES.ANOTHER_HUBSPOT_RECORD_LINKED,
               fail: true
+            });
+          }
+          // 12/29: the one work location picks the contact form. With none or several nothing is
+          // created; choosing one is an edit, and that run creates.
+          if (
+            mapped.workLocationCount > 1 ||
+            !getEmployeeContactForm(normalizedEmployeeType, mapped.workStates)
+          ) {
+            return await decided({
+              status: "waiting",
+              reason: WORK_LOCATION_NEEDED,
+              code: DECIDED_CODES.WORK_LOCATION_NEEDED,
+              fail: false
             });
           }
           const createAllowed =
@@ -1602,11 +1672,7 @@ export async function runEmployeeSyncWorkflow(
             })),
         ...(hubspotHasContactId
           ? {}
-          : linkProperties({
-              employeeType: normalizedEmployeeType,
-              employeeIdProperty,
-              contactId: existingContactId
-            }))
+          : newLinkProperties(existingContactId))
       };
       let writebackResult = null;
       if (Object.keys(patch).length > 0) {
@@ -1736,7 +1802,7 @@ export async function runEmployeeSyncWorkflow(
       }
       identity = linkedEmployeeIdentity({
         crExternalSystemId: preserved.crExternalSystemId,
-        workdayId: hubspotProps.workday_id,
+        workdayId,
         recordId: normalizedRecordId,
         checklistIsTicked: checklistTicked(hubspotProps?.[checklistProperty])
       });
@@ -1767,7 +1833,7 @@ export async function runEmployeeSyncWorkflow(
         (statusActivate || signalDeactivate) &&
         !statusIdentityConfirmed({
           crExternalSystemId: preserved.crExternalSystemId,
-          workdayId: hubspotProps.workday_id,
+          workdayId,
           recordId: normalizedRecordId
         })
       ) {
@@ -2062,6 +2128,7 @@ export async function runEmployeeSyncWorkflow(
         includeCrId: !hubspotHasContactId,
         errorMessage: successReasonOf(status, syncResult.reason)
       }),
+      ...updateGrantProperties(grantDue),
       // Zeke 12/18: this run's value, else one an earlier run could not write; only when HubSpot
       // does not show it and does not show "No- Made Inactive".
       ...enteredWritebackPatch({
@@ -2087,6 +2154,7 @@ export async function runEmployeeSyncWorkflow(
       ...NO_PENDING_CREATE,
       ...NO_IN_PROGRESS,
       ...enteredPendingFields(null),
+      ...(gates.exist ? NO_UPDATE_GRANT : {}),
       clean: true
     });
     summary.setOutcome(
@@ -2169,11 +2237,7 @@ export async function runEmployeeSyncWorkflow(
           })
         : {}),
       ...(linkedContactId && !hubspotHasContactId
-        ? linkProperties({
-            employeeType: normalizedEmployeeType,
-            employeeIdProperty,
-            contactId: linkedContactId
-          })
+        ? newLinkProperties(linkedContactId)
         : {})
     };
     let writebackError = null;
@@ -2217,6 +2281,7 @@ export async function runEmployeeSyncWorkflow(
             ...(ownCreateThisRun
               ? {
                   ...labelsPendingFields(linkedContactId),
+                  ...(grantDue ? updateGrantFields(gates, linkedContactId) : {}),
                   inProgressContactId: linkedContactId,
                   // Danny item 4: a placeholder status saved before the create is this ID's,
                   // only when this run owns it (review N1).

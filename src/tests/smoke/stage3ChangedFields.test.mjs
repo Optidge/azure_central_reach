@@ -17,7 +17,7 @@ import { runClientSyncWorkflow } from "../../workflows/clientSyncWorkflow.mjs";
 import { runEmployeeSyncWorkflow } from "../../workflows/employeeSyncWorkflow.mjs";
 import { clientWorkflowDeps, employeeWorkflowDeps, httpError } from "./stage2Fakes.mjs";
 import {
-  METADATA_DELETE,
+  METADATA_CLEAR,
   METADATA_PUT,
   counters,
   linkedCase,
@@ -69,7 +69,7 @@ test("[BR14][3.8] a Case with no saved copy gets every filled metadata field; th
 
   assert.equal(result.status, "success");
   assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_PUT), [SEVERITY]);
-  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_DELETE), []);
+  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_CLEAR), []);
   const put = done.crCalls.find((call) => call.name === METADATA_PUT);
   // Package item 8: Severity is sent as the digit alone.
   assert.deepEqual(put.body, { inputValue: "2" });
@@ -86,7 +86,7 @@ test("[BR16][3.8] a Case metadata field that is blanked in HubSpot sends one cle
   await runCase(record);
   const done = count.since(start);
 
-  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_DELETE), [SEVERITY]);
+  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_CLEAR), [SEVERITY]);
   assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_PUT), []);
 });
 
@@ -105,7 +105,7 @@ test("[C25][4.22] a junk Service Location Address 2 clears the value the integra
   record.properties.service_address__other = junk;
   const start = count.mark();
   await runCase(record);
-  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_DELETE), [ADDRESS_2]);
+  assert.deepEqual(fieldIdsOf(count.since(start).crCalls, METADATA_CLEAR), [ADDRESS_2]);
 
   const fresh = setup();
   const junkRecord = linkedCase(fresh.cr, {
@@ -116,7 +116,7 @@ test("[C25][4.22] a junk Service Location Address 2 clears the value the integra
   const freshStart = freshCount.mark();
   await runCase(junkRecord);
   const done = freshCount.since(freshStart).crCalls;
-  assert.equal(fieldIdsOf(done, METADATA_DELETE).includes(ADDRESS_2), false);
+  assert.equal(fieldIdsOf(done, METADATA_CLEAR).includes(ADDRESS_2), false);
   assert.equal(fieldIdsOf(done, METADATA_PUT).includes(ADDRESS_2), false);
 });
 
@@ -166,7 +166,7 @@ test("[BR14][3.8] one changed BT/RBT metadata field makes one metadata call", as
 
   assert.equal(result.status, "success");
   assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_PUT), [ACTIVE_CASES]);
-  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_DELETE), []);
+  assert.deepEqual(fieldIdsOf(done.crCalls, METADATA_CLEAR), []);
 });
 
 test("[BR17][3.8] after a BT/RBT run that failed halfway, every metadata field is sent again", async () => {

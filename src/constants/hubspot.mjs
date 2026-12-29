@@ -115,6 +115,13 @@ export const BT_RBT_CREATE_CHECKPOINT_VALUES = Object.freeze(["1. Cleared to be 
 // sandbox_test_field = true. test_record stays blank. npm test does not create those records.
 export const TEST_RECORD_PROPERTY = "test_record";
 
+// The two checkboxes of 12/29 (Case, BCBA, BT/RBT).
+// EXIST_PROPERTY: the record is, or may be, in CentralReach. HubSpot's "Exist in CentralReach Check"
+// workflows tick it once the CR ID and the link are filled; the integration only reads it.
+// UPDATE_ELIGIBLE_PROPERTY: the record may get updates. The integration ticks it after its own create.
+export const EXIST_PROPERTY = "exist_in_central_reach";
+export const UPDATE_ELIGIBLE_PROPERTY = "eligible_for_cr_integration_update";
+
 // The option shown as "External System ID (Workday)" is stored as "External System ID".
 export const BT_RBT_CHECKLIST_PROPERTY = "btrbt_in_cr_checklist";
 export const BCBA_CHECKLIST_PROPERTY = "bcba_in_cr_checklist";

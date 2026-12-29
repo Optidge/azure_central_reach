@@ -281,7 +281,10 @@ test("[BR14][3.11] the example settings file holds no retired setting and every 
 const PRODUCTION_PORTAL = "50317927";
 // The create gate box of 12/11: only ever a value of the setting that is no longer read.
 const CREATES = "centralreach_creates_only";
-const UPDATES = "centralreach_updates_only";
+const UPDATES = "eligible_for_cr_integration_update";
+// 12/29: with that update gate, exist_in_central_reach decides as well.
+const withExist = (gates) =>
+  gates.update.includes(UPDATES) ? { ...gates, exist: "exist_in_central_reach" } : gates;
 const C = "SYNC_CREATE_GATE_PROPERTY";
 const U = "SYNC_UPDATE_GATE_PROPERTY";
 const R = "SYNC_RECORD_GATE_PROPERTY";
@@ -329,7 +332,7 @@ function assertLoads(env, gates, label = JSON.stringify(env)) {
       assert.deepEqual(validation.invalid, [], label);
     }
     for (const config of [getConfig(), getIntakePollerConfig()]) {
-      assert.deepEqual(gateProperties(config.sync), gates, label);
+      assert.deepEqual(gateProperties(config.sync), withExist(gates), label);
       // The retired setting leaves no trace in the configuration.
       assert.equal("createGateProperty" in config.sync, false, label);
     }
@@ -400,7 +403,7 @@ test("[BR4][3.12] production refuses a missing, misspelt or other update gate pr
     undefined,
     "",
     // Case-sensitive: the name is sent to HubSpot as written.
-    "CentralReach_Updates_Only",
+    "Eligible_For_CR_Integration_Update",
     "centralreach_update_only",
     "sync_to_centralreach",
     "sandbox_test_field",
@@ -446,11 +449,14 @@ test("[BR4][3.12][12/15] production with the exact update gate name and no SYNC_
 
 // Decision 77: the update gate next to the record gate (the sandbox needs the record gate with
 // the update gate setting); "none" only with no update gate setting.
-test("[BR4][3.12] the sandbox accepts any update gate name with the record gate, SYNC_RECORD_GATE_PROPERTY = none without the update gate setting, and INCLUDE_TEST_RECORDS = true", () => {
+test("[BR4][3.12] the sandbox accepts only the production update gate name (12/29: another one would leave out the exist check), SYNC_RECORD_GATE_PROPERTY = none without the update gate setting, and INCLUDE_TEST_RECORDS = true", () => {
   assertLoads(
-    { ...GATE_ENV, [C]: "box_a", [U]: "box_b" },
-    { create: ["sandbox_test_field"], update: ["sandbox_test_field", "box_b"] }
+    { ...GATE_ENV, [C]: "box_a", [U]: UPDATES },
+    { create: ["sandbox_test_field"], update: ["sandbox_test_field", UPDATES] }
   );
+  for (const other of ["box_b", "centralreach_updates_only", "Eligible_For_CR_Integration_Update"]) {
+    assertRefused({ ...GATE_ENV, [U]: other }, U);
+  }
   withEnv({ ...GATE_ENV, SYNC_RECORD_GATE_PROPERTY: "none", INCLUDE_TEST_RECORDS: "true" }, () => {
     assert.equal(validateConfig().isValid, true);
     const config = getConfig();
@@ -511,7 +517,7 @@ test("[BR4][3.12][12/15] every combination of the record gate, the retired creat
             update: [record, updates].filter(Boolean)
           };
           for (const config of [getConfig(), getIntakePollerConfig()]) {
-            assert.deepEqual(gateProperties(config.sync), expected, label);
+            assert.deepEqual(gateProperties(config.sync), withExist(expected), label);
           }
         }
       );
@@ -657,22 +663,22 @@ test("[BR4][3.12][12/15] production gate settings match the 12/15 rule: every co
           return;
         }
         for (const config of [getConfig(), getIntakePollerConfig()]) {
-          assert.deepEqual(gateProperties(config.sync), gates, label);
+          assert.deepEqual(gateProperties(config.sync), withExist(gates), label);
         }
       });
     }
   }
 });
 
-test("[BR4][3.12] the production update gate name is centralreach_updates_only and it is the only production path gate", () => {
-  assert.deepEqual({ ...PRODUCTION_GATE_PROPERTIES }, { SYNC_UPDATE_GATE_PROPERTY: "centralreach_updates_only" });
+test("[BR4][3.12] the production update gate name is eligible_for_cr_integration_update (12/29) and it is the only production path gate", () => {
+  assert.deepEqual({ ...PRODUCTION_GATE_PROPERTIES }, { SYNC_UPDATE_GATE_PROPERTY: "eligible_for_cr_integration_update" });
 });
 
 // A record gate named the same as the update gate property would be merged into the update path's
 // property by gateProperties, gating that path on that checkbox alone.
 test("[BR4][3.12] decision 77: on the sandbox, a record gate that names the update gate property (any case) is refused without its value; a different name is accepted", () => {
-  for (const pathEnv of [{ [C]: "box_a", [U]: "box_b" }, { [U]: "box_b" }]) {
-    for (const record of ["box_b", " BOX_B ", UPDATES, "CentralReach_Updates_Only"]) {
+  for (const pathEnv of [{ [C]: "box_a", [U]: UPDATES }, { [U]: UPDATES }]) {
+    for (const record of [UPDATES, ` ${UPDATES} `, "Eligible_For_CR_Integration_Update"]) {
       assertRecordGateRefused(
         { ...GATE_ENV, ...pathEnv, SYNC_RECORD_GATE_PROPERTY: record },
         "invalid",
@@ -682,7 +688,7 @@ test("[BR4][3.12] decision 77: on the sandbox, a record gate that names the upda
   }
   assertRecordGateRefused({ ...LIVE_SANDBOX_ENV, [R]: UPDATES }, "invalid", "production update name as the record gate");
   // 12/15: the retired create setting's value is not a path property, so it is not compared.
-  assertLoads({ ...GATE_ENV, [C]: "box_a", [U]: "box_b", [R]: "box_a" }, { create: ["box_a"], update: ["box_a", "box_b"] });
+  assertLoads({ ...GATE_ENV, [C]: "box_a", [U]: UPDATES, [R]: "box_a" }, { create: ["box_a"], update: ["box_a", UPDATES] });
   assertLoads({ ...LIVE_SANDBOX_ENV, [R]: "box_c" }, { create: ["box_c"], update: ["box_c", UPDATES] });
 });
 
@@ -980,10 +986,10 @@ test("[BR4][3.12][12/15] a left-over SYNC_CREATE_GATE_PROPERTY logs one warning 
 // refused by the workers (they read it), never guessed; the poller does not read it.
 const BCBA_SIGNAL = "BCBA_INACTIVE_SIGNAL_DEACTIVATE";
 
-test("[BR12][Danny-4] Zeke 12/18 BCBA_INACTIVE_SIGNAL_DEACTIVATE: not set, blank or true is on; false is off (any case, trimmed); the employee create flags are unchanged", () => {
+test("[BR12][Danny-4] Zeke 12/18 BCBA_INACTIVE_SIGNAL_DEACTIVATE: true is on; not set, blank (12/29) or false is off (any case, trimmed); the employee create flags are unchanged", () => {
   const cases = [
-    [undefined, true],
-    ["", true],
+    [undefined, false],
+    ["", false],
     ["true", true],
     [" TRUE ", true],
     ["false", false],
@@ -995,7 +1001,7 @@ test("[BR12][Danny-4] Zeke 12/18 BCBA_INACTIVE_SIGNAL_DEACTIVATE: not set, blank
       const { features } = getConfig();
       assert.deepEqual(
         features,
-        { allowEmployeeCreate: false, putOnlyMode: true, bcbaInactiveSignalDeactivate: expected },
+        { allowEmployeeCreate: false, putOnlyMode: true, bcbaInactiveSignalDeactivate: expected, workdayIdIsExternalSystemId: false },
         String(value)
       );
       assert.equal(bcbaInactiveSignalDeactivate({ [BCBA_SIGNAL]: value }), expected, String(value));
@@ -1019,4 +1025,16 @@ test("[BR12][Danny-4] Zeke 12/18 BCBA_INACTIVE_SIGNAL_DEACTIVATE with any other 
       assert.doesNotThrow(() => getIntakePollerConfig(), value);
     });
   }
+});
+
+test("[12/29] EMPLOYEE_EXTERNAL_SYSTEM_ID: the record ID unless workday_id is set; any other value is refused", () => {
+  const name = "EMPLOYEE_EXTERNAL_SYSTEM_ID";
+  for (const [value, expected] of [[undefined, false], ["", false], ["record_id", false], [" Workday_ID ", true]]) {
+    withEnv({ ...ENV, ...withoutRetired(), [name]: value }, () => {
+      assert.equal(getConfig().features.workdayIdIsExternalSystemId, expected, String(value));
+    });
+  }
+  withEnv({ ...ENV, ...withoutRetired(), [name]: "workday" }, () => {
+    assert.throws(() => getConfig(), new RegExp(name));
+  });
 });

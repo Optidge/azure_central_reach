@@ -476,7 +476,7 @@ const BCBA_RECORD_VALUES = Object.freeze({
   ...BCBA_VALUES,
   gender_new: "Female",
   state_home: "NJ",
-  location: "New York;New Jersey",
+  location: "New York",
   hubspot_owner_id: BCBA_OWNER_ID
 });
 

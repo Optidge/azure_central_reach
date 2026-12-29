@@ -90,7 +90,7 @@ test("[C32][12/04] filling the state later is a change: 141233 is sent once as \
   assert.equal((await run()).operation, "noop");
 });
 
-test("[C32][12/04] a Medicaid ID cleared in HubSpot while the state stays filled, after 141233 was written: one DELETE, never a PUT of the bare state", async () => {
+test("[C32][12/04] a Medicaid ID cleared in HubSpot while the state stays filled, after 141233 was written: one clear, never a PUT of the bare state", async () => {
   const { cr } = setup();
   const record = linkedCase(cr, { referring_provider_medicaid_id: "AB12345C", [STATE]: "NY" });
   const run = () => runClientSyncWorkflow({ dealId: "deal-1" }, clientWorkflowDeps({ record }));
@@ -101,6 +101,6 @@ test("[C32][12/04] a Medicaid ID cleared in HubSpot while the state stays filled
 
   record.properties.referring_provider_medicaid_id = "";
   assert.equal((await run()).status, "success");
-  assert.equal(fieldCalls("DELETE").length, 1);
+  assert.equal(fieldCalls("CLEAR").length, 1);
   assert.deepEqual(fieldCalls("PUT").map((call) => call.body.inputValue), ["AB12345C NY"]);
 });

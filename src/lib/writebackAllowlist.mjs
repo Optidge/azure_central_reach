@@ -1,10 +1,14 @@
+import { UPDATE_ELIGIBLE_PROPERTY } from "../constants/hubspot.mjs";
+
 const SHARED_WRITEBACK_PROPERTIES = [
   "last_sync_status",
   "last_sync_at",
   "last_sync_error",
   "last_sync_hash",
   "integration_last_write",
-  "updated_by_integration"
+  "updated_by_integration",
+  // 12/29: ticked after the integration's own create (src/lib/updateGrant.mjs).
+  UPDATE_ELIGIBLE_PROPERTY
 ];
 
 const CLIENT_WRITEBACK_PROPERTIES = [

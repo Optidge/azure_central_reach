@@ -443,7 +443,7 @@ test("[C12][C13] rule 7, mixed Case through the worker: no Grad Permit Superviso
   // Only the staff read: no second BCBA batch read for supervisors.
   assert.equal(staff.calls.batch.filter((call) => call.objectTypeId === SANDBOX_BCBA_TYPE).length, 1);
   for (const fieldId of [FIELD.supervising, FIELD.gradPermit]) {
-    assert.equal(metadataWriteCount(cr, fieldId, "DELETE"), 0, String(fieldId));
+    assert.equal(metadataWriteCount(cr, fieldId, "CLEAR"), 0, String(fieldId));
   }
   const newWrites = JSON.stringify(cr.writes().slice(writesBefore));
   for (const name of ["Jane", "Dana", "Lee", "Amy"]) {
@@ -501,7 +501,7 @@ test("[C12][C13] a holder with no Grad Permit Supervisor link leaves 131308 unto
   const result = await run(caseDeps({ record, logs, staff: gradPermitCase({ links: [] }) }));
   assert.equal(result.status, "success");
   assert.equal(metadataWriteCount(cr, FIELD.supervising, "PUT"), writesBefore);
-  assert.equal(metadataWriteCount(cr, FIELD.supervising, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.supervising, "CLEAR"), 0);
   assert.equal(hashOf(), savedHash);
   assert.equal(sentValue(cr, FIELD.gradPermit), "Dana Holder Grad Permit Holder");
   const warnings = logged(logs, "Client metadata mapper warning.");
@@ -512,7 +512,7 @@ test("[C12][C13] a holder with no Grad Permit Supervisor link leaves 131308 unto
   // so CentralReach keeps the value the integration wrote and the saved hash stays.
   const removed = await run(caseDeps({ record, staff: caseStaff() }));
   assert.equal(removed.status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.supervising, "DELETE"), 0);
+  assert.equal(metadataWriteCount(cr, FIELD.supervising, "CLEAR"), 0);
   assert.equal(metadataWriteCount(cr, FIELD.supervising, "PUT"), writesBefore);
   assert.equal(hashOf(), savedHash);
 });
@@ -526,7 +526,7 @@ test("[C13] when the Supervising BCBA's licence leaves Grad Permit, the next Cas
 
   const result = await run(caseDeps({ record, staff: gradPermitCase({ licence: "Yes" }) }));
   assert.equal(result.status, "success");
-  assert.equal(metadataWriteCount(cr, FIELD.gradPermit, "DELETE"), 1);
+  assert.equal(metadataWriteCount(cr, FIELD.gradPermit, "CLEAR"), 1);
   assert.equal(sentValue(cr, FIELD.supervising), "Dana Holder BCBA LBA");
 });
 

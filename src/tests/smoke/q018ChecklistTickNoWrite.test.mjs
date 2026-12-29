@@ -75,7 +75,7 @@ test("[Q-018][3.7] 12/02 Zeke (Q-018): a tick of External System ID (Workday) on
   assert.equal(result.status, "success");
   assert.notEqual(result.operation, "noop");
   assert.equal(record.properties.last_sync_status, "success");
-  // Zero CentralReach writes: no core PUT, no metadata PUT or DELETE, no label POST.
+  // Zero CentralReach writes: no core PUT, no metadata PUT or clear, no label POST.
   assert.deepEqual(
     done.crWrites.map((call) => call.name),
     []

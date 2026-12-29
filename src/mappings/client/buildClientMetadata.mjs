@@ -45,8 +45,25 @@ function toMetadataDate(value) {
 // counts as 0; both blank sends a blank. The sum is rounded to 4 decimals (no 7.5 + 8.1 noise)
 // and sent as text like the other Meta values. A filled input that is not a finite number is
 // named in unreadableValueProperties (F-1); Q8: the whole field is skipped with a warning.
+// 12/29 (Danny, approved by Zeke): the BT 2 hours count only while a BT 2 is on the case, exactly as
+// HubSpot's corrected total_hours_bt1bt2_work_schedule: the BT 2 record ID is filled and the Case is
+// not at "Ongoing-2nd BT Needed" or "Paused" (stage IDs, the same in both portals).
+const BT_2_RECORD_ID_PROPERTY = "primary_bt_2__record_id__for_automation";
+const STAGES_WITHOUT_BT_2_HOURS = new Set(["1341412767", "1344955718"]);
+
+function hasBt2(dealProps) {
+  return (
+    toTrimmedOrNull(dealProps[BT_2_RECORD_ID_PROPERTY]) !== null &&
+    !STAGES_WITHOUT_BT_2_HOURS.has(String(dealProps.dealstage ?? "").trim())
+  );
+}
+
 function sumAssignedHours(dealProps, noteUnreadable) {
-  const parts = ["hours_bt_work_schedule_1", "bt_rbt_2_work_schedule"].map((property) => {
+  const properties = [
+    "hours_bt_work_schedule_1",
+    ...(hasBt2(dealProps) ? ["bt_rbt_2_work_schedule"] : [])
+  ];
+  const parts = properties.map((property) => {
     const text = toTrimmedOrNull(dealProps[property]);
     if (text === null) {
       return null;

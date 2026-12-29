@@ -19,16 +19,17 @@
  * to the update gate setting (decision 77).
  * No longer read (Zeke 2026-12-15): SYNC_CREATE_GATE_PROPERTY. The app runs the same with it set
  * to any value or left out; when it is set, one warning per process says it is ignored. A create
- * needs the record gate and the object's create signal (12/22;
- * src/lib/syncEligibility.mjs). In production with no record gate the create path is
- * refused (syncEligibility.createPathRefused) until the production gate re-review.
+ * needs the record gate (when set) and the object's create signal (12/22;
+ * src/lib/syncEligibility.mjs). 12/29: the production update gate is
+ * eligible_for_cr_integration_update; with it, a create needs exist_in_central_reach False
+ * and an update needs it True.
  * Optional, read here: BCBA_INACTIVE_SIGNAL_DEACTIVATE (Zeke 12/18), whether the Inactive signal
- * sets a BCBA Inactive in CentralReach. true or not set: yes (the 12/11 rule); false: never. Any
+ * sets a BCBA Inactive in CentralReach. true: yes (the 12/11 rule); false or not set: never. Any
  * other value is invalid configuration for the queue workers (validateConfig, getConfig); the
  * poller does not read it. BT/RBT are never set Inactive for the signal.
  * See README.md → Configuration Notes for optional keys that are read elsewhere in src/.
  */
-import { CASE_CREATE_REACHED_PROPERTY } from "../constants/hubspot.mjs";
+import { CASE_CREATE_REACHED_PROPERTY, UPDATE_ELIGIBLE_PROPERTY } from "../constants/hubspot.mjs";
 import { safeLog } from "./safeLog.mjs";
 
 const REQUIRED_ENV_NAMES = [
@@ -166,7 +167,7 @@ const PORTAL_OBJECT_TYPE_ENV_NAMES = Object.freeze({
 // read and not required on any portal.
 export const PRODUCTION_PORTAL_ID = "50317927";
 export const PRODUCTION_GATE_PROPERTIES = Object.freeze({
-  SYNC_UPDATE_GATE_PROPERTY: "centralreach_updates_only"
+  SYNC_UPDATE_GATE_PROPERTY: UPDATE_ELIGIBLE_PROPERTY
 });
 const PATH_GATE_ENV_NAMES = Object.freeze(Object.keys(PRODUCTION_GATE_PROPERTIES));
 
@@ -356,6 +357,13 @@ function recordGateIsPathProperty(env) {
 function invalidGateEnvNames(env) {
   const invalid = PATH_GATE_ENV_NAMES.filter((name) => isNoneSetting(env[name]));
   if (settingValue(env.HUBSPOT_PORTAL_ID) !== PRODUCTION_PORTAL_ID) {
+    // 12/29: any other update gate (centralreach_updates_only, another letter case) would leave out
+    // the exist_in_central_reach check without a word, and CentralReach has no sandbox.
+    for (const [name, exactName] of Object.entries(PRODUCTION_GATE_PROPERTIES)) {
+      if (![exactName, ""].includes(settingValue(env[name])) && !invalid.includes(name)) {
+        invalid.push(name);
+      }
+    }
     const recordGateRefused =
       isNoneSetting(env.SYNC_RECORD_GATE_PROPERTY) || recordGateIsPathProperty(env);
     if (anyPathGateSet(env) && recordGateRefused) {
@@ -468,8 +476,9 @@ export function employeeCreateFeatures({ allowEmployeeCreate = "", putOnlyMode =
 }
 
 // Zeke 12/18: "For the bcba's include an option to also never deactivate bcba's once Sara
-// confirms." BCBA_INACTIVE_SIGNAL_DEACTIVATE: `true` or not set (blank) = the Inactive signal sets
-// a BCBA Inactive once (default, the 12/11 rule); `false` = never. Matched in any case, trimmed.
+// confirms." BCBA_INACTIVE_SIGNAL_DEACTIVATE: `true` = the Inactive signal sets a
+// BCBA Inactive once (the 12/11 rule); `false` or not set (blank) = never. 12/29: never is the
+// default, because entered_in_centralreach is the only BCBA status field (Zeke 12/28). Matched in any case, trimmed.
 // Any other value is invalid configuration: every queue worker run fails before any HubSpot or
 // CentralReach call, naming the setting, so a typo never picks a side. The poller does not read
 // it. BT/RBT are never set Inactive for the signal, whatever this holds
@@ -478,10 +487,10 @@ export const BCBA_INACTIVE_SIGNAL_DEACTIVATE_ENV_NAME = "BCBA_INACTIVE_SIGNAL_DE
 
 function bcbaInactiveSignalDeactivateValue(env) {
   const raw = settingValue(env[BCBA_INACTIVE_SIGNAL_DEACTIVATE_ENV_NAME]).toLowerCase();
-  if (raw === "" || raw === "true") {
-    return true;
+  if (raw === "" || raw === "false") {
+    return false;
   }
-  return raw === "false" ? false : null;
+  return raw === "true" ? true : null;
 }
 
 function invalidBcbaSignalEnvNames(env) {
@@ -496,6 +505,28 @@ export function bcbaInactiveSignalDeactivate(env = process.env) {
     throw invalidConfiguration(BCBA_INACTIVE_SIGNAL_DEACTIVATE_ENV_NAME);
   }
   return value;
+}
+
+// Zeke 12/29: the HubSpot record ID is the External System ID of a new employee; the Workday ID can
+// take its place if Sara confirms. EMPLOYEE_EXTERNAL_SYSTEM_ID: `record_id` or not set (blank) = the
+// record ID; `workday_id` = a valid Workday ID at the create, else the record ID. Creates only: an
+// update never changes an External System ID. Any other value is invalid configuration for the queue
+// workers.
+export const EMPLOYEE_EXTERNAL_SYSTEM_ID_ENV_NAME = "EMPLOYEE_EXTERNAL_SYSTEM_ID";
+
+function workdayIdIsExternalSystemIdValue(env) {
+  const raw = settingValue(env[EMPLOYEE_EXTERNAL_SYSTEM_ID_ENV_NAME]).toLowerCase();
+  if (raw === "" || raw === "record_id") {
+    return false;
+  }
+  return raw === "workday_id" ? true : null;
+}
+
+function invalidWorkerEnvNames(env) {
+  return [
+    ...invalidBcbaSignalEnvNames(env),
+    ...(workdayIdIsExternalSystemIdValue(env) === null ? [EMPLOYEE_EXTERNAL_SYSTEM_ID_ENV_NAME] : [])
+  ];
 }
 
 function isPlaceholderValue(value) {
@@ -584,7 +615,7 @@ function assertValidConfiguration(validation) {
 // The workers also check the settings only they read (BCBA_INACTIVE_SIGNAL_DEACTIVATE); the
 // poller does not read it, so it does not refuse to run over it.
 export function validateConfig() {
-  return validateEnvNames(REQUIRED_ENV_NAMES, invalidBcbaSignalEnvNames(process.env));
+  return validateEnvNames(REQUIRED_ENV_NAMES, invalidWorkerEnvNames(process.env));
 }
 
 export function validateIntakePollerConfig() {
@@ -678,7 +709,8 @@ export function getConfig() {
         allowEmployeeCreate: process.env.ALLOW_EMPLOYEE_CREATE,
         putOnlyMode: process.env.PUT_ONLY_MODE
       }),
-      bcbaInactiveSignalDeactivate: bcbaInactiveSignalDeactivate()
+      bcbaInactiveSignalDeactivate: bcbaInactiveSignalDeactivate(),
+      workdayIdIsExternalSystemId: workdayIdIsExternalSystemIdValue(process.env) === true
     }
   };
 }

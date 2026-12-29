@@ -118,7 +118,7 @@ const REQUIRED_ENV = {
 // Items 14 and 24: production runs only with the exact two path gate settings.
 const PRODUCTION_GATES = {
   SYNC_CREATE_GATE_PROPERTY: "centralreach_creates_only",
-  SYNC_UPDATE_GATE_PROPERTY: "centralreach_updates_only"
+  SYNC_UPDATE_GATE_PROPERTY: "eligible_for_cr_integration_update"
 };
 const gatesFor = (portalId) => (portalId === PRODUCTION_PORTAL ? PRODUCTION_GATES : {});
 

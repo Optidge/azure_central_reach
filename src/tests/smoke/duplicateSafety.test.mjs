@@ -244,6 +244,7 @@ function employeeDeps(overrides = {}) {
       }
     }),
     buildEmployeePayload: () => ({
+      workStates: ["NY"],
       employeePayload: { externalSystemId: "2", firstName: "Pat", lastName: "Morgan" },
       metadataValues: { 138069: "pat@example.com" },
       requiredLabelIds: [1130668],
@@ -339,6 +340,7 @@ test("Hybrid minimum changes: a stale source after an employee create still leav
         mappings += 1;
         // The second mapping is the post-write confirmation read; it sees a changed record.
         return {
+          workStates: ["NY"],
           employeePayload: { externalSystemId: "2", firstName: mappings >= 2 ? "Changed" : "Pat" },
           metadataValues: {},
           requiredLabelIds: [],

@@ -804,7 +804,7 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
         id: "4242",
         properties: {
           hs_object_id: "4242",
-          workday_id: " 7654321 ",
+          workday_id: " 1654321 ",
           first_name: "Alex",
           last_name: "Rivera",
           email: "alex@example.com",
@@ -814,7 +814,7 @@ for (const employeeType of ["bt_rbt", "bcba"]) {
       }
     });
     assert.equal(mapped.employeePayload.externalSystemId, "4242");
-    assert.equal(mapped.metadataValues["148668"], "7654321");
+    assert.equal(mapped.metadataValues["148668"], "1654321");
   });
 }
 
