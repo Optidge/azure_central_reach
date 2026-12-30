@@ -15,7 +15,8 @@ const ID_KEYS = new Set([
   "contactId",
   "crContactId",
   "existingContactId",
-  "employeeId"
+  "employeeId",
+  "externalSystemId"
 ]);
 
 function isIdValue(key, value) {

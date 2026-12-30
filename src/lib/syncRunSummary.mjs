@@ -58,6 +58,7 @@ export const CR_CALL_KINDS = Object.freeze([
   "lookup",
   "create",
   "update",
+  "convert",
   "metadata",
   "labelRead",
   "labelPost"

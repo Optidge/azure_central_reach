@@ -109,6 +109,26 @@ export function pendingCreateIsRecent(linkData, nowMs) {
   return nowMs - Date.parse(linkData.pendingCreateSentAt) < CREATE_PENDING_WINDOW_MS;
 }
 
+// The conversion of a returning employee from generic to employee, saved before the call is sent: the CR
+// ID and the time. While it is recent and CentralReach still shows a generic contact, no second
+// conversion is sent, so no second setup email goes out. Cleared once the employee is Active.
+export const NO_PENDING_CONVERT = Object.freeze({ convertContactId: null, convertSentAt: null });
+
+export function pendingConvertFields(contactId, nowMs) {
+  return { convertContactId: String(contactId), convertSentAt: new Date(nowMs).toISOString() };
+}
+
+export function pendingConvertFor(linkData, contactId) {
+  const id = String(contactId ?? "").trim();
+  return id !== "" && String(linkData?.convertContactId ?? "").trim() === id;
+}
+
+// The same 15 minutes as a pending create. null: the saved time cannot be read.
+export function pendingConvertIsRecent(linkData, nowMs) {
+  const sentMs = Date.parse(linkData?.convertSentAt ?? "");
+  return Number.isFinite(sentMs) ? nowMs - sentMs < CREATE_PENDING_WINDOW_MS : null;
+}
+
 // Rule 5.5, row 3.16: a CR ID that HubSpot holds must be digits only.
 export function isDigitsOnly(value) {
   return /^\d+$/.test(String(value ?? ""));
@@ -158,7 +178,8 @@ export function labelPostFromError(error) {
     lastLabelPost: {
       contactId: String(post.contactId),
       labelIds: post.labelIds,
-      postedAt: post.postedAt ?? null
+      postedAt: post.postedAt ?? null,
+      ...(post.leftOutLabelIds && { leftOutLabelIds: post.leftOutLabelIds })
     }
   };
 }
@@ -167,11 +188,18 @@ export function labelPostFromError(error) {
 // the end of labelsPending once a read confirmed the labels. An empty object: nothing to save.
 export function labelFieldsAfterSend({ labelResult, contactId, labelsPending }) {
   const changes = {};
+  // 12/29: the labels that are not in CentralReach's list, so a run inside the window does not wait
+  // for them.
+  const leftOutLabelIds = [
+    ...(labelResult?.missingLabelIds ?? []),
+    ...(labelResult?.droppedHeldLabelIds ?? [])
+  ];
   if (Array.isArray(labelResult?.postedLabelIds)) {
     changes.lastLabelPost = {
       contactId: String(contactId),
       labelIds: labelResult.postedLabelIds,
-      postedAt: labelResult.postedAt ?? null
+      postedAt: labelResult.postedAt ?? null,
+      ...(leftOutLabelIds.length && { leftOutLabelIds })
     };
   }
   if (labelsPending && labelResult?.confirmed === true) {

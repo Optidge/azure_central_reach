@@ -21,8 +21,8 @@ export const HUBSPOT_EMPLOYEE_TYPES = {
 
 export const HUBSPOT_EMPLOYEE_TYPE_SET = new Set(Object.values(HUBSPOT_EMPLOYEE_TYPES));
 
-// OUT OF DATE (marked 2026-12-27): the next comment describes placeholders made before 12/22. Now nobody is
-// created without one of these values and everyone enters Active (src/lib/syncEligibility.mjs). Since 12/19
+// The next comment describes placeholders. From 12/22 to 12/29 none was made. From 12/29 a HubSpot webhook
+// create whose value below is blank makes one again (src/lib/syncEligibility.mjs). Since 12/19
 // an update keeps CentralReach's primary email, so filling the United Care email no longer switches it.
 // The 12/22 rules use the BT/RBT start date names below; whether Sara has confirmed them is not recorded here.
 // Danny item 4 (12/11; Zeke QU a, QV a): the property that makes a created employee Active. An

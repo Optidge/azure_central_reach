@@ -20,6 +20,16 @@ export function isBackupPathSource(source) {
   return BACKUP_PATH_SOURCES.has(String(source || ""));
 }
 
+// The source the webhook function (src/functions/hubspotWebhook.mjs) puts on its messages. A retry
+// copies the message body, so it keeps the source.
+export const HUBSPOT_WEBHOOK_SOURCE = "hubspotWorkflow";
+
+// True only for a message a HubSpot workflow's webhook sent for this record. The poller, the sweep, the
+// Contact fan-out, a test run and a missing or unknown source are not: no create workflow chose them.
+export function isHubSpotWebhookSource(source) {
+  return source === HUBSPOT_WEBHOOK_SOURCE;
+}
+
 // 12/02 Zeke (Case), 12/04 Zeke (BT/RBT, BCBA): the skip reason of a backup create (poller or
 // sweep) whose waiting time is not over, and of one whose clock cannot be read (never created).
 export const BACKUP_CREATE_NOT_DUE = "backup_create_not_due";

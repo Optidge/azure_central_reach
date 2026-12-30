@@ -1,6 +1,7 @@
-// 12/22: "nobody entered as Generic or Inactive first." The create signal (syncEligibility.mjs) now
-// needs the start date or the United Care email, so no new placeholder is made. What follows still
-// runs for the placeholders created before 12/22, which are activated as described.
+// 12/22: "nobody entered as Generic or Inactive first." The HubSpot create workflows need
+// the start date or the work email, and so does the create signal (syncEligibility.mjs) where it is
+// asked for. From 12/29 the worker doesn't ask for it on a HubSpot webhook, so a record whose value is blank
+// when the worker reads it still becomes a new placeholder, as do the ones created before 12/22.
 //
 // Danny item 4 (12/11; Zeke QU a, QV a, QW a, QX a, QY a): an employee the integration creates is
 // a placeholder until it has a confirmed start date.

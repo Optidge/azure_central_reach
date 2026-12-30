@@ -6,9 +6,11 @@ import {
   SUPERVISING_BCBA_SUFFIX
 } from "../../constants/centralReach.mjs";
 import { HUBSPOT_CASE_OBJECT_TYPE_ID } from "../../constants/hubspot.mjs";
+import { PHYSICIAN_NOT_SENT_CODES } from "../../constants/syncReasons.mjs";
 import { readDate } from "../../lib/dates.mjs";
 import { readCaseStateCode, readStateCode, UNREADABLE_SKIP_WARNINGS } from "../../lib/fieldFormats.mjs";
 import { careCoordinatorValue } from "../shared/careCoordinator.mjs";
+import { isUnmappedValue, unmappedLabelValueWarning } from "../shared/unmappedLabelValue.mjs";
 import { CASE_STAGE_LABEL_GROUP_IDS, stageLabelsFor } from "./caseStageLabels.mjs";
 
 function toTrimmedOrNull(value) {
@@ -100,11 +102,13 @@ function optionOrOtherText(optionValue, otherTextValue) {
   return option || null;
 }
 
-// C31, row 4.23 (decision 32). The six stored values of n1_what_type_of_insurance, read from the
-// sandbox on 2026-11-20. Every Medicaid type uses the Medicaid pair. "Unsure", blank or any other
-// value sends a blank field.
-const MEDICAID_INSURANCE_TYPES = ["medicaid ffs", "medicaid ffs - nj", "medicaid ffs - co"];
-const COMMERCIAL_INSURANCE_TYPES = ["commercial enrolled", "commercial oon"];
+// C31, row 4.23 (decision 32; 12/30). The stored values of n1_what_type_of_insurance, in lower case.
+// Every type that starts with "Medicaid" (FFS, MCO, any state) uses the standard pair. "Unsure" or
+// blank sends a blank field. Any other type is unknown: the field is left alone and noted.
+const MEDICAID_INSURANCE_PREFIX = "medicaid";
+const COMMERCIAL_INSURANCE_TYPES = Object.freeze(["commercial enrolled", "commercial oon"]);
+const UNSURE_INSURANCE_TYPE = "unsure";
+const NPI_LENGTH = 10;
 
 function joinWithSpace(parts) {
   const clean = parts.map((part) => toTrimmedOrNull(part)).filter(Boolean);
@@ -118,17 +122,71 @@ function physicianWithNpi(name, npi) {
   return joinWithSpace([toTrimmedOrNull(name)?.replace(/[\s,]+$/, ""), npi]);
 }
 
+// A typed placeholder ("N/A", "none", "-", or an NPI of only zeros) is no physician: it counts as blank.
+function physicianPair(name, npi) {
+  const realName = physicianWithNpi(name);
+  const realNpi = toTrimmedOrNull(npi);
+  const cleanName = realName && NONE_LIKE_EXPLAIN.test(realName) ? null : realName;
+  const cleanNpi = realNpi && (NONE_LIKE_EXPLAIN.test(realNpi) || /^0+$/.test(realNpi)) ? null : realNpi;
+  const nameKey = (cleanName ?? "").replace(/\s+/g, " ").toLowerCase();
+  const digits = String(cleanNpi ?? "").replace(/\D/g, "");
+  const npiKey = digits.length === NPI_LENGTH ? digits : "";
+  return {
+    text: physicianWithNpi(cleanName, cleanNpi),
+    nameKey,
+    npiKey,
+    complete: Boolean(nameKey && npiKey)
+  };
+}
+
+// The same physician: the same NPI when both pairs have a full one (10 digits); otherwise the same name
+// after trimming, case and spacing. When neither can be compared (a name alone in one pair, an NPI
+// alone in the other), the pairs count as different: nothing proves they are one person.
+function isSamePhysician(left, right) {
+  if (left.npiKey && right.npiKey) {
+    return left.npiKey === right.npiKey;
+  }
+  return Boolean(left.nameKey) && left.nameKey === right.nameKey;
+}
+
+// 12/30, commercial types: the only filled pair, or for one physician in both pairs the commercial
+// one, unless only the standard one is complete. A pair is always sent as it is: a name is never
+// joined with the other pair's NPI. A half-filled pair counts as filled (sent alone, as before).
+function commercialPhysician(dealProps) {
+  const standard = physicianPair(dealProps.physician_name, dealProps.npi_number);
+  const commercial = physicianPair(
+    dealProps.physician_name__commercial,
+    dealProps.npi_number__commercial
+  );
+  if (!standard.text || !commercial.text) {
+    return { value: commercial.text ?? standard.text };
+  }
+  if (!isSamePhysician(standard, commercial)) {
+    return { omit: true, warning: { code: PHYSICIAN_NOT_SENT_CODES.DIFFERENT } };
+  }
+  return { value: standard.complete && !commercial.complete ? standard.text : commercial.text };
+}
+
+// { value }, or { omit, warning }: the field is neither sent nor cleared, so CentralReach keeps its
+// value, and the worker notes the warning code on the HubSpot record.
 function getPhysicianCredentialsByInsuranceType(dealProps) {
   const insuranceType = toTrimmedOrNull(dealProps.n1_what_type_of_insurance)?.toLowerCase();
-  if (MEDICAID_INSURANCE_TYPES.includes(insuranceType)) {
-    return physicianWithNpi(dealProps.physician_name, dealProps.npi_number);
+  if (!insuranceType || insuranceType === UNSURE_INSURANCE_TYPE) {
+    return { value: null };
   }
-
+  if (insuranceType.startsWith(MEDICAID_INSURANCE_PREFIX)) {
+    return { value: physicianWithNpi(dealProps.physician_name, dealProps.npi_number) };
+  }
   if (COMMERCIAL_INSURANCE_TYPES.includes(insuranceType)) {
-    return physicianWithNpi(dealProps.physician_name__commercial, dealProps.npi_number__commercial);
+    return commercialPhysician(dealProps);
   }
-
-  return null;
+  return {
+    omit: true,
+    warning: {
+      code: PHYSICIAN_NOT_SENT_CODES.UNKNOWN_TYPE,
+      property: "n1_what_type_of_insurance"
+    }
+  };
 }
 
 // C23, row 4.8. start and end are the two dates as toMetadataDate read them. One unreadable date
@@ -583,6 +641,26 @@ const CLIENT_MANAGED_LABEL_IDS_WHEN_CASE_STATUS_BLANK = Object.freeze(
   CLIENT_MANAGED_LABEL_IDS.filter((id) => !CASE_STATUS_LABEL_IDS.includes(id))
 );
 
+// 12/29: the staffing_status values that send no staffing label by decision (CL4).
+const STAFFING_STATUS_WITHOUT_LABEL = [
+  "Hot Lead",
+  "Warm Lead",
+  "Cold Lead",
+  "Processing Leads",
+  "Pending 97153 Services",
+  "Starting 97153 Services"
+];
+
+// 12/29: the labels each property decides. A value the label rules do not know leaves them alone.
+const CLIENT_LABEL_GROUPS = [
+  { property: "location", known: Object.keys(STATE_LABELS), labelIds: Object.values(STATE_LABELS) },
+  {
+    property: "staffing_status",
+    known: [...Object.keys(CENTRAL_REACH_CLIENT_STAFFING_LABELS), ...STAFFING_STATUS_WITHOUT_LABEL],
+    labelIds: Object.values(CENTRAL_REACH_CLIENT_STAFFING_LABELS)
+  }
+];
+
 // portalId is the worker's configured portal, passed in by the workflow.
 function buildHubspotDealUrl(hsObjectId, portalId) {
   const dealId = String(hsObjectId || "").trim();
@@ -707,8 +785,6 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
       getServiceLocationAddress(dealProps),
     [CENTRAL_REACH_CLIENT_METADATA_FIELDS.SERVICE_LOCATION_ADDRESS_2]:
       getServiceLocationAddress2(dealProps),
-    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.PHYSICIAN_CREDENTIALS]:
-      getPhysicianCredentialsByInsuranceType(dealProps),
     [CENTRAL_REACH_CLIENT_METADATA_FIELDS.REFERRING_PHYSICIAN_MEDICAID_ID]: medicaidIdWithState(
       dealProps[REFERRING_PROVIDER_MEDICAID_ID_PROPERTY],
       dealProps[REFERRING_PROVIDER_MEDICAID_ID_STATE_PROPERTY]
@@ -755,7 +831,8 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
 
   // C12 and C13 (items 9 and 10): Supervising BCBA 131308 and Grad Permit Holder 136052; C10
   // (item 6): Care Coordinator 138851. An omitted value leaves its key out; the worker's omit list
-  // names the same field (gap c).
+  // names the same field (gap c). C31 (12/30): the physician field is named in skippedFieldIds.
+  const physician = getPhysicianCredentialsByInsuranceType(dealProps);
   const warnings = [...staff.warnings];
   for (const [fieldId, built] of [
     [
@@ -763,7 +840,8 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
       supervisingBcbaValue(staffNames, dealProps)
     ],
     [CENTRAL_REACH_CLIENT_METADATA_FIELDS.GRAD_PERMIT_HOLDER, gradPermitHolderValue(staffNames)],
-    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR, careCoordinatorValue(careCoordinator)]
+    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.CARE_COORDINATOR, careCoordinatorValue(careCoordinator)],
+    [CENTRAL_REACH_CLIENT_METADATA_FIELDS.PHYSICIAN_CREDENTIALS, physician]
   ]) {
     if (built.warning) {
       warnings.push(built.warning);
@@ -779,7 +857,9 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
   // Rule 5.7: a field whose date (or C20 hours input) could not be read is not sent and not
   // cleared. Q8 (D-2026-12-09-18): the field is skipped with a warning (code and property, never
   // the value), and skippedFieldIds names it so the worker keeps its saved hash (row 3.18).
-  const skippedFieldIds = [];
+  const skippedFieldIds = physician.omit
+    ? [CENTRAL_REACH_CLIENT_METADATA_FIELDS.PHYSICIAN_CREDENTIALS]
+    : [];
   for (const [fieldId, value] of Object.entries(metadataValues)) {
     if (value === UNREADABLE) {
       delete metadataValues[fieldId];
@@ -799,6 +879,17 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
   if (stageLabels.warning) {
     warnings.push(stageLabels.warning);
   }
+  const unmappedGroups = CLIENT_LABEL_GROUPS.filter(
+    ({ property, known }) =>
+      isUnmappedValue(dealProps[property], known) &&
+      // Rule 9: on these stages no staffing label is held, whatever staffing_status says.
+      !(property === "staffing_status" && stageLabels.sendsStaffingLabel === false)
+  );
+  warnings.push(...unmappedGroups.map(({ property }) => unmappedLabelValueWarning(property)));
+  const leftAlone = [
+    ...unmappedGroups.flatMap(({ labelIds }) => labelIds),
+    ...(stageLabels.manageStageLabels === false ? CASE_STAGE_LABEL_GROUP_IDS : [])
+  ];
   const requiredLabelIds = requiredClientLabelIds(
     dealProps,
     stageLabels.labelIds,
@@ -809,7 +900,7 @@ export function buildClientMetadata({ deal, portalId, staffNames, careCoordinato
     requiredLabelIds,
     managedLabelIds: [
       ...(stageLabels.manageGroup ? CLIENT_MANAGED_LABEL_IDS : CLIENT_MANAGED_LABEL_IDS_WHEN_CASE_STATUS_BLANK)
-    ],
+    ].filter((id) => !leftAlone.includes(id)),
     labelIds: requiredLabelIds,
     metadataValues,
     unreadableDateProperties,

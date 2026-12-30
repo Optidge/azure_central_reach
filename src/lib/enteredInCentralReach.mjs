@@ -7,8 +7,8 @@
 //    eligibility gate skips it with reason `made_inactive` (src/lib/syncEligibility.mjs). An
 //    employee not linked yet is not created while it holds it (12/23). 12/22: except the change to Inactive
 //    itself, which is sent once (src/lib/employeeStatus.mjs).
-// OUT OF DATE (marked 2026-12-27): point 2 applies only to placeholders created before 12/22. No new placeholder
-// is made, so a new employee is never set to "Yes - Generic".
+// Point 2 applies to placeholders: those created before 12/22 and, from 12/29, a BT/RBT that a HubSpot
+// webhook created with no start date.
 // 2. "update the Enter into CentralReach field to Yes - Generic when their start dates are
 //    unknown. Then, when start dates are known, flip 'Entered into CentralReach' = yes and the
 //    employee record in CentralReach to active." The integration writes:

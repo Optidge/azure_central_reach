@@ -14,6 +14,7 @@ import {
 import { PRODUCTION_PORTAL_ID } from "./config.mjs";
 import { isMadeInactive } from "./enteredInCentralReach.mjs";
 import { readEmail } from "./fieldFormats.mjs";
+import { isHubSpotWebhookSource } from "./mappedState.mjs";
 import { hasConfirmedStartDate, inactiveSignalApplies } from "./placeholderActivation.mjs";
 
 const EXCLUDED_STAGES = new Set(CASE_EXCLUDED_STAGE_IDS);
@@ -83,7 +84,8 @@ export function employeeIsMarkedInactive({ employeeType, properties, bcbaInactiv
 // "none") is on both paths; SYNC_UPDATE_GATE_PROPERTY adds its property to the update path. The
 // create path has no path property of its own (12/15: SYNC_CREATE_GATE_PROPERTY is not read); a
 // create also needs the object's create signal (12/22: caseReachedIntakeComplete,
-// employeeCreateSignalIsSet), checked in decide() below. So:
+// employeeCreateSignalIsSet), checked in decide() below, except for a HubSpot webhook with the exist
+// check in use (entryRuleApplies). So:
 //   record gate only:                 create [record gate], update [record gate]
 //   record gate and the update gate:  create [record gate], update [record gate, updates]
 //   update gate only (production):    create [],            update [updates]
@@ -115,6 +117,14 @@ export function gatePropertyNames(gates) {
   ];
 }
 
+// Whether the hourly poller and the daily sweep search backup creates: the create path has a gate
+// property (the sandbox's record gate), or SYNC_BACKUP_CREATES_ENABLED is on and
+// exist_in_central_reach decides a create (production). Never on the create signal alone.
+export function backupCreatesAreSearched(sync) {
+  const gates = gateProperties(sync);
+  return gates.create.length > 0 || (sync?.backupCreatesEnabled === true && Boolean(gates.exist));
+}
+
 // Fail closed until the production gate re-review (Zeke 2026-12-15: "Keep the update gate, and
 // then we will re-review before launching into production"). On the production portal, with nothing
 // that decides a create (no record gate and no `exist` check), every record with no CR ID in
@@ -127,6 +137,14 @@ export function createPathRefused({ portalId, gates }) {
     (gates?.create || []).length === 0 &&
     !gates?.exist
   );
+}
+
+// owner 12/29: "The create triggers for each entity are handled in the workflows, not in the code." With
+// the exist check in use, a record sent by a HubSpot webhook was chosen by its create workflow, so its
+// create signal is not asked for. Every other source has no workflow in front of it and still needs
+// the signal, and so does any older gate setting.
+function entryRuleApplies({ gates, source }) {
+  return !(gates?.exist && isHubSpotWebhookSource(source));
 }
 
 // createUnfinished (12/29): the integration's own create wrote the CR ID to HubSpot but has not finished
@@ -142,6 +160,7 @@ function decide({
   includeTestRecords,
   excludedStage,
   entryIsYes,
+  source = null,
   gates = null,
   createUnfinished = false
 }) {
@@ -172,13 +191,14 @@ function decide({
   if (excludedStage) {
     return { eligible: false, reason: SKIP_REASONS.EXCLUDED_STAGE };
   }
-  if (!linked && !entryIsYes) {
+  if (!linked && !entryIsYes && entryRuleApplies({ gates, source })) {
     return { eligible: false, reason: SKIP_REASONS.ENTRY_NOT_YES };
   }
   return { eligible: true, reason: null };
 }
 
-// Requirement 1: create only when the Case has reached Intake Complete and no CR record is linked.
+// Requirement 1: create only when the Case has reached Intake Complete (asked for unless a HubSpot
+// webhook sent it; entryRuleApplies) and no CR record is linked.
 // Requirement 2: a linked Case keeps syncing whatever the create signal says.
 export function caseSyncEligibility({
   properties,
@@ -186,6 +206,7 @@ export function caseSyncEligibility({
   hubspotHasCrId = false,
   portalId = null,
   includeTestRecords = false,
+  source = null,
   gates = null,
   createUnfinished = false
 }) {
@@ -195,6 +216,7 @@ export function caseSyncEligibility({
     hubspotHasCrId,
     portalId,
     includeTestRecords,
+    source,
     gates,
     createUnfinished,
     excludedStage: EXCLUDED_STAGES.has(String(properties?.dealstage ?? "").trim()),
@@ -203,8 +225,8 @@ export function caseSyncEligibility({
 }
 
 // Same rules for BCBA and BT/RBT, except the create signal: an unlinked employee is created only
-// when its create signal is set (employeeCreateSignalIsSet); the skip reason is still
-// entry_not_yes. There is no stage exclusion for employees.
+// when its create signal is set (employeeCreateSignalIsSet; not asked for on a HubSpot webhook, see
+// entryRuleApplies); the skip reason is still entry_not_yes. There is no stage exclusion for employees.
 // Zeke 12/18: "Anything marked No-made inactive does not need updates in Central reach." A linked
 // employee (a CR ID in HubSpot or in its link record) whose entered_in_centralreach is
 // "No- Made Inactive" is skipped (made_inactive): no field or label update. 12/22: the change to
@@ -219,6 +241,7 @@ export function employeeSyncEligibility({
   hubspotHasCrId = false,
   portalId = null,
   includeTestRecords = false,
+  source = null,
   gates = null,
   createUnfinished = false,
   createPending = false,
@@ -230,6 +253,7 @@ export function employeeSyncEligibility({
     hubspotHasCrId,
     portalId,
     includeTestRecords,
+    source,
     gates,
     createUnfinished,
     excludedStage: false,

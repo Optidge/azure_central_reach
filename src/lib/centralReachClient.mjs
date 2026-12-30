@@ -1,5 +1,12 @@
 import axios from "axios";
-import { LABEL_POST_WINDOW_SECONDS, retryAfterSeconds, withRetry } from "./retry.mjs";
+import {
+  FAILURE_KINDS,
+  LABEL_POST_WINDOW_SECONDS,
+  classifyFailure,
+  metadataWriteFailedError,
+  retryAfterSeconds,
+  withRetry
+} from "./retry.mjs";
 import { CR_CALL_KINDS } from "./syncRunSummary.mjs";
 import { redactedBodyText, safeLog } from "./safeLog.mjs";
 import { unreadableAnswerError } from "./unreadableAnswer.mjs";
@@ -28,7 +35,7 @@ let tokenCache = {
   expiresAtMs: 0
 };
 // 12/29 (Zeke): the forms made for the integration, exact names. The login email is on for all five.
-// The one work state decides. There is no New Jersey BCBA form; a New Jersey BCBA gets the New York
+// There is no New Jersey BCBA form; a New Jersey BCBA gets the New York
 // one for now (to be clarified for production).
 const EMPLOYEE_CONTACT_FORMS = Object.freeze({
   [HUBSPOT_EMPLOYEE_TYPES.BT_RBT]: Object.freeze({
@@ -43,15 +50,19 @@ const EMPLOYEE_CONTACT_FORMS = Object.freeze({
   })
 });
 
+// 12/30, BCBA only: with several work states, the first of these that is ticked picks the form. Every
+// ticked state still gets its label.
+const BCBA_CONTACT_FORM_STATE_ORDER = ["NY", "CO", "NJ"];
+
 // CONTRACT P.5 (d): the contact form of an employee create (rule 5.9, row 5.13).
 //   getEmployeeContactForm(employeeType, workStates)
 //   employeeType  "bt_rbt" or "bcba" (HUBSPOT_EMPLOYEE_TYPES)
 //   workStates    the mapper's workStates (src/mappings/employees/buildEmployeePayload.mjs):
 //                 upper-case two-letter state codes, for example ["CO", "NY"]; empty when
 //                 HubSpot `location` is blank
-// Returns the ContactForm name, or null for an unknown employee type or when there is not exactly one
-// work state (blank `location`, or several: Zeke 12/29, "require a selection rather than choosing the
-// first listed state"). Home state and the Contact's state are never read. The worker then holds the
+// Returns the ContactForm name, or null for an unknown employee type, for a BCBA with none of the three
+// work states, and for a BT/RBT without exactly one (12/29: "require a selection rather than choosing
+// the first listed state"). Home state and the Contact's state are never read. The worker then holds the
 // create.
 // The worker passes workStates to createOrUpdateEmployee, which passes it here on a create. It is
 // never part of the request body.
@@ -60,6 +71,9 @@ export function getEmployeeContactForm(employeeType, workStates = []) {
     ...new Set((Array.isArray(workStates) ? workStates : []).map((state) => String(state).trim().toUpperCase()))
   ];
   const forms = EMPLOYEE_CONTACT_FORMS[String(employeeType || "").trim()] || {};
+  if (employeeType === HUBSPOT_EMPLOYEE_TYPES.BCBA) {
+    return forms[BCBA_CONTACT_FORM_STATE_ORDER.find((state) => states.includes(state))] ?? null;
+  }
   return states.length === 1 ? (forms[states[0]] ?? null) : null;
 }
 
@@ -297,6 +311,7 @@ async function crRequest(path, options) {
 //              GET /contacts/client/{id} (the client read before an update, item B21)
 //   create     POST /contacts/client and POST /contacts/employee
 //   update     PUT /contacts/client/{id} and PUT /contacts/employee/{id}
+//   convert    PUT /contacts/generics/{id}/convert-to-employee
 //   metadata   PUT of a metadata field (a null value clears it), including the second route after a 404
 //   labelRead  GET /contacts/{id}/labels (the read, the read-backs) and GET /contacts/labels
 //   labelPost  POST /contacts/{id}/labels
@@ -363,6 +378,28 @@ function logCrErrorResponse(error, request) {
   }
 }
 
+// The contact form is only ever sent, never read back: no CentralReach GET answers it. One `info`
+// line per create or convert request that got an answer, accepted or refused, is the proof of the
+// form we sent. IDs, the form name and the HTTP status only.
+export const CONTACT_FORM_SENT_MESSAGE = "CentralReach contact form sent.";
+
+function logContactFormSent(path, body, kind, response) {
+  try {
+    if (body?.ContactForm && Number.isInteger(response?.status)) {
+      safeLog("info", CONTACT_FORM_SENT_MESSAGE, {
+        kind,
+        contactForm: body.ContactForm,
+        externalSystemId: body.externalSystemId ?? body.ExternalSystemId ?? null,
+        // A convert names the person in its path, a create in its answer.
+        crContactId: path.match(/^\/contacts\/generics\/(\d+)\//)?.[1] ?? readCreatedContactId(response.data),
+        status: response.status
+      });
+    }
+  } catch {
+    // A log aid must not change what the run does.
+  }
+}
+
 // The full response, for readers that need the HTTP status as well as the body. `headers` and
 // `params` are extra request headers and query values; only the contact label read uses them.
 async function crSend(
@@ -376,7 +413,7 @@ async function crSend(
   const token = await getCentralReachAccessToken();
   const send = async () => {
     try {
-      return await centralReachHttpClient.request({
+      const response = await centralReachHttpClient.request({
         url: path,
         method,
         data: body,
@@ -387,8 +424,11 @@ async function crSend(
           "x-api-key": centralReachConfig.centralReach.apiKey
         }
       });
+      logContactFormSent(path, body, kind, response);
+      return response;
     } catch (error) {
       logCrErrorResponse(error, { method, path, kind });
+      logContactFormSent(path, body, kind, error?.response);
       throw error;
     }
   };
@@ -823,8 +863,21 @@ async function updateEmployeeByContactId(contactId, payload, heldContact, onCall
   };
 }
 
+// Changes a generic contact back to an employee with an Employee contact form, which also sends the
+// setup email. The person stays Inactive (live test 12/24, with the form "BCBA CO"). Sent once: after a
+// timeout or a 5xx it may have worked, so the next run reads the person before anything is sent again.
+export async function convertGenericToEmployee(contactId, contactForm, { onCall } = {}) {
+  await crRequest(`/contacts/generics/${contactId}/convert-to-employee`, {
+    method: "PUT",
+    body: { ContactForm: contactForm },
+    suppressRetry: true,
+    kind: "convert",
+    onCall
+  });
+}
+
 // Permanent (src/lib/retry.mjs): retrying cannot fill the date. The reason names the field only.
-const EMPLOYEE_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
+const EMPLOYEE_DATE_OF_BIRTH_PROPERTY = "dob";
 
 function employeeDateOfBirthRequiredError() {
   const error = new Error("CentralReach employee create needs a date of birth");
@@ -833,7 +886,7 @@ function employeeDateOfBirthRequiredError() {
   return error;
 }
 
-async function createEmployee(payload, workStates, onCall) {
+async function createEmployee(payload, workStates, onCall, placeholderDateOfBirth) {
   const createPayload = { ...payload };
   const contactForm = getEmployeeContactForm(payload?.employeeType, workStates);
   delete createPayload.employeeId;
@@ -847,6 +900,11 @@ async function createEmployee(payload, workStates, onCall) {
   // A blank one is an explicit error before the POST. Blank -> error is the team's proposal on
   // Zeke's assumption, not his words. The worker's validator stops it earlier
   // (validateEmployeePayload); this guard keeps a direct call just as safe.
+  // owner 12/30 ("No, use a placeholder date"): with EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH set, a create
+  // with no readable date sends that one. Only here: no update can ever carry the placeholder.
+  if (String(createPayload.dateOfBirth ?? "").trim() === "" && placeholderDateOfBirth) {
+    createPayload.dateOfBirth = placeholderDateOfBirth;
+  }
   if (String(createPayload.dateOfBirth ?? "").trim() === "") {
     throw employeeDateOfBirthRequiredError();
   }
@@ -1064,7 +1122,7 @@ async function readLabelCatalogIds(onCall) {
 // timeout, the network) or with a 5xx, CentralReach may have applied it: the error then carries
 // labelPost, the set and the time, so the worker can save it and the 150-second window holds on
 // the retry. A 4xx was refused, so it carries nothing. Returns the time of the POST.
-async function postContactLabels(contactId, labelIds, onCall) {
+async function postContactLabels(contactId, labelIds, leftOutLabelIds, onCall) {
   if (!labelIds.length) {
     throw new Error("CentralReach label POST refused: the label set is empty");
   }
@@ -1079,7 +1137,12 @@ async function postContactLabels(contactId, labelIds, onCall) {
   } catch (error) {
     const status = error?.response?.status;
     if (!status || status >= 500) {
-      error.labelPost = { contactId, labelIds, postedAt: new Date().toISOString() };
+      error.labelPost = {
+        contactId,
+        labelIds,
+        postedAt: new Date().toISOString(),
+        ...(leftOutLabelIds.length && { leftOutLabelIds })
+      };
     }
     throw error;
   }
@@ -1088,13 +1151,14 @@ async function postContactLabels(contactId, labelIds, onCall) {
 
 // True when one of the read-backs shows the posted set. A read-back that fails counts as "not
 // shown": the POST was sent, so the caller must still get the posted set and its time.
-async function readBackShowsLabels(contactId, postedLabelIds, delayMs, onCall) {
+async function readBackShowsLabels(contactId, postedLabelIds, ignoredLabelIds, delayMs, onCall) {
   for (let attempt = 1; attempt <= LABEL_READ_BACK_TRIES; attempt += 1) {
     if (attempt > 1) {
       await sleep(delayMs);
     }
     try {
-      if (sameLabelSet(await readContactLabelIds(contactId, onCall), postedLabelIds)) {
+      const shown = await readContactLabelIds(contactId, onCall);
+      if (sameLabelSet(shown.filter((id) => !ignoredLabelIds.has(id)), postedLabelIds)) {
         return true;
       }
     } catch {
@@ -1118,11 +1182,16 @@ function recentLabelPost(lastLabelPost, contactId) {
     return null;
   }
   // Math.abs: a postedAt far in the future (a wrong clock) must not hold the labels back for good.
-  return Math.abs(Date.now() - postedAtMs) < LABEL_POST_WINDOW_MS ? savedLabelIds : null;
+  return Math.abs(Date.now() - postedAtMs) < LABEL_POST_WINDOW_MS
+    ? { savedLabelIds, leftOut: new Set(mergeUniqueNumericIds(lastLabelPost.leftOutLabelIds)) }
+    : null;
 }
 
-function buildLabelResult(operation, { postedLabelIds = null, postedAt = null, confirmed = null } = {}) {
-  return { operation, postedLabelIds, postedAt, confirmed };
+function buildLabelResult(
+  operation,
+  { postedLabelIds = null, postedAt = null, confirmed = null, leftOut = {} } = {}
+) {
+  return { operation, postedLabelIds, postedAt, confirmed, ...leftOut };
 }
 
 // Contract P.5 (e), written out above updateClientMetadata.
@@ -1148,14 +1217,21 @@ async function updateContactLabels(
 
   // Row L.3: inside the window nothing is posted. The set is worked out from the saved POST,
   // because the read may still show the labels from before it.
-  const savedLabelIds = recentLabelPost(lastLabelPost, contactId);
-  if (savedLabelIds) {
-    if (!sameLabelSet(labelSetToPost(savedLabelIds, managed, required), savedLabelIds)) {
+  // The labels that post left out (not in the catalog) are not expected here either.
+  const recentPost = recentLabelPost(lastLabelPost, contactId);
+  if (recentPost) {
+    const { savedLabelIds, leftOut } = recentPost;
+    const expected = required.filter((id) => !leftOut.has(id));
+    if (!sameLabelSet(labelSetToPost(savedLabelIds, managed, expected), savedLabelIds)) {
       // The labels changed after the saved POST. The run is retried and posts after the window.
       return buildLabelResult("skip_window", { confirmed: false });
     }
     const shown = await readContactLabelIds(contactId, onCall);
-    return buildLabelResult("skip_window", { confirmed: sameLabelSet(shown, savedLabelIds) });
+    const stillMissing = required.filter((id) => leftOut.has(id));
+    return buildLabelResult("skip_window", {
+      confirmed: sameLabelSet(shown.filter((id) => !leftOut.has(id)), savedLabelIds),
+      leftOut: stillMissing.length ? { missingLabelIds: stillMissing } : {}
+    });
   }
 
   // R-6: the set to post is built only from this fresh read, made in the same step just before
@@ -1176,21 +1252,40 @@ async function updateContactLabels(
     return buildLabelResult("skip_present", { confirmed: true });
   }
 
-  // Row L.1: every ID in the set to post, the integration's and CentralReach's own, must be in
-  // the live catalog. The managed labels are already out, so a remove-only ID never blocks.
+  // Row L.1, changed 12/29 (owner: "Definitely don't want one missing label to cause nothing to
+  // send."): an ID that is not in the live catalog is left out and the rest is posted, both for a
+  // label the integration adds and for one the contact holds. The POST replaces the whole set, so a
+  // list that looks incomplete is not trusted and nothing is posted: one that holds none of the
+  // required labels, or fewer than half of the labels the integration sends.
   const catalog = new Set(await readLabelCatalogIds(onCall));
   const notInCatalog = toPost.filter((id) => !catalog.has(id));
-  if (notInCatalog.length) {
+  const knownInCatalog = CENTRAL_REACH_SENDABLE_LABEL_IDS.filter((id) => catalog.has(id)).length;
+  if (
+    required.every((id) => !catalog.has(id)) ||
+    knownInCatalog < CENTRAL_REACH_SENDABLE_LABEL_IDS.length / 2
+  ) {
     throw labelError(
       "CR_LABEL_NOT_IN_CATALOG",
-      "A label in the set to post is not in CentralReach's label catalog",
+      "CentralReach's label catalog looks incomplete",
       notInCatalog
     );
   }
 
-  const postedAt = await postContactLabels(contactId, toPost, onCall);
-  const confirmed = await readBackShowsLabels(contactId, toPost, readBackDelayMs, onCall);
-  return buildLabelResult("updated", { postedLabelIds: toPost, postedAt, confirmed });
+  const missingLabelIds = notInCatalog.filter((id) => required.includes(id));
+  const droppedHeldLabelIds = notInCatalog.filter((id) => !required.includes(id));
+  const leftOut = {
+    ...(missingLabelIds.length && { missingLabelIds }),
+    ...(droppedHeldLabelIds.length && { droppedHeldLabelIds })
+  };
+  const ignored = new Set(notInCatalog);
+  const listed = toPost.filter((id) => !ignored.has(id));
+  if (sameLabelSet(listed, current.filter((id) => !ignored.has(id)))) {
+    return buildLabelResult("skip_present", { confirmed: true, leftOut });
+  }
+
+  const postedAt = await postContactLabels(contactId, listed, notInCatalog, onCall);
+  const confirmed = await readBackShowsLabels(contactId, listed, ignored, readBackDelayMs, onCall);
+  return buildLabelResult("updated", { postedLabelIds: listed, postedAt, confirmed, leftOut });
 }
 
 // 12/29: a field is cleared by a PUT with a null value ("If the matching property is omitted or
@@ -1287,7 +1382,8 @@ async function updateMetadataField(contactId, fieldId, value, onCall) {
 //                          carries `labelList` (the list's name) and `positions`, never a value.
 //   lastLabelPost          the last label POST the worker saved in the link record under
 //                          `lastLabelPost`: { contactId, labelIds: [numbers], postedAt: ISO time },
-//                          or null when none is saved. The worker passes null when the saved
+//                          or null when none is saved. 12/29: leftOutLabelIds holds the IDs
+//                          that post left out, when there were any. The worker passes null when the saved
 //                          contactId is not the contact being synced (the CR ID changed).
 //                          The sender also ignores a saved post that names another contactId;
 //                          one with no contactId is used. A saved post is used only when
@@ -1305,7 +1401,7 @@ async function updateMetadataField(contactId, fieldId, value, onCall) {
 //   labelReadBackDelayMs   the wait between the read-backs after a POST, in milliseconds.
 //                          Default 5000. A test passes 0 (or a few milliseconds) so it does not
 //                          sleep; the workers leave it out.
-// The answer's labelResult always has these four keys:
+// The answer's labelResult always has the first four keys; the last two only when there is an ID:
 //   operation       "skip_empty" (no required label: no CentralReach call), "skip_present"
 //                   (nothing to change: no POST), "skip_window" (inside the 150-second window:
 //                   no POST) or "updated" (a POST was sent)
@@ -1314,12 +1410,16 @@ async function updateMetadataField(contactId, fieldId, value, onCall) {
 //   confirmed       true when a read shows the set CentralReach must hold; false when the read
 //                   does not show it yet, or when the set changed inside the window; null for
 //                   "skip_empty", where nothing was read
+//   missingLabelIds      12/29: required labels that are not in the catalog, left out
+//   droppedHeldLabelIds  12/29: labels the contact held that are not in the catalog, left out
 // The set to post is: what CentralReach holds, minus managed, plus required. No POST when that
 // set equals what CentralReach holds. An empty set is never posted. Every required ID must be in
 // CENTRAL_REACH_SENDABLE_LABEL_IDS, checked before any CentralReach call. The catalog check of
 // row L.1 (GET /contacts/labels, read once, only when a POST would follow) runs on the set to
 // post, after the managed labels are taken out, so a remove-only ID that CentralReach still
-// holds never blocks a post.
+// holds never blocks a post. 12/29: an ID that is not in the catalog is left out and the rest is
+// posted; only when it looks incomplete (none of the required
+// labels, or fewer than half of the sendable ones) does the run fail (CR_LABEL_NOT_IN_CATALOG). The IDs left out are not looked for in a read-back.
 // An empty read is "no labels" only when contactCreatedThisRun is true; otherwise it is the
 // temporary failure CR_LABEL_READ_EMPTY.
 // The label POST is sent once per run: it is never retried in-process. When it fails with no
@@ -1347,9 +1447,12 @@ async function updateMetadataField(contactId, fieldId, value, onCall) {
 //   2. It clears labelsPending when confirmed is exactly true.
 //   3. It ends the run with the temporary failure CR_LABEL_POST_UNCONFIRMED only when confirmed
 //      is exactly false.
-// The label step runs before the metadata fields; when it throws, no field is written. Error
-// codes: contract (g) in src/lib/retry.mjs. A label error carries `labelIds` (IDs only) for the
-// log.
+// The label step runs before the metadata fields. 12/29: when it fails, the fields are still
+// written, then the label error is thrown (with `labelPost` and the fields that failed). The fields
+// stop at the first temporary failure, so a CentralReach that is down is not called once per field.
+// When the label error is permanent and a field failed temporarily, the field error is thrown, so
+// the run is retried. Error codes: contract (g) in src/lib/retry.mjs. A label error carries
+// `labelIds` (IDs only) for the log.
 export async function updateClientMetadata(contactId, metadataValues, options = {}) {
   const normalizedContactId = String(contactId || "").trim();
   if (!normalizedContactId) {
@@ -1357,14 +1460,25 @@ export async function updateClientMetadata(contactId, metadataValues, options = 
   }
 
   const values = metadataValues && typeof metadataValues === "object" ? metadataValues : {};
-  const labelResult = await updateContactLabels(normalizedContactId, {
+  let labelResult = null;
+  let labelFailure = null;
+  const labelOptions = {
     requiredLabelIds: options.requiredLabelIds ?? options.labelIds ?? [],
     managedLabelIds: options.managedLabelIds ?? [],
     lastLabelPost: options.lastLabelPost || null,
     contactCreatedThisRun: Boolean(options.contactCreatedThisRun),
     readBackDelayMs: options.labelReadBackDelayMs ?? LABEL_READ_BACK_DELAY_MS,
     onCall: options.onCall
-  });
+  };
+  try {
+    labelResult = await updateContactLabels(normalizedContactId, labelOptions);
+  } catch (error) {
+    // 404: CentralReach has no such contact, so the fields would fail too.
+    if (error?.response?.status === 404) {
+      throw error;
+    }
+    labelFailure = error;
+  }
   const clearFieldIds = new Set((options.clearFieldIds || []).map((value) => Number(value)));
   const results = [];
 
@@ -1379,13 +1493,16 @@ export async function updateClientMetadata(contactId, metadataValues, options = 
     } catch (error) {
       results.push(failedMetadataField(fieldId, error, "Metadata update failed"));
     }
+    if (labelFailure && failedTemporarily(results.at(-1))) {
+      break;
+    }
   }
 
   const failed = results.filter(
     (item) => item.operation === "error" || item.operation === "clear_unsupported"
   );
 
-  return {
+  const fieldSummary = {
     labelResult,
     totalFields: results.length,
     updatedCount: results.filter((item) => item.operation === "updated" || item.operation === "cleared").length,
@@ -1403,6 +1520,21 @@ export async function updateClientMetadata(contactId, metadataValues, options = 
       .map((item) => item.fieldId),
     results
   };
+  if (!labelFailure) {
+    return fieldSummary;
+  }
+  if (classifyFailure(labelFailure) === FAILURE_KINDS.PERMANENT && failed.some(failedTemporarily)) {
+    throw metadataWriteFailedError(fieldSummary);
+  }
+  labelFailure.failedFieldIds = fieldSummary.failedFieldIds;
+  throw labelFailure;
+}
+
+function failedTemporarily(result) {
+  return (
+    result.operation === "error" &&
+    classifyFailure(metadataWriteFailedError({ failedFields: [result] })) === FAILURE_KINDS.TEMPORARY
+  );
 }
 
 export async function createOrUpdateEmployee(payload) {
@@ -1458,7 +1590,8 @@ export async function createOrUpdateEmployee(payload) {
         ...(employeeType ? { employeeType } : {})
       },
       workStates,
-      options.onCall
+      options.onCall,
+      options.placeholderDateOfBirth
     );
   } catch (error) {
     const status = error?.response?.status;

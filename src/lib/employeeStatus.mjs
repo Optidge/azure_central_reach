@@ -27,7 +27,9 @@ export const STATUS_CODES = Object.freeze({
   DEACTIVATED: "STATUS_DEACTIVATED",
   ACTIVATE_FAILED: "STATUS_ACTIVATE_FAILED",
   DEACTIVATE_FAILED: "STATUS_DEACTIVATE_FAILED",
-  DIFFERS: "CR_STATUS_DIFFERS"
+  DIFFERS: "CR_STATUS_DIFFERS",
+  ALREADY_GENERIC: "STATUS_ALREADY_GENERIC",
+  CONVERTED: "GENERIC_CONVERTED_TO_EMPLOYEE"
 });
 
 export const STATUS_SENDING = "sending";
@@ -63,6 +65,14 @@ export function statusChangeDue({ properties, linkData, contactId }) {
 // True when HubSpot shows Active and no status was saved for this CR ID yet.
 export function statusIsFirstSeenActive({ properties, linkData, contactId }) {
   return hubspotIsActive(properties) === true && savedIsActive(linkData, contactId) === null;
+}
+
+// "employee", "generic" or null (the read does not say). `contact` is what GET
+// /contacts/employee/{ContactId} answers under contact; it answers for both kinds, and `type` names the
+// kind (CentralReach API 26.12; live read of a generic, 12/24). Only an exact match counts, so an
+// unclear read is never taken for a generic contact.
+export function crContactType(contact) {
+  return ["employee", "generic"].includes(contact?.type) ? contact.type : null;
 }
 
 export function statusFields(contactId, isActive) {

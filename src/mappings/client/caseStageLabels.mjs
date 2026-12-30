@@ -55,6 +55,8 @@
 // Stage IDs: Client Pipeline, production 50317927 (read 2026-12-04); the sandbox has the same IDs
 // (11/25 review).
 import { CENTRAL_REACH_CLIENT_STAGE_LABELS as L } from "../../constants/centralReach.mjs";
+import { CASE_EXCLUDED_STAGE_IDS } from "../../constants/hubspot.mjs";
+import { unmappedLabelValueWarning } from "../shared/unmappedLabelValue.mjs";
 
 const WARM = "Warm";
 const COLD = "Cold";
@@ -108,6 +110,24 @@ export const CASE_STAGE_LABEL_GROUP_IDS = Object.freeze([
   ...new Set(Object.values(CASE_STAGE_LABELS).flatMap((row) => row.labelIds))
 ]);
 
+// 12/29: the stages that send no stage label by decision (rule 4). A stage in no list here is new or
+// changed in HubSpot: the held stage labels are left alone (UNMAPPED_LABEL_VALUE), not removed.
+const NO_STAGE_LABEL_STAGE_IDS = Object.freeze([
+  "1136629064", // Contact Client
+  "1284038324", // Established Contact
+  "1136629065", // Sent Application
+  "1136629066", // Intake In Process
+  "1213733979", // Intake Complete
+  "1342613895", // Service Ready w/Start Date
+  "1341581913", // Restaffing-BT to be Replaced
+  "1350979585", // Restaffing-BCBA AND BT Needed
+  "1410598808", // Restaffing-Service Ready
+  "1438735105", // Restaffing- Service Ready w/Start Date
+  "1438735107", // Restaffing-New BCBA Service Ready
+  "1438735106", // Restaffing- First Three Days
+  ...CASE_EXCLUDED_STAGE_IDS
+]);
+
 export const CASE_STATUS_STAGE_MISMATCH = "case_status_stage_mismatch";
 export const CASE_STATUS_BLANK_STAGE_LABELS_SKIPPED = "case_status_blank_stage_labels_skipped";
 
@@ -138,11 +158,28 @@ export function stageLabelsFor(stageId, caseStatus) {
       ...noStaffingLabel
     };
   }
+  // 12/29: a case_status that is neither Warm nor Cold is handled like a blank one (rule 6).
+  if (![WARM, COLD].includes(status)) {
+    return {
+      manageGroup: false,
+      labelIds: [],
+      warning: unmappedLabelValueWarning("case_status"),
+      ...noStaffingLabel
+    };
+  }
   if (INACTIVE_ONLY_STAGE_IDS.includes(stage)) {
     return inactiveOnlyStageLabels(status);
   }
   const row = CASE_STAGE_LABELS[stage];
   if (!row) {
+    if (stage && !NO_STAGE_LABEL_STAGE_IDS.includes(stage)) {
+      return {
+        manageGroup: true,
+        manageStageLabels: false,
+        labelIds: [],
+        warning: unmappedLabelValueWarning("dealstage")
+      };
+    }
     return { manageGroup: true, labelIds: [], warning: null };
   }
   const warning =

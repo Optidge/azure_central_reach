@@ -13,6 +13,7 @@ import {
 } from "../../lib/fieldFormats.mjs";
 import { workdayIdIsValid } from "../../lib/syncDecisions.mjs";
 import { careCoordinatorValue } from "../shared/careCoordinator.mjs";
+import { isUnmappedValue, unmappedLabelValueWarning } from "../shared/unmappedLabelValue.mjs";
 
 // The employee side accepts m / f as well as male / female (kept from before F-1).
 const GENDER_OPTIONS = Object.freeze({ allowInitials: true });
@@ -59,14 +60,11 @@ function addWorkdayIdField({ properties, metadataValues, keepFieldIds, warnings 
   metadataValues[CENTRAL_REACH_EMPLOYEE_METADATA_FIELDS.WORKDAY_ID] = workdayId;
 }
 
-// The HubSpot property each employee type reads its date of birth from. Both are `date_of_birth`
-// and both are text in production (EMP §1, 2026-11-23): the BT/RBT one is a property sync from the
-// Contact's text `date_of_birth` (item 16), the BCBA one plain text (item 1, O-10; Zeke 2026-11-23
-// "use date_of_birth", replacing `dob` of decision 48). `readTextDate` converts the typed forms to
-// YYYY-MM-DD, the format sent to CentralReach `dateOfBirth`. 12/04: blank on a create is a
-// missing required field (validateEmployeePayload); there is no placeholder.
-export const BT_RBT_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
-export const BCBA_DATE_OF_BIRTH_PROPERTY = "date_of_birth";
+// The HubSpot property each employee type reads its date of birth from: `dob` (owner 12/29), a text
+// property on both. `readTextDate` converts the typed forms to YYYY-MM-DD, the format sent to
+// CentralReach `dateOfBirth`. `date_of_birth` is no longer read. Blank or unreadable on a create: the
+// placeholder date when EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH is set (createEmployee), else an error.
+export const EMPLOYEE_DATE_OF_BIRTH_PROPERTY = "dob";
 
 // B4, 12/02 Zeke (Q-058, replaces decision 49): the BCBA CentralReach primaryEmail is the BCBA
 // record's `ucaba_email_address`, not `email` ("fill in both ucaba_email_address and email; the
@@ -156,6 +154,8 @@ const WORK_STATE_CODES = {
   "New York": "NY"
 };
 
+const WORK_STATES_WITHOUT_LABEL = ["New Mexico", "Virginia"];
+
 // One state label per Work State (BL2, TL1).
 const STATE_LABELS = {
   CO: CENTRAL_REACH_EMPLOYEE_LABELS.CO_EMPLOYEE,
@@ -190,10 +190,11 @@ const ALL_ROLE_LABEL_IDS = Object.freeze([
 // option in production too; the production read of 2026-11-24 found 1 record holding it),
 // manages no role label, so a role label the person already holds in CentralReach is left alone.
 // The state labels are always managed.
-function managedBtRbtLabels(btRbtType) {
-  const stateLabelIds = Object.values(STATE_LABELS);
+// 12/29: a Work State the rules do not know leaves the state labels alone too (workStatesUnmapped).
+function managedBtRbtLabels(btRbtType, workStatesUnmapped) {
+  const stateLabelIds = workStatesUnmapped ? [] : Object.values(STATE_LABELS);
   return Object.hasOwn(ROLE_LABELS, btRbtType ?? "")
-    ? [...stateLabelIds, ...ALL_ROLE_LABEL_IDS]
+    ? [...stateLabelIds, ...(workStatesUnmapped ? [] : ALL_ROLE_LABEL_IDS)]
     : stateLabelIds;
 }
 
@@ -275,6 +276,34 @@ const BCBA_MANAGED_LABEL_IDS = Object.freeze([
   CENTRAL_REACH_EMPLOYEE_LABELS.BILLING_HOLD_MEDICAID_AFFILIATION
 ]);
 
+// 12/29: the labels each BCBA property decides. A filled value outside `known` leaves them alone.
+const BCBA_LABEL_GROUPS = [
+  {
+    property: "assign_states",
+    known: ["Assign NY", "Assign NJ", "Assign CO"],
+    labelIds: [CENTRAL_REACH_EMPLOYEE_LABELS.BCBA_COLORADO, CENTRAL_REACH_EMPLOYEE_LABELS.BCBA_LBA_NJ]
+  },
+  {
+    property: "lba_licensure__ny",
+    known: ["Yes", "In Process", "No", "Grad Permit"],
+    labelIds: [
+      CENTRAL_REACH_EMPLOYEE_LABELS.BCBA_LBA_NY,
+      CENTRAL_REACH_EMPLOYEE_LABELS.GRAD_STUDENT_LBA_NY
+    ]
+  },
+  {
+    property: "cr_billing_hold_label",
+    known: ["Yes", "No"],
+    labelIds: [CENTRAL_REACH_EMPLOYEE_LABELS.BILLING_HOLD_MEDICAID_AFFILIATION]
+  }
+];
+
+function unmappedBcbaLabelGroups(properties) {
+  return BCBA_LABEL_GROUPS.filter(({ property, known }) =>
+    multiCheckboxValues(properties[property]).some((value) => isUnmappedValue(value, known))
+  );
+}
+
 // Reads `location` into state codes, sorted, with no duplicates. An option with no code is left
 // out and reported, by property name only.
 function readWorkStates(properties) {
@@ -290,7 +319,16 @@ function readWorkStates(properties) {
         "location holds a Work State option with no CentralReach mapping; no state label is sent for it."
     });
   }
-  return { workStates: [...new Set(codes)].sort(), workLocationCount: new Set(options).size, warnings };
+  // 12/29: New Mexico and Virginia are known options with no label yet (constants/centralReach.mjs).
+  const workStatesUnmapped = options.some(
+    (option) => !Object.hasOwn(WORK_STATE_CODES, option) && !WORK_STATES_WITHOUT_LABEL.includes(option)
+  );
+  return {
+    workStates: [...new Set(codes)].sort(),
+    workLocationCount: new Set(options).size,
+    warnings,
+    workStatesUnmapped
+  };
 }
 
 function requiredBtRbtLabels({ btRbtType, workStates }) {
@@ -331,14 +369,14 @@ function requiredBcbaLabels({ properties, workStates }) {
 function buildBtRbtPayload({ record, config }) {
   const properties = record?.properties || {};
   const recordId = properties.hs_object_id || record?.id;
-  const dateFields = employeeDateFields(properties, BT_RBT_DATE_OF_BIRTH_PROPERTY);
+  const dateFields = employeeDateFields(properties, EMPLOYEE_DATE_OF_BIRTH_PROPERTY);
   // F-1: a filled phone, email, state or gender that cannot be converted is named in
   // unreadableValueProperties and sent as nothing. Q8: the worker skips it with a warning (a bad
   // email on a create still ends the run as `error`).
   const { valueOf, unreadableValueProperties } = createValueReader(properties);
   // T4, row 5.9: the mailing state is state_home. The Work States (`location`) drive the labels.
   const stateCode = valueOf(readStateCode, "state_home");
-  const { workStates, workLocationCount, warnings } = readWorkStates(properties);
+  const { workStates, workLocationCount, warnings, workStatesUnmapped } = readWorkStates(properties);
   const btRbtType = String(properties.bt_rbt_type || "").trim().toUpperCase() || null;
   if (btRbtType && !Object.hasOwn(ROLE_LABELS, btRbtType)) {
     warnings.push({
@@ -410,13 +448,13 @@ function buildBtRbtPayload({ record, config }) {
     warnings,
     keepFieldIds,
     requiredLabelIds: requiredBtRbtLabels({ btRbtType, workStates }),
-    managedLabelIds: managedBtRbtLabels(btRbtType),
+    managedLabelIds: managedBtRbtLabels(btRbtType, workStatesUnmapped),
     workStates,
     workLocationCount,
     stateCode,
     employeeFamily: HUBSPOT_EMPLOYEE_TYPES.BT_RBT,
     emailField: "email",
-    dateOfBirthField: BT_RBT_DATE_OF_BIRTH_PROPERTY,
+    dateOfBirthField: EMPLOYEE_DATE_OF_BIRTH_PROPERTY,
     dateOfBirthStatus: dateFields.dateOfBirthStatus,
     unreadableValueProperties,
     unreadableCoreFields: unreadableCoreFieldsOf(
@@ -430,13 +468,19 @@ function buildBtRbtPayload({ record, config }) {
 function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback = false }) {
   const properties = record?.properties || {};
   const recordId = properties.hs_object_id || record?.id;
-  const dateFields = employeeDateFields(properties, BCBA_DATE_OF_BIRTH_PROPERTY);
+  const dateFields = employeeDateFields(properties, EMPLOYEE_DATE_OF_BIRTH_PROPERTY);
   // B7, row 5.2: the mailing address reads the Contact mirrors. The Work States (`location`) drive
   // the labels.
   const { valueOf, unreadableValueProperties } = createValueReader(properties);
   const stateCode = valueOf(readStateCode, "state_home");
-  const { workStates, workLocationCount, warnings } = readWorkStates(properties);
+  const { workStates, workLocationCount, warnings, workStatesUnmapped } = readWorkStates(properties);
   warnings.push(...unmappedCredentialOptionWarnings(properties));
+  const unmappedGroups = unmappedBcbaLabelGroups(properties);
+  warnings.push(...unmappedGroups.map(({ property }) => unmappedLabelValueWarning(property)));
+  const labelsLeftAlone = [
+    ...unmappedGroups.flatMap(({ labelIds }) => labelIds),
+    ...(workStatesUnmapped ? Object.values(STATE_LABELS) : [])
+  ];
   const emailProperty = bcbaPrimaryEmailProperty(properties, { allowEmailFallback });
   if (emailProperty !== BCBA_PRIMARY_EMAIL_PROPERTY) {
     // Notes a filled but malformed ucaba_email_address as unreadable (name only); not sent.
@@ -518,13 +562,13 @@ function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback 
     warnings,
     keepFieldIds,
     requiredLabelIds: requiredBcbaLabels({ properties, workStates }),
-    managedLabelIds: [...BCBA_MANAGED_LABEL_IDS],
+    managedLabelIds: BCBA_MANAGED_LABEL_IDS.filter((id) => !labelsLeftAlone.includes(id)),
     workStates,
     workLocationCount,
     stateCode,
     employeeFamily: HUBSPOT_EMPLOYEE_TYPES.BCBA,
     emailField: emailProperty,
-    dateOfBirthField: BCBA_DATE_OF_BIRTH_PROPERTY,
+    dateOfBirthField: EMPLOYEE_DATE_OF_BIRTH_PROPERTY,
     dateOfBirthStatus: dateFields.dateOfBirthStatus,
     unreadableValueProperties,
     unreadableCoreFields: unreadableCoreFieldsOf(
@@ -562,7 +606,7 @@ function buildBcbaPayload({ record, config, careCoordinator, allowEmailFallback 
 //               property, never the value. It is not an error: the record still syncs, gets no
 //               state label for that option, and an update works as usual; a create is held (next).
 //   workLocationCount  how many options `location` holds, the ones with no code included. More
-//               than one holds a create (Zeke 12/29).
+//               than one holds a BT/RBT create (12/29), never a BCBA one (12/30).
 // The worker passes workStates to createOrUpdateEmployee on a create, and getEmployeeContactForm
 // (src/lib/centralReachClient.mjs) picks the form from the employee type and these codes.
 //

@@ -8,6 +8,7 @@ import {
   readWebhookSettings,
   resolveWebhookTarget
 } from "../lib/hubspotWebhook.mjs";
+import { HUBSPOT_WEBHOOK_SOURCE } from "../lib/mappedState.mjs";
 import {
   createServiceBusClient,
   sendClientSyncMessage,
@@ -132,7 +133,7 @@ export async function hubspotWebhook(request, context, dependencies = {}) {
       await send({
         contactId: resolved.contactId,
         portalId: settings.portalId,
-        source: "hubspotWorkflow",
+        source: HUBSPOT_WEBHOOK_SOURCE,
         enqueuedAt
       });
     } else if (resolved.target === "client") {
@@ -140,7 +141,7 @@ export async function hubspotWebhook(request, context, dependencies = {}) {
       await send({
         dealId: resolved.dealId,
         portalId: settings.portalId,
-        source: "hubspotWorkflow",
+        source: HUBSPOT_WEBHOOK_SOURCE,
         workflow: "clientSync",
         enqueuedAt
       });
@@ -150,7 +151,7 @@ export async function hubspotWebhook(request, context, dependencies = {}) {
         recordId: resolved.recordId,
         employeeType: resolved.employeeType,
         portalId: settings.portalId,
-        source: "hubspotWorkflow",
+        source: HUBSPOT_WEBHOOK_SOURCE,
         workflow: "employeeSync",
         enqueuedAt
       });

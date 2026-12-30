@@ -33,8 +33,9 @@ export const FAILURE_KINDS = Object.freeze({
 // not listed here is sorted by its HTTP status, and with no status it is temporary. A new code
 // goes in one of these two sets first.
 //   Label sender, temporary (retried on the normal schedule, then "Retries used up"):
-//     CR_LABEL_NOT_IN_CATALOG     an ID in the set to post is not in CentralReach's live label
-//                                 catalog: nothing is posted (row L.1)
+//     CR_LABEL_NOT_IN_CATALOG     CentralReach's live label catalog looks incomplete: nothing
+//                                 is posted (row L.1; 12/29: one label that is
+//                                 not in it is left out and the rest is posted)
 //     CR_LABEL_READ_EMPTY         the label read came back empty for a contact this run did not
 //                                 create: nothing is posted (row L.2)
 //     CR_LABEL_POST_UNCONFIRMED   the read does not show the posted set yet. Set by the worker,
@@ -67,6 +68,10 @@ const TEMPORARY_CODES = new Set([
   // Row 3.15: a create was sent less than 15 minutes ago and its lookup answers "not found".
   // No second create is sent; the run is retried.
   "CR_CREATE_PENDING",
+  // A conversion from generic to employee was sent less than 15 minutes ago and CentralReach still
+  // shows a generic contact. No second conversion is sent; the run is retried.
+  "CR_CONVERT_PENDING",
+  "CR_CONTACT_TYPE_UNCLEAR", // the read does not say employee or generic
   "CR_LABEL_NOT_IN_CATALOG",
   "CR_LABEL_READ_EMPTY",
   "CR_LABEL_POST_UNCONFIRMED"
@@ -182,6 +187,18 @@ export function createStillPendingError() {
   return error;
 }
 
+export function convertStillPendingError() {
+  const error = new Error("ConvertStillPending");
+  error.code = "CR_CONVERT_PENDING";
+  return error;
+}
+
+export function contactTypeUnclearError() {
+  const error = new Error("ContactTypeUnclear");
+  error.code = "CR_CONTACT_TYPE_UNCLEAR";
+  return error;
+}
+
 function readRetryAfterHeader(error) {
   const headers = error?.response?.headers;
   return (
@@ -226,12 +243,13 @@ export function retryAfterSeconds(error, now = Date.now()) {
 export const DAILY_SWEEP_SOURCE = "dailySweep";
 export const DAILY_SWEEP_MAX_RETRIES = 1;
 // The failures that keep the full schedule on a sweep message too: another run holds the
-// record, a create is still inside its 15-minute window (a waiting record never goes to the
+// record, a create or a conversion is still inside its 15-minute window (a waiting record never goes to the
 // dead-letter queue, guide line 267), and an unconfirmed label POST (requirements review
 // question 20, decided 2026-11-24).
 const FULL_SCHEDULE_CODES = new Set([
   "SYNC_IN_PROGRESS",
   "CR_CREATE_PENDING",
+  "CR_CONVERT_PENDING",
   "CR_LABEL_POST_UNCONFIRMED"
 ]);
 

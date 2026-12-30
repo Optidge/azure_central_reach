@@ -110,6 +110,20 @@ export const CENTRAL_REACH_CLIENT_STAFFING_LABELS = {
   "X 97153": 1156747
 };
 
+// 12/29: the name of a label ID for HubSpot's sync note, from the constants above ("NY MEDICAID
+// (1107647)"). An ID with no constant is shown as the ID alone.
+export function centralReachLabelText(labelId) {
+  const named = [
+    CENTRAL_REACH_EMPLOYEE_LABELS,
+    CENTRAL_REACH_CLIENT_LABELS,
+    CENTRAL_REACH_CLIENT_STAGE_LABELS,
+    CENTRAL_REACH_CLIENT_STAFFING_LABELS
+  ]
+    .flatMap((labels) => Object.entries(labels))
+    .find(([, id]) => id === Number(labelId));
+  return named ? `${named[0].replaceAll("_", " ")} (${labelId})` : String(labelId);
+}
+
 // Remove only: the two retired staffing labels (Pending 97151 Services is sent again since 12/11).
 // They are never sent. They are in the Case's managed list (row 4.21), so the label sender takes
 // them off a client that still holds one.

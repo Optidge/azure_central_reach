@@ -9,9 +9,10 @@
 // sync." The worker leaves that field out (on an update CentralReach keeps the value it holds),
 // logs UNREADABLE_SKIP_WARNINGS with the property name, and ends the run `success` with
 // unreadableValuesSkipped (syncReasons.mjs) in last_sync_error. Exception: a field CentralReach
-// requires to create the record (Case phi_date_of_birth; BCBA date_of_birth and an email
+// requires to create the record (Case phi_date_of_birth; BCBA dob and an email
 // (ucaba_email_address, or `email` when that is not valid; Zeke 12/14); BT/RBT email and
-// date_of_birth) still ends a create as `error`, nothing sent.
+// dob) still ends a create as `error`, nothing sent. owner 12/30: not `dob` when
+// EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH is set (config.mjs).
 
 const BLANK = Object.freeze({ status: "blank" });
 const UNREADABLE = Object.freeze({ status: "unreadable" });

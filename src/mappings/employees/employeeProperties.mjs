@@ -29,10 +29,9 @@ import {
   TEST_RECORD_PROPERTY
 } from "../../constants/hubspot.mjs";
 import {
-  BCBA_DATE_OF_BIRTH_PROPERTY,
   BCBA_FALLBACK_EMAIL_PROPERTY,
   BCBA_PRIMARY_EMAIL_PROPERTY,
-  BT_RBT_DATE_OF_BIRTH_PROPERTY,
+  EMPLOYEE_DATE_OF_BIRTH_PROPERTY,
   EMPLOYEE_PERSONAL_EMAIL_PROPERTY
 } from "./buildEmployeePayload.mjs";
 import { CARE_COORDINATOR_OWNER_PROPERTY } from "../shared/careCoordinator.mjs";
@@ -42,7 +41,7 @@ export const BT_RBT_PROPERTIES = Object.freeze({
     "workday_id",
     "first_name",
     "last_name",
-    BT_RBT_DATE_OF_BIRTH_PROPERTY,
+    EMPLOYEE_DATE_OF_BIRTH_PROPERTY,
     "gender",
     "email",
     // T9 held (2026-11-23): no personal_email here until the field is confirmed (O-51).
@@ -65,7 +64,7 @@ export const BT_RBT_PROPERTIES = Object.freeze({
     "postal_code__work_"
   ]),
   signalOnly: Object.freeze([]),
-  // OUT OF DATE (marked 2026-12-27): placeholders are only those created before 12/22.
+  // Placeholders: created before 12/22, or from 12/29 by a HubSpot webhook with the value blank.
   // Danny item 4: a filled start date sets a placeholder employee Active, so it must send the
   // webhook (src/lib/placeholderActivation.mjs; names pending Sara, src/constants/hubspot.mjs).
   // Zeke 12/11 (S6): `inactive` = Inactive sets the employee Inactive, so it must send it too.
@@ -98,8 +97,8 @@ export const BCBA_PROPERTIES = Object.freeze({
     "workday_id",
     "first_name",
     "last_name",
-    // Date of birth (B5): BCBA_DATE_OF_BIRTH_PROPERTY, `date_of_birth` (item 1, O-10). `dob` is not read.
-    BCBA_DATE_OF_BIRTH_PROPERTY,
+    // Date of birth: `dob` (owner 12/29). `date_of_birth` is not read.
+    EMPLOYEE_DATE_OF_BIRTH_PROPERTY,
     "gender_new",
     // primaryEmail (B4, 12/02 Zeke Q-058) reads `ucaba_email_address`; personal email, Meta 138069 (B9, row 6.4,
     // decision 50) reads `personal_email`. Both are the BCBA record's own, not its Contact's.

@@ -12,10 +12,11 @@ function isValidEmail(value) {
 // the date of birth (no placeholder; mirrors the client create, validateClientPayload). Blank ->
 // error is the team's proposal on Zeke's assumption ("Assume moving forward, any employees in
 // HubSpot that are not in CentralReach will have a date of birth value."), not his words.
+// dateOfBirthRequired: false when the create can send the placeholder date (owner 12/30).
 // emailField and dateOfBirthField are the HubSpot property names that supplied the values.
 export function validateEmployeePayload(
   payload,
-  { linked = false, emailField = "email", dateOfBirthField = "date_of_birth" } = {}
+  { linked = false, emailField = "email", dateOfBirthField = "dob", dateOfBirthRequired = true } = {}
 ) {
   if (!payload || typeof payload !== "object") {
     return { isValid: false, missing: [], errors: ["Payload must be an object"] };
@@ -33,7 +34,7 @@ export function validateEmployeePayload(
     if (!email || !isValidEmail(email)) {
       missing.push(emailField);
     }
-    if (blank(payload.dateOfBirth)) {
+    if (dateOfBirthRequired && blank(payload.dateOfBirth)) {
       missing.push(dateOfBirthField);
     }
   }

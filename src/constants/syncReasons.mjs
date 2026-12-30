@@ -24,6 +24,37 @@ export function unreadableValuesSkipped(names) {
   return listed.length > 0 ? `Synced; not sent (unreadable value): ${listed.join(", ")}` : "";
 }
 
+export const LABEL_LEFT_OUT_CODE = "CR_LABEL_LEFT_OUT";
+export const LABEL_LEFT_OUT_MESSAGE = "A label is not in CentralReach's label list; it was left out.";
+
+// 12/29 (owner: "Definitely don't want one missing label to cause nothing to send."): the run synced,
+// but CentralReach's label list does not hold these labels, so they were left out. Added to the
+// success sentence. Label names and IDs only. No label: the sentence is unchanged.
+export function withLabelsLeftOut(successReason, labelTexts) {
+  const listed = Array.from(new Set(labelTexts || [])).sort();
+  if (listed.length === 0) {
+    return successReason;
+  }
+  return `${successReason || "Synced"}; label not in CentralReach, left out: ${listed.join(", ")}`;
+}
+
+// 12/30: the run synced, but the referring physician field was left as CentralReach holds it. The
+// code is the mapper's warning code. Never a name, an NPI or an insurance value.
+export const PHYSICIAN_NOT_SENT_CODES = Object.freeze({
+  DIFFERENT: "physicians_do_not_match",
+  UNKNOWN_TYPE: "physician_insurance_type_unknown"
+});
+const PHYSICIAN_NOT_SENT_CAUSES = Object.freeze({
+  [PHYSICIAN_NOT_SENT_CODES.DIFFERENT]: "the standard and commercial physicians do not match",
+  [PHYSICIAN_NOT_SENT_CODES.UNKNOWN_TYPE]: "the insurance type is not recognized"
+});
+
+// Added to the success sentence, before the labels. No code: the sentence is unchanged.
+export function withPhysicianNotSent(successReason, code) {
+  const cause = PHYSICIAN_NOT_SENT_CAUSES[code];
+  return cause ? `${successReason || "Synced"}; referring physician not sent: ${cause}` : successReason;
+}
+
 // Row 4.18 (rule 5.8): requested properties that are not keys of the HubSpot answer, for the Case
 // and the employee workers. Property names only, never a value: the first ten, then "and N more".
 const MISSING_PROPERTIES_LISTED = 10;
@@ -40,6 +71,24 @@ export function missingPropertiesReason(names) {
 // 12/29 (Zeke: "Hold the create until the location is filled"; several states: "require a selection").
 export const WORK_LOCATION_NEEDED =
   "Not created yet: the work location (location) needs exactly one state: New York, New Jersey or Colorado. Others can be added after the create.";
+
+// 12/30: a BCBA may have several states; one with a contact form is enough.
+export const BCBA_WORK_LOCATION_NEEDED =
+  "Not created yet: Work State(s) (location) needs at least one of New York, Colorado or New Jersey.";
+
+// A returning employee that is a generic contact in CentralReach (owner 12/23, Option A).
+export const CONVERT_LOCATION_NEEDED =
+  "Not set Active yet: this person is a generic contact in CentralReach, and the work location (location) needs exactly one state (New York, New Jersey or Colorado) to change them back to an employee.";
+
+export const BCBA_CONVERT_LOCATION_NEEDED =
+  "Not set Active yet: this person is a generic contact in CentralReach, and Work State(s) (location) needs at least one of New York, Colorado or New Jersey to change them back to an employee.";
+
+export const CONVERT_TURNED_OFF =
+  "Not set Active yet: this person is a generic contact in CentralReach. Staff must change them to an employee by hand in CentralReach.";
+
+export function convertRefused(status) {
+  return `Not set Active: CentralReach refused to change this person from generic to employee (${status}). Check the person and the contact form in CentralReach.`;
+}
 
 export const EMPLOYEE_CREATE_TURNED_OFF = "Employee create is turned off";
 

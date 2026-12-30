@@ -84,13 +84,19 @@ import { buildClientMetadata } from "../mappings/client/buildClientMetadata.mjs"
 import { validateClientPayload } from "../mappings/client/validateClientPayload.mjs";
 import { STATE_TYPES } from "../constants/state.mjs";
 import {
+  LABEL_LEFT_OUT_CODE,
+  LABEL_LEFT_OUT_MESSAGE,
+  PHYSICIAN_NOT_SENT_CODES,
   CASE_CLIENT_ID_MISMATCH,
   FOUND_IN_CENTRALREACH_NOT_UPDATED,
   RETRIES_USED_UP,
   crIdNotDigits,
   missingPropertiesReason,
-  unreadableValuesSkipped
+  unreadableValuesSkipped,
+  withLabelsLeftOut,
+  withPhysicianNotSent
 } from "../constants/syncReasons.mjs";
+import { centralReachLabelText } from "../constants/centralReach.mjs";
 import {
   SKIP_REASONS,
   caseSyncEligibility,
@@ -427,6 +433,7 @@ export async function runClientSyncWorkflow(
       hubspotHasCrId: hubspotHasContactId,
       portalId: portal.portalId,
       includeTestRecords: Boolean(config.sync?.includeTestRecords),
+      source,
       gates,
       createUnfinished
     });
@@ -724,7 +731,25 @@ export async function runClientSyncWorkflow(
         .filter((warning) => SKIP_REASON_WARNING_CODES.has(warning?.code))
         .map((warning) => warning.property)
     );
-    const successCode = skippedReason ? UNREADABLE_SKIPPED_REASON_CODE : null;
+    // 12/30: why the referring physician was not sent. Read from this run's Case, so nothing is saved.
+    const physicianNotSentCode =
+      (metadata.warnings || [])
+        .map((warning) => warning.code)
+        .find((code) => Object.values(PHYSICIAN_NOT_SENT_CODES).includes(code)) ?? null;
+    // 12/29: the labels CentralReach's list does not hold are named too. They are saved with a clean
+    // run, so a run with nothing to change writes the same text.
+    let missingLabelIds = prior.missingLabelIds ?? [];
+    const successReason = () =>
+      withLabelsLeftOut(
+        withPhysicianNotSent(skippedReason, physicianNotSentCode),
+        missingLabelIds.map(centralReachLabelText)
+      );
+    const successCode = () =>
+      skippedReason
+        ? UNREADABLE_SKIPPED_REASON_CODE
+        : missingLabelIds.length > 0
+          ? LABEL_LEFT_OUT_CODE
+          : physicianNotSentCode;
 
     const comparable = buildComparableState({
       core: payload,
@@ -761,9 +786,9 @@ export async function runClientSyncWorkflow(
       // Row 3.7: no CentralReach call, no confirm read and no Cosmos write. HubSpot is written
       // only when it does not show what this run would write: the status, or the CR id.
       const patch = {
-        ...(statusIsShown(shown, "success", skippedReason)
+        ...(statusIsShown(shown, "success", successReason())
           ? {}
-          : statusProperties("success", skippedReason)),
+          : statusProperties("success", successReason())),
         ...(hubspotContactId ? {} : newLinkProperties(existingContactId))
       };
       if (Object.keys(patch).length > 0) {
@@ -779,7 +804,7 @@ export async function runClientSyncWorkflow(
         invocationId: context?.invocationId || null
       });
       // `noop` is a log value only; HubSpot was written `success` above when it needed it.
-      summary.setOutcome("noop", successCode);
+      summary.setOutcome("noop", successCode());
       return {
         ok: true,
         dealId: normalizedDealId,
@@ -1016,6 +1041,20 @@ export async function runClientSyncWorkflow(
       if (Object.keys(labelChanges).length > 0) {
         await saveLinkFields(labelChanges);
       }
+      const { missingLabelIds: missing = [], droppedHeldLabelIds = [] } =
+        metadataSyncSummary?.labelResult ?? {};
+      missingLabelIds = missing;
+      if (missing.length > 0 || droppedHeldLabelIds.length > 0) {
+        logger("warn", LABEL_LEFT_OUT_MESSAGE, {
+          workflow: "clientSync",
+          recordId: normalizedDealId,
+          crContactId: syncResult.crContactId,
+          code: LABEL_LEFT_OUT_CODE,
+          missingLabelIds: missing,
+          droppedHeldLabelIds,
+          invocationId: context?.invocationId || null
+        });
+      }
       if ((metadataSyncSummary?.failedCount || 0) > 0) {
         throw metadataWriteFailedError(metadataSyncSummary);
       }
@@ -1069,7 +1108,7 @@ export async function runClientSyncWorkflow(
     });
 
     await writeback({
-      ...statusProperties(status, skippedReason),
+      ...statusProperties(status, successReason()),
       last_sync_hash: payloadHash,
       ...newLinkProperties(syncResult.crContactId)
     });
@@ -1085,6 +1124,7 @@ export async function runClientSyncWorkflow(
       fieldHashes: nextFieldHashes,
       hashesContactId: syncResult.crContactId || null,
       mappingVersion: MAPPING_VERSION,
+      missingLabelIds,
       ...NO_PENDING_CREATE,
       ...NO_IN_PROGRESS,
       ...(gates.exist ? NO_UPDATE_GRANT : {}),
@@ -1097,7 +1137,7 @@ export async function runClientSyncWorkflow(
       metadataUpdatedCount: metadataSyncSummary?.updatedCount ?? null,
       metadataFailedCount: metadataSyncSummary?.failedCount ?? null
     });
-    summary.setOutcome("success", successCode);
+    summary.setOutcome("success", successCode());
 
     return {
       ok: true,

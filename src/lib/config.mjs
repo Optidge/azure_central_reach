@@ -20,7 +20,7 @@
  * No longer read (Zeke 2026-12-15): SYNC_CREATE_GATE_PROPERTY. The app runs the same with it set
  * to any value or left out; when it is set, one warning per process says it is ignored. A create
  * needs the record gate (when set) and the object's create signal (12/22;
- * src/lib/syncEligibility.mjs). 12/29: the production update gate is
+ * src/lib/syncEligibility.mjs; not on a HubSpot webhook with the exist check in use). 12/29: the production update gate is
  * eligible_for_cr_integration_update; with it, a create needs exist_in_central_reach False
  * and an update needs it True.
  * Optional, read here: BCBA_INACTIVE_SIGNAL_DEACTIVATE (Zeke 12/18), whether the Inactive signal
@@ -30,6 +30,7 @@
  * See README.md → Configuration Notes for optional keys that are read elsewhere in src/.
  */
 import { CASE_CREATE_REACHED_PROPERTY, UPDATE_ELIGIBLE_PROPERTY } from "../constants/hubspot.mjs";
+import { readDate } from "./dates.mjs";
 import { safeLog } from "./safeLog.mjs";
 
 const REQUIRED_ENV_NAMES = [
@@ -463,6 +464,15 @@ export function employeeBackupCreateOf(sync) {
   };
 }
 
+// SYNC_BACKUP_CREATES_ENABLED: the hourly poller and the daily sweep also search backup creates where
+// the record gate does not already allow it (production; syncEligibility.backupCreatesAreSearched).
+// Only the exact value "true" turns it on; not set, blank or anything else is off.
+export const BACKUP_CREATES_ENABLED_ENV_NAME = "SYNC_BACKUP_CREATES_ENABLED";
+
+export function backupCreatesEnabled(env = process.env) {
+  return env[BACKUP_CREATES_ENABLED_ENV_NAME] === "true";
+}
+
 // Central Reach has no sandbox, so an employee create is always a production write. It needs both
 // settings stated on purpose: ALLOW_EMPLOYEE_CREATE=true and PUT_ONLY_MODE=false. A missing
 // setting blocks the create on every portal.
@@ -473,6 +483,16 @@ export function employeeCreateFeatures({ allowEmployeeCreate = "", putOnlyMode =
     allowEmployeeCreate: allowRaw.toLowerCase() === "true",
     putOnlyMode: putRaw.toLowerCase() !== "false"
   };
+}
+
+// EMPLOYEE_CONVERT_RETURNING_ENABLED: a returning employee that staff made generic in CentralReach is
+// converted back to an employee before it is set Active (employeeSyncWorkflow.mjs). Only the exact
+// value "true" turns it on. It also needs ALLOW_EMPLOYEE_CREATE=true and PUT_ONLY_MODE=false: a
+// conversion makes an employee and sends the setup email, as a create does.
+export const CONVERT_RETURNING_ENV_NAME = "EMPLOYEE_CONVERT_RETURNING_ENABLED";
+
+export function convertReturningEnabled(env = process.env) {
+  return env[CONVERT_RETURNING_ENV_NAME] === "true";
 }
 
 // Zeke 12/18: "For the bcba's include an option to also never deactivate bcba's once Sara
@@ -522,8 +542,28 @@ function workdayIdIsExternalSystemIdValue(env) {
   return raw === "workday_id" ? true : null;
 }
 
+// owner 12/30 ("No, use a placeholder date"): EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH, a real past date as
+// YYYY-MM-DD, is the date of birth of a new employee whose HubSpot `dob` is blank or unreadable.
+// Creates only: an update never sends it. Not set (blank): no placeholder, the create ends as `error`.
+// Any other value is invalid configuration for the queue workers.
+export const EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH_ENV_NAME = "EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH";
+
+function placeholderDateOfBirthValue(env) {
+  const raw = settingValue(env[EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH_ENV_NAME]);
+  if (raw === "") {
+    return null;
+  }
+  const isPastDay =
+    /^\d{4}-\d{2}-\d{2}$/.test(raw) &&
+    readDate(raw) === raw &&
+    raw >= "1900-01-01" &&
+    raw < new Date().toISOString().slice(0, 10);
+  return isPastDay ? raw : undefined;
+}
+
 function invalidWorkerEnvNames(env) {
   return [
+    ...(placeholderDateOfBirthValue(env) === undefined ? [EMPLOYEE_PLACEHOLDER_DATE_OF_BIRTH_ENV_NAME] : []),
     ...invalidBcbaSignalEnvNames(env),
     ...(workdayIdIsExternalSystemIdValue(env) === null ? [EMPLOYEE_EXTERNAL_SYSTEM_ID_ENV_NAME] : [])
   ];
@@ -641,6 +681,7 @@ export function getIntakePollerConfig() {
     // gate per path (item 24).
     sync: {
       ...gateSettings(),
+      backupCreatesEnabled: backupCreatesEnabled(),
       caseBackupCreate: caseBackupCreateSettings(),
       employeeBackupCreate: employeeBackupCreateSettings()
     },
@@ -709,8 +750,10 @@ export function getConfig() {
         allowEmployeeCreate: process.env.ALLOW_EMPLOYEE_CREATE,
         putOnlyMode: process.env.PUT_ONLY_MODE
       }),
+      convertReturningEmployees: convertReturningEnabled(),
       bcbaInactiveSignalDeactivate: bcbaInactiveSignalDeactivate(),
-      workdayIdIsExternalSystemId: workdayIdIsExternalSystemIdValue(process.env) === true
+      workdayIdIsExternalSystemId: workdayIdIsExternalSystemIdValue(process.env) === true,
+      placeholderDateOfBirth: placeholderDateOfBirthValue(process.env) ?? null
     }
   };
 }
