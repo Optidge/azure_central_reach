@@ -411,8 +411,8 @@ export function unusableHeldEmployeeDateOfBirth(payload, crContact) {
 // YYYY-MM-DDT00:00:00.000Z from its first 10 characters (the form the mapper sends); when
 // CentralReach holds no date either, the key is left out: a date is never sent blank and there
 // is no placeholder for clients. Unlike keepUnwrittenCoreFields there is no "written before"
-// clear. The reader (getClientByContactId) makes sure every key is in the read and that every
-// value sent back is usable (unusableHeldClientCoreField).
+// clear. The reader (getClientByContactId) fills a key CentralReach left out as blank, and
+// makes sure every value sent back is usable (unusableHeldClientCoreField).
 // The compared state and the saved hashes are built from HubSpot data only.
 export const CLIENT_CORE_FIELDS = Object.freeze([
   "Gender",
@@ -479,7 +479,7 @@ export function unusableHeldClientCoreField(payload, crClient) {
 // chosenName, client chosenName), and a full body sending back every key as read was accepted
 // (200) on both. So the update body is the read of the same run (`contact`), key for key as
 // CentralReach returned it, with the mapped body laid over it: a mapped key wins, a key the read
-// does not hold is never invented, and a value is passed through untouched (lists and objects
+// does not hold is never invented (a client core key left out reads as blank), and a value is passed through untouched (lists and objects
 // too). putKeyOf names a read key in the PUT: the same for employees, a capital first letter for
 // clients (clientPutKey), so no field is sent twice. Not carried from the read:
 //   - a contact form key: an update never sends one;

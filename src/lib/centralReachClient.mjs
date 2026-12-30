@@ -623,7 +623,7 @@ function readEmployeeContactId(data) {
 // update body: for each core field blank there, the held value must be text or null and a filled
 // dateOfBirth must start with YYYY-MM-DD; with no payload every core field counts as blank).
 // A missing key is never read as "CentralReach holds nothing": a field left out of the PUT may
-// be cleared (O-35).
+// be cleared (O-35). The exception is CLIENT_KEYS_LEFT_OUT_WHEN_BLANK.
 export async function getClientByContactId(contactId, options = {}) {
   const normalizedId = String(contactId || "").trim();
   if (!normalizedId) {
@@ -636,7 +636,8 @@ export async function getClientByContactId(contactId, options = {}) {
     onCall: options?.onCall
   });
   const answer = response?.data ?? null;
-  const failedField = unreadableClientField(answer?.contact, normalizedId, options?.payload);
+  const contact = withLeftOutKeysBlank(answer?.contact);
+  const failedField = unreadableClientField(contact, normalizedId, options?.payload);
   if (failedField) {
     throw unreadableAnswerError({
       code: "CR_CLIENT_READ_FAILED",
@@ -652,7 +653,32 @@ export async function getClientByContactId(contactId, options = {}) {
       answer
     });
   }
-  return answer.contact;
+  return contact;
+}
+
+// CentralReach leaves these keys out of the answer when the client has no value for them (seen
+// 2026-12-30: a client created with no apartment has no addressLine2 key, and other saved client
+// reads lack the rest). They read as blank. contactId and primaryEmail were in every answer, so
+// an answer without them still means a failed read.
+const CLIENT_KEYS_LEFT_OUT_WHEN_BLANK = Object.freeze([
+  "gender",
+  "dateOfBirth",
+  "phoneCell",
+  "addressLine1",
+  "addressLine2",
+  "city",
+  "stateProvince",
+  "zipPostalCode",
+  "guardianFirstName",
+  "guardianLastName"
+]);
+
+function withLeftOutKeysBlank(contact) {
+  if (!contact || typeof contact !== "object" || Array.isArray(contact)) {
+    return contact;
+  }
+  const blanks = CLIENT_KEYS_LEFT_OUT_WHEN_BLANK.map((key) => [key, ""]);
+  return { ...Object.fromEntries(blanks), ...contact };
 }
 
 // The first field that makes the client read unusable, or null when it can be used.

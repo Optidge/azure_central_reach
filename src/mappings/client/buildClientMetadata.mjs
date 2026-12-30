@@ -609,13 +609,13 @@ function requiredClientLabelIds(dealProps, stageLabelIds, caseStatus, sendsStaff
     home,
     ownLabel(CASE_STATUS_LABELS, caseStatus),
     ...stageLabelIds,
-    // CL4: a staffing_status equal to one of the four label names; any other value: no label.
+    // CL4: a staffing_status equal to one of the three label names; any other value: no label.
     sendsStaffingLabel ? ownLabel(CENTRAL_REACH_CLIENT_STAFFING_LABELS, dealProps.staffing_status) : null
   ].filter(Boolean);
 }
 
 // Every label the integration maps for a Case. One that is not required is removed (rule 5.6).
-// The two remove-only IDs are the retired staffing labels: managed, never required. The stage
+// The three remove-only IDs are the retired staffing labels: managed, never required. The stage
 // label group (12/04) is managed, so a stage label the current stage does not call for is removed.
 const CLIENT_MANAGED_LABEL_IDS = Object.freeze([
   CENTRAL_REACH_CLIENT_LABELS.NY_CLIENT,
@@ -647,6 +647,7 @@ const STAFFING_STATUS_WITHOUT_LABEL = [
   "Warm Lead",
   "Cold Lead",
   "Processing Leads",
+  "Pending 97151 Services", // 12/30
   "Pending 97153 Services",
   "Starting 97153 Services"
 ];
